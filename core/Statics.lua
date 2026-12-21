@@ -558,7 +558,9 @@ local function Step()
     for i = 1, GetNumGroupMembers() do
         local name, _, group = GetRaidRosterInfo(i)
         if name then
-            name = ns.ShortName(name)
+            -- The raid roster has bare first names here: find the guild member.
+            local m = ns.Roster.FindUnit("raid" .. i)
+            name = m and m.name or ns.ShortName(name)
             members[#members + 1] = { i = i, n = name, g = group, w = want[name] }
             count[group] = count[group] + 1
         end

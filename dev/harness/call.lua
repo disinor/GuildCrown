@@ -23,9 +23,13 @@ v.Refresh()
 print("end", St.EndCall(id))
 -- arrange: raid with three, wrong groups
 IN_RAID = true; GROUP_N = 3
-RAID = { { n = "Гм Фамилия", g = 3 }, { n = "Офицер Второй", g = 1 }, { n = "Рядовой", g = 1 } }
+-- like the server: the raid roster has bare first names
+RAID = { { n = "Гм", g = 3 }, { n = "Офицер", g = 1 }, { n = "Рядовой", g = 1 } }
+_G.GetUnitName = function(u) local i = tonumber((u or ""):match("^raid(%d+)$")); if i then return RAID[i].n end return PLAYER end
+_G.UnitGUID = function(u) if (u or ""):match("^raid") then return nil end return GUIDS[PLAYER] end
 print("arrange", St.ArrangeRaid(id))
 for k = 1, 10 do FireEvent("GROUP_ROSTER_UPDATE"); for _, fn in ipairs(TIMERS or {}) do pcall(fn) end; TIMERS = {} end
 for _, r in ipairs(RAID) do print("  raid", r.n, r.g) end
+if not (RAID[1].g == 1 and RAID[2].g == 1 and RAID[3].g == 2) then print("FAIL arrange by first names"); ERRORS = (ERRORS or 0) + 1 end
 for _, a in ipairs(ACTIONS) do print("  action:", a) end
 print("ERRORS", ERRORS or 0)

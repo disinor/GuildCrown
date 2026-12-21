@@ -444,6 +444,8 @@ local TABS = {
     { key = "epgp", label = "EPGP" },
     { key = "loot", label = "Лут" },
     { key = "prep", label = "Подготовка" },
+    { key = "comp", label = "Состав" },
+    { key = "notes", label = "Заметки" },
     { key = "history", label = "История" },
 }
 view.tabs = {}
@@ -638,13 +640,16 @@ ns.Pages.raids = {
             sub:Hide()
             view.subs[info.key] = sub
             local b = UI.Button(page, 104, 26, info.label, "dark")
+            -- Eight tabs: each as wide as its label.
+            local bw = math.max(54, math.floor((b.text:GetStringWidth() or 80) + 18))
+            b:SetWidth(bw)
             b:SetPoint("TOPRIGHT", -x, -2)
             b.sel = UI.Solid(b, "BORDER", 1, 0.75, 0.3, 0.22)
             b.sel:SetPoint("TOPLEFT", 2, -2)
             b.sel:SetPoint("BOTTOMRIGHT", -2, 2)
             b:SetScript("OnClick", function() view.ShowTab(info.key) end)
             view.tabButtons[info.key] = b
-            x = x + 107
+            x = x + bw + 3
         end
         BuildSessions(view.subs.sessions)
         for key, tab in pairs(ns.RaidTabs) do tab.Build(view.subs[key]) end
