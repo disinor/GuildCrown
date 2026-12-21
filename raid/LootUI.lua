@@ -23,7 +23,7 @@ local function LinkTooltip(owner, getLink)
     owner:HookScript("OnEnter", function(self)
         local link = getLink(self)
         if not link then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetOwner(self, UI.TipAnchor(self))
         pcall(GameTooltip.SetHyperlink, GameTooltip, link)
         GameTooltip:Show()
     end)

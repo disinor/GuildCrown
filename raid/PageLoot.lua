@@ -276,7 +276,7 @@ ns.RaidTabs.loot = {
             row:HookScript("OnEnter", function(self)
                 local d = self.item and self.item.d
                 if not d then return end
-                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetOwner(self, UI.TipAnchor(self))
                 pcall(GameTooltip.SetHyperlink, GameTooltip, d.lk)
                 GameTooltip:AddLine(" ")
                 GameTooltip:AddLine(("Получил: %s (%s)"):format(d.w, L.ANSWER_TEXT[d.r] or "-"), 1, 1, 1)
@@ -370,7 +370,7 @@ ns.RaidTabs.loot = {
             end)
             row:HookScript("OnEnter", function(self)
                 if not self.p then return end
-                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetOwner(self, UI.TipAnchor(self))
                 pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. self.p.id)
                 local f = P.FormulaPrice(P.Info(self.p.id))
                 GameTooltip:AddLine(("Своя цена: %d GP%s"):format(self.p.gp, f and (", по формуле было бы " .. f) or ""), 1, 0.8, 0.2)

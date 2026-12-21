@@ -117,13 +117,22 @@ function UI.Noise(frame, alpha, layer, sublevel)
     return tex
 end
 
+-- Tooltip side: right of the owner, or left when that would leave the screen.
+function UI.TipAnchor(owner)
+    local right = owner.GetRight and owner:GetRight()
+    local scale = owner.GetEffectiveScale and owner:GetEffectiveScale() or 1
+    local screen = (UIParent and UIParent.GetWidth and UIParent:GetWidth() or 0) * ((UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1)
+    if right and screen > 0 and right * scale > screen - 330 then return "ANCHOR_LEFT" end
+    return "ANCHOR_RIGHT"
+end
+
 -- Tooltip: `title` and `text` may be functions returning the strings.
 function UI.Tooltip(owner, title, text)
     owner:HookScript("OnEnter", function(self)
         local t = type(title) == "function" and title(self) or title
         local body = type(text) == "function" and text(self) or text
         if not t and not body then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetOwner(self, UI.TipAnchor(self))
         GameTooltip:SetText(t or "GuildCrown", 1, 0.82, 0.2)
         if body then GameTooltip:AddLine(body, 1, 1, 1, true) end
         GameTooltip:Show()

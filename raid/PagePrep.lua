@@ -46,8 +46,8 @@ local COLS = {
     { key = "elixirs", text = "Эликсиры", x = 306, w = 70, help = "ELIXIR" },
     { key = "food", text = "Еда", x = 380, w = 46, help = "FOOD" },
     { key = "world", text = "Мир. бафы", x = 430, w = 70, help = "WORLD" },
-    { key = "bags", text = "В сумках", x = 504, w = 120, help = "BAGS" },
-    { key = "from", text = "Данные", x = 628, w = 110, help = "SOURCE" },
+    { key = "bags", text = "В сумках", x = 504, w = 160, help = "BAGS" },
+    { key = "from", text = "Данные", x = 668, w = 96, help = "SOURCE" },
 }
 
 local function FillRow(row, item)
@@ -73,7 +73,19 @@ local function FillRow(row, item)
     c.food:SetText(Cell(r.food, k and k.food ~= nil))
     c.world:SetText(k and (#k.world > 0 and tostring(#k.world) or Colored("-", C.faint)) or STATE.unknown)
     local b = r.bags
-    c.bags:SetText(b and ("ф%d э%d з%d е%d"):format(b.flask, b.elixir, b.potion, b.food) or Colored("?", C.faint))
+    if b then
+        local parts = {}
+        local function Add(n, word)
+            parts[#parts + 1] = n > 0 and (word .. " " .. n) or Colored(word .. " 0", C.faint)
+        end
+        Add(b.flask, "фл")
+        Add(b.elixir, "эл")
+        Add(b.potion, "зел")
+        Add(b.food, "еда")
+        c.bags:SetText(table.concat(parts, "  "))
+    else
+        c.bags:SetText(Colored("?", C.faint))
+    end
     local f = Prep.facts[item.name]
     local from
     if f and f.inspect and f.inspect.err and not f.gear then
