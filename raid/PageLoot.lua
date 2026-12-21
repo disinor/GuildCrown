@@ -326,9 +326,11 @@ ns.RaidTabs.loot = {
         local own = Text(right, 12, C.gold)
         own:SetPoint("TOPLEFT", 12, -88)
         own:SetText("Свои цены гильдии")
-        v.itemBox = UI.EditBox(right, rw - 130, 24, "Shift+клик или перетащите предмет")
+        v.itemBox = UI.EditBox(right, rw - 148, 24, "предмет")
         v.itemBox:SetPoint("TOPLEFT", 12, -108)
         LinkBox(v.itemBox)
+        UI.Tooltip(v.itemBox, "Предмет", "Щёлкните в поле и сделайте Shift+клик по предмету в сумке или в чате. "
+            .. "Или перетащите предмет мышкой на поле. Можно вписать номер предмета.")
         v.gpBox = UI.EditBox(right, 56, 24, "GP")
         v.gpBox:SetPoint("LEFT", v.itemBox, "RIGHT", 6, 0)
         v.gpBox:SetMaxLetters(6)
