@@ -593,13 +593,16 @@ end
 local confirm
 function UI.ConfirmFrame() return confirm end
 function UI.Confirm(text, yesLabel, onYes)
-    local host = _G.GuildCrownMainFrame or UIParent
     if not confirm then
-        confirm = CreateFrame("Frame", nil, host)
-        confirm:SetAllPoints(host)
-        confirm:SetFrameLevel(host:GetFrameLevel() + 200)
+        -- Its own frame above everything: it is used from the main window and
+        -- from the loot window, which may be open alone.
+        confirm = CreateFrame("Frame", "GuildCrownConfirmFrame", UIParent)
+        confirm:SetAllPoints(UIParent)
+        confirm:SetFrameStrata("FULLSCREEN_DIALOG")
+        confirm:SetToplevel(true)
         confirm:EnableMouse(true)
-        Solid(confirm, "BACKGROUND", 0, 0, 0, 0.6):SetAllPoints()
+        Solid(confirm, "BACKGROUND", 0, 0, 0, 0.45):SetAllPoints()
+        tinsert(UISpecialFrames, "GuildCrownConfirmFrame")
         local box = CreateFrame("Frame", nil, confirm)
         box:SetSize(420, 150)
         box:SetPoint("CENTER")
@@ -639,7 +642,8 @@ function UI.CopyWindow(title, text)
         copyWin = CreateFrame("Frame", "GuildCrownCopyFrame", UIParent)
         copyWin:SetSize(640, 460)
         copyWin:SetPoint("CENTER")
-        copyWin:SetFrameStrata("DIALOG")
+        copyWin:SetFrameStrata("FULLSCREEN")
+        copyWin:SetToplevel(true)
         copyWin:EnableMouse(true)
         copyWin:SetMovable(true)
         copyWin:RegisterForDrag("LeftButton")
