@@ -321,7 +321,7 @@ ns.RaidTabs.loot = {
         UI.Tooltip(v.setBtn, "Задать цену", "0 - предмет бесплатный (без GP).")
         for _, x in ipairs({ v.itemBox, v.gpBox, v.setBtn }) do v.editOnly[#v.editOnly + 1] = x end
 
-        local prow = math.max(4, math.floor((h - 38 - 230) / 22))
+        local prow = math.max(4, math.floor((h - 38 - 250) / 22))
         v.prices = UI.ScrollList(right, prow, 22, function(row)
             row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
             row.name = Text(row, 12, C.text)
@@ -359,19 +359,19 @@ ns.RaidTabs.loot = {
         v.noPrices = UI.EmptyText(right, "Своих цен нет: все по формуле.", -160)
 
         local imp = UI.Button(right, 100, 24, "Импорт", "dark")
-        imp:SetPoint("BOTTOMLEFT", 10, 40)
+        imp:SetPoint("BOTTOMLEFT", 10, 36)
         imp:SetScript("OnClick", function() v.import:Open() end)
         v.editOnly[#v.editOnly + 1] = imp
         local exp = UI.Button(right, 100, 24, "Экспорт", "dark")
         exp:SetPoint("LEFT", imp, "RIGHT", 6, 0)
         exp:SetScript("OnClick", function() UI.CopyWindow("Цены GP", P.ExportText()) end)
         v.looter = UI.Button(right, 160, 24, "Окно розыгрыша", "gold", "crown")
-        v.looter:SetPoint("BOTTOMRIGHT", -10, 40)
+        v.looter:SetPoint("BOTTOMLEFT", 10, 66)
         v.looter:SetScript("OnClick", function() L.OpenLooter() end)
         UI.Tooltip(v.looter, "Окно розыгрыша", "Открывается само, когда вы мастер-лутер и открыли добычу. "
             .. "Предмет из сумок можно разыграть так: вставьте ссылку в поле выше и нажмите «Разыграть».")
         v.rollBtn = UI.Button(right, 110, 24, "Разыграть", "dark")
-        v.rollBtn:SetPoint("BOTTOMRIGHT", v.looter, "TOPRIGHT", 0, 6)
+        v.rollBtn:SetPoint("LEFT", v.looter, "RIGHT", 6, 0)
         v.rollBtn:SetScript("OnClick", function()
             local link = v.itemBox:GetText()
             if not link:find("item:") then
