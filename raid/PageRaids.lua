@@ -9,6 +9,7 @@ local R = ns.Raids
 
 local view = {}
 local form = {}
+view.form = form -- for tests
 
 local STATUS_COLOR = {
     plan = C.yellow, live = C.green, pause = { 1, 0.6, 0.2 }, done = C.dim, cancel = C.faint,
@@ -112,6 +113,21 @@ local function People(id, d)
             end
         end
     end
+    -- The plan: who signed up to the event or answered the static's call.
+    local plan = ns.RaidReport.Plan(d)
+    for name in pairs(plan) do
+        if not seen[name] then
+            seen[name] = true
+            list[#list + 1] = { name = name, sec = 0, share = 0,
+                state = R.IsExcused(d, name) and "excused" or "none" }
+        end
+    end
+    local planned = next(plan) ~= nil
+    for _, p in ipairs(list) do
+        p.plan = plan[p.name]
+        p.planned = planned
+        p.upcoming = d.st == "plan"
+    end
     local order = { ["in"] = 0, was = 1, left = 1, bench = 2, excused = 3, none = 4 }
     table.sort(list, function(a, b)
         if order[a.state] ~= order[b.state] then return order[a.state] < order[b.state] end
@@ -127,6 +143,27 @@ local STATE_TEXT = {
     excused = Colored("уважительно", C.dim),
 }
 
+local PLAN_TAG = { N = "предупредил", L = "обещал опоздать" }
+
+-- The status with what the plan said, e.g. "не пришёл, предупредил".
+local function StateText(p)
+    if p.upcoming then
+        local color = ({ Y = C.green, L = C.yellow, N = C.red })[p.plan] or C.dim
+        return Colored(p.plan and ns.RaidReport.PLAN_TEXT[p.plan] or "нет ответа", color)
+    end
+    local text = STATE_TEXT[p.state]
+    if p.state == "none" and p.plan == "N" then
+        return Colored("не пришёл, предупредил", C.dim)
+    end
+    if (p.state == "in" or p.state == "was" or p.state == "left") then
+        if p.planned and not p.plan and not p.bench then text = text .. Colored(", вне плана", C.yellow) end
+        if p.plan == "N" then text = text .. Colored(", хотя отказался", C.yellow) end
+    elseif p.plan and PLAN_TAG[p.plan] then
+        text = text .. Colored(", " .. PLAN_TAG[p.plan], C.dim)
+    end
+    return text
+end
+
 local function FillPerson(row, p)
     row.p = p
     local m = ns.Roster.Get(p.name)
@@ -138,7 +175,7 @@ local function FillPerson(row, p)
     if p.bench and p.state ~= "bench" then tags[#tags + 1] = "резерв" end
     if p.late then tags[#tags + 1] = "опоздал" end
     if p.early then tags[#tags + 1] = "ушёл раньше" end
-    row.state:SetText(STATE_TEXT[p.state] .. (#tags > 0 and Colored(", " .. table.concat(tags, ", "), C.dim) or ""))
+    row.state:SetText(StateText(p) .. (#tags > 0 and Colored(", " .. table.concat(tags, ", "), C.dim) or ""))
 end
 
 local function PersonMenu(row)
@@ -203,10 +240,12 @@ local function UpdateButtons(id, d)
         edit = can and (st == "plan" or st == "live" or st == "pause"),
         delete = can and (st == "done" or st == "cancel"),
         export = st == "done",
+        chat = st == "done" and can,
+        event = can and st == "plan" and not (d.ev and ns.Events.Get(d.ev)) and ns.Events.CanCreate(),
         award = st == "done" and ns.EPGP.ICan() and not ns.EPGP.RaidAwarded(id),
     }
     local x = 0
-    for _, key in ipairs({ "start", "pause", "resume", "finish", "edit", "cancel", "award", "export", "delete" }) do
+    for _, key in ipairs({ "start", "pause", "resume", "finish", "edit", "event", "cancel", "award", "export", "chat", "delete" }) do
         local b = view.buttons[key]
         b:SetShown(show[key] and true or false)
         if show[key] then
@@ -247,6 +286,13 @@ local function UpdateDetail()
     view.bosses:SetText(BossText(d))
     view.note:SetText((d.note or "") ~= "" and ("Заметка: " .. d.note) or "")
     view.people:SetItems(people)
+    local ev = d.ev and ns.Events.Get(d.ev)
+    local planLine = d.st ~= "plan" and ns.RaidReport.PlanLine(d)
+    if d.st == "plan" and ev then
+        local n = ns.Events.Signups(d.ev, ev)
+        planLine = ("Запись: будут %d, опоздают %d, не смогут %d, не ответили %d"):format(n.Y, n.L, n.N, n.none)
+    end
+    view.plan:SetText(planLine or (d.st == "plan" and R.CanRun(d) and ns.Events.CanCreate() and Colored("Записи нет: нажмите «Открыть запись», чтобы игроки отметились.", C.dim) or ""))
     local live = d.st == "live" and d.lead == ns.PlayerName()
     view.hint:SetText(live and "Учёт ведёт ваш клиент: держите игру открытой до конца рейда."
         or (d.st == "live" and ("Учёт ведёт клиент " .. d.lead .. ".") or ""))
@@ -367,8 +413,14 @@ local function BuildForm(parent)
     form.note:SetPoint("TOPLEFT", x, -232)
     form.note:SetMaxLetters(200)
 
+    Label(-268, "Запись")
+    form.event = UI.Dropdown(f, w, 26, function(v) form.eventValue = v end)
+    form.event:SetPoint("TOPLEFT", x, -268)
+    UI.Tooltip(form.event, "Запись", "Событие, на которое игроки отмечаются «Буду / Опоздаю / Не смогу». "
+        .. "По ответам и составу статика после рейда видно, кто обещал и не пришёл.")
+
     local about = Text(f, 11, C.dim)
-    about:SetPoint("TOPLEFT", 16, -272)
+    about:SetPoint("TOPLEFT", 16, -306)
     about:SetPoint("RIGHT", -16, 0)
     about:SetWordWrap(true)
     about:SetJustifyH("LEFT")
@@ -376,22 +428,33 @@ local function BuildForm(parent)
         .. "группе, и убитых боссов. Запас статика попадёт в резерв рейда.")
 
     form.status = Text(f, 12, C.red)
-    form.status:SetPoint("TOPLEFT", 16, -318)
+    form.status:SetPoint("TOPLEFT", 16, -350)
     form.status:SetPoint("RIGHT", -16, 0)
     form.save = UI.Button(f, 180, 30, "Сохранить", "green", "check")
-    form.save:SetPoint("TOPLEFT", 16, -342)
+    form.save:SetPoint("TOPLEFT", 16, -374)
     form.cancel = UI.Button(f, 140, 30, "Отмена", "dark", "close")
     form.cancel:SetPoint("LEFT", form.save, "RIGHT", 8, 0)
     form.cancel:SetScript("OnClick", function() f:Hide() end)
     form.save:SetScript("OnClick", function()
         local ps = FormStart()
+        local newEvent = form.eventValue == "new"
         local ok, err, id = R.Save(form.id, {
             name = form.name:GetText(), map = form.mapValue or 0, static = form.staticValue ~= "" and form.staticValue or nil,
             ps = ps, pe = ps + (form.dur or 3 * 3600), note = form.note:GetText(),
+            event = newEvent and "" or (form.eventValue or ""),
         })
         if not ok then
             form.status:SetText(err or "Не получилось сохранить.")
             return
+        end
+        if newEvent then
+            local eok, eerr = ns.RaidReport.CreateEvent(id)
+            if not eok then
+                f:Hide()
+                view.selected = id
+                Result(false, "Рейд сохранён, но событие не создано: " .. (eerr or "ошибка") .. ".")
+                return
+            end
         end
         f:Hide()
         view.selected = id
@@ -423,6 +486,15 @@ function view.OpenForm(id)
     form.map:SetValue(form.mapValue)
     form.staticValue = d and d.s or ""
     form.static:SetValue(form.staticValue)
+    local events = { { value = "", text = "Без записи" } }
+    if ns.Events.CanCreate() and not (d and d.ev and ns.Events.Get(d.ev)) then
+        events[#events + 1] = { value = "new", text = "Создать событие для записи" }
+    end
+    for _, it in ipairs(ns.RaidReport.EventItems()) do events[#events + 1] = it end
+    form.event:SetItems(events)
+    form.eventValue = d and d.ev or (ns.Events.CanCreate() and "new" or "")
+    if d and d.ev and not ns.Events.Get(d.ev) then form.eventValue = "" end
+    form.event:SetValue(form.eventValue)
     form.name:SetText(d and d.n or "")
     form.note:SetText(d and d.note or "")
     form.frame:Show()
@@ -527,7 +599,7 @@ local function BuildSessions(page)
         ActionButton("finish", 120, "Завершить", "gold", "check", function()
             local rd = R.Get(view.selected)
             UI.Confirm(("Завершить рейд «%s»? Учёт присутствия остановится."):format(rd and rd.n or ""), "Завершить",
-                function() Done("Рейд завершён.", R.Finish(view.selected)) end)
+                function() Done("Рейд завершён. Итоги - кнопка «Отчёт».", R.Finish(view.selected)) end)
         end)
         ActionButton("edit", 110, "Изменить", "dark", "pencil", function() view.OpenForm(view.selected) end)
         ActionButton("cancel", 110, "Отменить", "danger", "close", function()
@@ -548,9 +620,21 @@ local function BuildSessions(page)
                 :format(rd.n, n, ns.EPGP.Num(sum)), "Начислить",
                 function() Done("EP за рейд начислены.", ns.EPGP.AwardRaid(view.selected)) end)
         end)
-        ActionButton("export", 110, "Экспорт", "dark", nil, function()
+        ActionButton("export", 100, "Отчёт", "dark", nil, function()
             local rd = R.Get(view.selected)
-            if rd then UI.CopyWindow("Рейд: " .. rd.n, ns.RaidHistory.RaidText(rd)) end
+            if rd then UI.CopyWindow("Отчёт: " .. rd.n, ns.RaidReport.Text(view.selected)) end
+        end)
+        ActionButton("chat", 100, "В чат", "dark", "megaphone", function()
+            local lines = ns.RaidReport.ChatLines(view.selected)
+            if #lines == 0 then return end
+            UI.Confirm("Написать итоги рейда в чат гильдии?\n\n" .. table.concat(lines, "\n"), "Написать", function()
+                local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+                for _, l in ipairs(lines) do pcall(send, l, "GUILD") end
+                Status("Итоги написаны в чат гильдии.", true)
+            end)
+        end)
+        ActionButton("event", 150, "Открыть запись", "gold", "calendar", function()
+            Done("Создано событие: игроки могут записаться на странице «События».", ns.RaidReport.CreateEvent(view.selected))
         end)
         ActionButton("delete", 110, "Удалить", "danger", "trash", function()
             UI.Confirm("Удалить рейд из истории у всех? Это не отменить.", "Удалить",
@@ -574,7 +658,7 @@ local function BuildSessions(page)
             t:SetText(c[1])
             if c[1] == "Доля" then UI.HelpText(t, "SHARE") end
         end
-        local prow = math.max(4, math.floor((h - top - 194 - 40) / 22))
+        local prow = math.max(4, math.floor((h - top - 194 - 60) / 22))
         view.people = UI.ScrollList(body, prow, 22, function(row)
             row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
             row.name = Text(row, 13, C.text)
@@ -612,6 +696,11 @@ local function BuildSessions(page)
 
         view.hint = Text(body, 11, C.dim)
         view.hint:SetPoint("BOTTOMLEFT", 12, 30)
+        view.plan = Text(body, 12, C.text)
+        view.plan:SetPoint("BOTTOMLEFT", 12, 48)
+        view.plan:SetPoint("RIGHT", -12, 0)
+        view.plan:SetJustifyH("LEFT")
+        view.plan:SetWordWrap(false)
         view.status = Text(d, 12, C.green)
         view.status:SetPoint("BOTTOMLEFT", 12, 10)
         view.status:SetPoint("RIGHT", -12, 0)

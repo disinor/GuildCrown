@@ -13,6 +13,9 @@
 --   bench  { name, ... }              the reserve
 --   ex     { name, ... }              absent for a reason the lead accepted
 --   k      { { encounterID, seconds from t0, 1 = kill | 0 = wipe, boss name } }
+--   ev     event id (core/Events.lua) the players signed up to, or nil
+--   pl     the plan as it was at the start and the end: [name] = "S" (in the
+--          static) | "Y" | "L" | "N" (answers to the event or the static call)
 --
 -- Only the lead writes the record (the guild master may too, and can hand it
 -- over). The lead's client tracks the raid group, so presence is kept by one
@@ -47,6 +50,8 @@ local function Spans(v)
     return v == nil or v == "" or (type(v) == "string" and #v <= 4000 and v:match("^[%d%-,]*$") ~= nil)
 end
 
+local PLAN_CODES = { S = true, Y = true, L = true, N = true }
+
 function R.Valid(d)
     if type(d) ~= "table" or not Str(d.n, 50) or not R.STATUS[d.st] then return false end
     if type(d.m) ~= "number" or not Str(d.z, 50, true) then return false end
@@ -71,6 +76,15 @@ function R.Valid(d)
     end
     for _, k in ipairs(d.k) do
         if type(k) ~= "table" or type(k[1]) ~= "number" or type(k[2]) ~= "number" then return false end
+    end
+    if d.ev ~= nil and (type(d.ev) ~= "string" or #d.ev > 64) then return false end
+    if d.pl ~= nil then
+        if type(d.pl) ~= "table" then return false end
+        local m = 0
+        for name, code in pairs(d.pl) do
+            m = m + 1
+            if type(name) ~= "string" or #name > 60 or not PLAN_CODES[code] or m > 80 then return false end
+        end
     end
     return true
 end
@@ -298,6 +312,10 @@ local function Copy(d)
         c.ex = {}
         for i, n in ipairs(d.ex) do c.ex[i] = n end
     end
+    if d.pl then
+        c.pl = {}
+        for name, code in pairs(d.pl) do c.pl[name] = code end
+    end
     return c
 end
 
@@ -350,6 +368,7 @@ function R.Save(id, fields)
     end
     d.n, d.m, d.z, d.s = name, map, zone, fields.static
     d.ps, d.pe, d.note = fields.ps, fields.pe, Trim(fields.note, 200)
+    if fields.event ~= nil then d.ev = fields.event ~= "" and fields.event or nil end
     -- A new raid from a static puts the static's reserve on the bench.
     if fields.static and #d.bench == 0 and d.st == "plan" then
         local st = ns.Statics.Get(fields.static)
@@ -552,6 +571,7 @@ function R.Start(id)
     return Change(id, function(d)
         if d.st ~= "plan" then return "Рейд уже начат." end
         d.st, d.t0 = "live", ns.Now()
+        d.pl = ns.RaidReport.Snapshot(d)
     end)
 end
 
@@ -580,6 +600,7 @@ function R.Finish(id)
         for name, spans in pairs(d.p) do d.p[name] = CloseSpan(spans, at) end
         d.pz = CloseSpan(d.pz, at)
         d.st, d.t1 = "done", ns.Now()
+        d.pl = ns.RaidReport.Snapshot(d)
     end)
 end
 
@@ -587,6 +608,14 @@ function R.Cancel(id)
     return Change(id, function(d)
         if d.st ~= "plan" then return "Отменить можно только рейд, который ещё не начат." end
         d.st = "cancel"
+    end)
+end
+
+-- Links the raid to an event with the sign-ups ("" or nil unlinks).
+function R.SetEvent(id, ev)
+    return Change(id, function(d)
+        if d.st == "done" or d.st == "cancel" then return "Рейд уже закончен." end
+        d.ev = ev ~= "" and ev or nil
     end)
 end
 

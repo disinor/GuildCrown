@@ -105,7 +105,9 @@ function H.RaidText(d)
         if R.IsExcused(d, name) then tags[#tags + 1] = "уважительно" end
         if f.late and not f.bench then tags[#tags + 1] = "опоздал" end
         if f.early and not f.bench then tags[#tags + 1] = "ушёл раньше" end
-        if sec == 0 and not R.IsBench(d, name) and not R.IsExcused(d, name) then tags[#tags + 1] = "не пришёл" end
+        if sec == 0 and not R.IsBench(d, name) and not R.IsExcused(d, name) then
+            tags[#tags + 1] = (d.pl and d.pl[name] == "N") and "не пришёл, предупредил" or "не пришёл"
+        end
         lines[#lines + 1] = ("%s - %s (%d%%), боссов %d/%d%s"):format(name, Dur(sec),
             total > 0 and math.floor(sec / total * 100 + 0.5) or 0, f.kills or 0, f.killsTotal or H.Kills(d),
             #tags > 0 and (", " .. table.concat(tags, ", ")) or "")
