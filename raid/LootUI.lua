@@ -256,12 +256,14 @@ local function BuildML()
     ml.priceNote = Text(d, 11, C.dim)
     ml.priceNote:SetPoint("LEFT", ml.priceSet, "RIGHT", 8, 0)
 
-    local cols = { { "Игрок", 8 }, { "Ответ", 200 }, { "PR", 270 }, { "Ролл", 330 }, { "GP", 380 } }
+    local cols = { { "Игрок", 8 }, { "Ответ", 200, "ANSWER" }, { "PR", 270, "PR" }, { "Ролл", 330, "ROLL" }, { "GP", 380, "COST" } }
     for _, c in ipairs(cols) do
         local t = Text(d, 11, C.gold)
         t:SetPoint("TOPLEFT", 6 + c[2], -58)
         t:SetText(c[1])
+        if c[3] then UI.HelpText(t, c[3]) end
     end
+    UI.HelpText(pl, "PRICE")
     ml.cands = UI.ScrollList(d, 5, 22, function(row)
         row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         row.sel = UI.Solid(row, "BACKGROUND", 0.4, 1, 0.4, 0.14, 1)
@@ -371,7 +373,9 @@ local function BuildRow(i)
         end)
         UI.Tooltip(b, r.long, function()
             local cost = row.inc and row.inc.c[r.key] or 0
-            return r.key == "pass" and "Предмет не нужен." or ("Если отдадут вам: %d GP."):format(cost)
+            local what = UI.Explain(r.key:upper())
+            if r.key == "pass" then return what end
+            return what .. ("\n\nЕсли отдадут вам: %d GP."):format(cost)
         end)
         row.buttons[r.key] = b
     end
@@ -394,6 +398,8 @@ function pop.Refresh()
         local title = Text(f, 15, C.gold, UI.TITLE_FONT)
         title:SetPoint("LEFT", icon, "RIGHT", 8, 0)
         title:SetText("Розыгрыш лута")
+        UI.HelpText(title, "Розыгрыш лута",
+            "Мастер-лутер разыгрывает предмет. Выберите, насколько он вам нужен: от ответа зависит место в очереди и сколько GP вы получите. Наведите на кнопку, чтобы увидеть, что она значит.")
         local close = UI.Button(f, 24, 24, nil, "dark", "close")
         close:SetPoint("TOPRIGHT", -8, -8)
         close:SetScript("OnClick", function() f:Hide() end)

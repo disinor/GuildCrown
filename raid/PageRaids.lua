@@ -569,6 +569,7 @@ local function BuildSessions(page)
             local t = Text(body, 11, C.gold)
             t:SetPoint("TOPLEFT", 6 + c[2], -176)
             t:SetText(c[1])
+            if c[1] == "Доля" then UI.HelpText(t, "SHARE") end
         end
         local prow = math.max(4, math.floor((h - top - 194 - 40) / 22))
         view.people = UI.ScrollList(body, prow, 22, function(row)

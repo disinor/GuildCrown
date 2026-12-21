@@ -484,12 +484,17 @@ ns.RaidTabs.epgp = {
         end)
         UI.Tooltip(export, "Экспорт", "Таблица очков текстом.")
 
-        local cols = { { "#", 26 }, { "Игрок", 50 }, { "EP", 226 }, { "GP", 286 }, { "PR", 340 } }
+        local cols = { { "#", 26 }, { "Игрок", 50 }, { "EP", 226, "EP" }, { "GP", 286, "GP" }, { "PR", 340, "PR" } }
         for _, col in ipairs(cols) do
             local t = Text(left, 11, C.gold)
             t:SetPoint("TOPLEFT", 4 + col[2], -74)
             t:SetText(col[1])
+            if col[3] then UI.HelpText(t, col[3]) end
         end
+        UI.HelpText(v.formula, "PR")
+        UI.Help(v.decayBtn, "DECAY")
+        UI.Help(alts, "ALT")
+        UI.Help(v.poolDrop, "POOL")
         local rows = math.max(5, math.floor((h - 38 - 130) / 22))
         v.list = UI.ScrollList(left, rows, 22, MakeRow, FillRow)
         v.list:SetPoint("TOPLEFT", 4, -92)

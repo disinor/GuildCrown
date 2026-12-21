@@ -251,11 +251,12 @@ ns.RaidTabs.loot = {
             v.filter = self:GetText()
             v.Refresh()
         end)
-        local cols = { { "Дата", 6 }, { "Предмет", 78 }, { "Кому", 250 }, { "Ответ", 342 }, { "GP", 382 } }
+        local cols = { { "Дата", 6 }, { "Предмет", 78 }, { "Кому", 250 }, { "Ответ", 342, "ANSWER" }, { "GP", 382, "COST" } }
         for _, c in ipairs(cols) do
             local t = Text(left, 11, C.gold)
             t:SetPoint("TOPLEFT", 4 + c[2], -44)
             t:SetText(c[1])
+            if c[3] then UI.HelpText(t, c[3]) end
         end
         local rows = math.max(5, math.floor((h - 38 - 100) / 22))
         v.list = UI.ScrollList(left, rows, 22, function(row)
@@ -319,6 +320,7 @@ ns.RaidTabs.loot = {
         v.formula:SetPoint("RIGHT", -12, 0)
         v.formula:SetJustifyH("LEFT")
         v.formula:SetWordWrap(true)
+        UI.HelpText(v.formula, "PRICE")
 
         v.editOnly = {}
         local own = Text(right, 12, C.gold)
