@@ -288,6 +288,17 @@ local function SendRecords(target, list)
     end
 end
 
+-- Sends stored records straight to one player, without waiting for the
+-- digest exchange (which one peer does for the whole guild).
+function Sync.PushTo(name, coll, ids)
+    local records = CollectionStore(coll) or {}
+    local list = {}
+    for _, id in ipairs(ids) do
+        if records[id] then list[#list + 1] = { c = coll, i = id, r = records[id] } end
+    end
+    if #list > 0 then SendRecords(name, list) end
+end
+
 ---------------------------------------------------------------------------
 -- Protocol
 ---------------------------------------------------------------------------

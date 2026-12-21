@@ -180,6 +180,23 @@ end
 -- Create form
 ---------------------------------------------------------------------------
 
+-- The chosen audience, or nil and why it is not complete.
+function form.Audience()
+    local aud = ns.Audience.FromValue(form.audValue)
+    if form.levelValue == "lo" or form.levelValue == "hi" then
+        local level = tonumber(form.levelBox:GetText())
+        if not level or level < 1 then return nil, "Укажите уровень числом." end
+        aud[form.levelValue] = level
+    end
+    return aud
+end
+
+function form.UpdateAudience()
+    form.levelBox:SetShown(form.levelValue == "lo" or form.levelValue == "hi")
+    local aud = form.Audience()
+    form.audCount:SetText(aud and ("подходит игроков: %d"):format(#ns.Audience.Members(aud)) or "")
+end
+
 local function BuildForm(parent)
     local f = UI.Panel(parent, parent:GetWidth(), parent:GetHeight())
     f:SetPoint("TOPLEFT")
@@ -211,27 +228,50 @@ local function BuildForm(parent)
     end
 
     Label(-190, "Кому")
-    form.aud = UI.Dropdown(f, w, 26, function(v) form.audValue = v end)
+    form.aud = UI.Dropdown(f, w, 26, function(v)
+        form.audValue = v
+        form.UpdateAudience()
+    end)
     form.aud:SetPoint("TOPLEFT", x, -190)
 
-    Label(-226, "Срок")
+    Label(-226, "Уровень")
+    form.level = UI.Dropdown(f, 200, 26, function(v)
+        form.levelValue = v
+        form.UpdateAudience()
+        if v ~= "" then form.levelBox:SetFocus() end
+    end)
+    form.level:SetPoint("TOPLEFT", x, -226)
+    form.level:SetItems({
+        { value = "", text = "Любой уровень" },
+        { value = "lo", text = "Этот уровень и выше" },
+        { value = "hi", text = "Этот уровень и ниже" },
+    })
+    form.levelBox = UI.EditBox(f, 60, 26, "ур.")
+    form.levelBox:SetPoint("LEFT", form.level, "RIGHT", 6, 0)
+    form.levelBox:SetNumeric(true)
+    form.levelBox:SetMaxLetters(2)
+    form.levelBox:HookScript("OnTextChanged", function() form.UpdateAudience() end)
+    form.audCount = Text(f, 11, C.dim)
+    form.audCount:SetPoint("LEFT", form.levelBox, "RIGHT", 10, 0)
+
+    Label(-262, "Срок")
     form.dur = UI.Dropdown(f, 160, 26, function(v) form.durValue = v end)
-    form.dur:SetPoint("TOPLEFT", x, -226)
+    form.dur:SetPoint("TOPLEFT", x, -262)
     form.dur:SetItems(P.DURATIONS)
 
     form.multi = UI.Check(f, 18)
-    form.multi:SetPoint("TOPLEFT", x, -266)
+    form.multi:SetPoint("TOPLEFT", x, -302)
     local t1 = Text(f, 13, C.text)
     t1:SetPoint("LEFT", form.multi, "RIGHT", 8, 0)
     t1:SetText("Можно выбрать несколько вариантов")
     form.anon = UI.Check(f, 18)
-    form.anon:SetPoint("TOPLEFT", x, -292)
+    form.anon:SetPoint("TOPLEFT", x, -328)
     local t2 = Text(f, 13, C.text)
     t2:SetPoint("LEFT", form.anon, "RIGHT", 8, 0)
     t2:SetText("Анонимный: показывать только числа")
 
     local note = Text(f, 11, C.dim)
-    note:SetPoint("TOPLEFT", 16, -322)
+    note:SetPoint("TOPLEFT", 16, -358)
     note:SetPoint("RIGHT", -16, 0)
     note:SetWordWrap(true)
     note:SetJustifyH("LEFT")
@@ -239,20 +279,25 @@ local function BuildForm(parent)
         .. "(Настройки > Автошёпот): они ответят цифрой, в опросе с несколькими ответами — одним вариантом.")
 
     form.status = Text(f, 12, C.red)
-    form.status:SetPoint("TOPLEFT", 16, -362)
+    form.status:SetPoint("TOPLEFT", 16, -398)
     form.status:SetPoint("RIGHT", -16, 0)
 
     form.save = UI.Button(f, 180, 30, "Создать опрос", "green", "check")
-    form.save:SetPoint("TOPLEFT", 16, -386)
+    form.save:SetPoint("TOPLEFT", 16, -422)
     form.cancel = UI.Button(f, 140, 30, "Отмена", "dark", "close")
     form.cancel:SetPoint("LEFT", form.save, "RIGHT", 8, 0)
     form.cancel:SetScript("OnClick", function() f:Hide() end)
     form.save:SetScript("OnClick", function()
+        local aud, audErr = form.Audience()
+        if not aud then
+            form.status:SetText(audErr)
+            return
+        end
         local options = {}
         for i, box in ipairs(form.o) do options[i] = box:GetText() end
         local ok, err, id = P.Create({
             q = form.q:GetText(), o = options, multi = form.multi.checked, anon = form.anon.checked,
-            aud = ns.Audience.FromValue(form.audValue), dur = form.durValue,
+            aud = aud, dur = form.durValue,
         })
         if not ok then
             form.status:SetText(err or "Не получилось создать опрос.")
@@ -271,6 +316,10 @@ function view.OpenForm()
     form.audValue = "all"
     form.aud:SetItems(ns.Audience.Items())
     form.aud:SetValue("all")
+    form.levelValue = ""
+    form.level:SetValue("")
+    form.levelBox:SetText("")
+    form.UpdateAudience()
     form.durValue = 86400
     form.dur:SetValue(86400)
     form.multi:SetChecked(false)

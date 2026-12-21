@@ -40,7 +40,7 @@ local n = E.Signups(eid, E.Get(eid)); print("signups", n.Y, n.L, n.N, n.none)
 -- reminders
 NOW = at - 3500; E.CheckReminders(); NOW = at - 800; E.CheckReminders(); E.CheckReminders()
 -- announce
-print("ann", N.Send("Сбор у Хиджала!", { k = "all" }, true))
+print("ann", N.Send("Сбор у Хиджала!", { k = "all" }, "guild"))
 for _, w in ipairs(WHISPERS) do print("CHAT", w.kind, w.text) end
 FireEvent("CHAT_MSG_ADDON", "GuildCrown1", Ser:Serialize({ t = "PUT", c = "ann", i = "x1", r = { v = NOW*1000+9, a = "Офицер Второй", d = { text = "Всем онлайн!", aud = { k = "all" }, by = "Офицер Второй", t = NOW, e = NOW + 3600 } } }), "GUILD", "Офицер Второй")
 FireEvent("CHAT_MSG_ADDON", "GuildCrown1", Ser:Serialize({ t = "PUT", c = "ann", i = "x2", r = { v = NOW*1000+9, a = "Рядовой", d = { text = "спам", aud = { k = "all" }, by = "Рядовой", t = NOW, e = NOW + 3600 } } }), "GUILD", "Рядовой")

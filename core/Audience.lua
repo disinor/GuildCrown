@@ -2,14 +2,21 @@
 --   { k = "all" }                 — the whole guild
 --   { k = "rank", r = index }     — ranks 0..index (this rank and higher)
 --   { k = "static", s = id }      — the players of a static (slots and reserve)
+-- Any of them may also have  lo = level  (this level and higher) and / or
+-- hi = level  (this level and lower).
 
 local _, ns = ...
 
 local A = {}
 ns.Audience = A
 
+local function ValidLevel(v)
+    return v == nil or (type(v) == "number" and v % 1 == 0 and v >= 1 and v <= 100)
+end
+
 function A.Valid(a)
     if type(a) ~= "table" then return false end
+    if not ValidLevel(a.lo) or not ValidLevel(a.hi) then return false end
     if a.k == "all" then return true end
     if a.k == "rank" then return type(a.r) == "number" and a.r >= 0 and a.r <= 9 end
     if a.k == "static" then return type(a.s) == "string" and #a.s <= 64 end
@@ -19,7 +26,12 @@ end
 -- Is guild member `name` in the audience?
 function A.Includes(a, name)
     if not ns.Roster.IsMember(name) then return false end
-    if not a or a.k == "all" then return true end
+    if not a then return true end
+    if a.lo or a.hi then
+        local level = ns.Roster.Get(name).level
+        if level < (a.lo or 0) or level > (a.hi or 1000) then return false end
+    end
+    if a.k == "all" then return true end
     if a.k == "rank" then
         local r = ns.Roster.RankIndex(name)
         return r ~= nil and r <= a.r
@@ -31,7 +43,7 @@ function A.Includes(a, name)
     return false
 end
 
-function A.Text(a)
+local function BaseText(a)
     if not a or a.k == "all" then return "вся гильдия" end
     if a.k == "rank" then
         return ("ранг «%s» и выше"):format(ns.Roster.RankName(a.r))
@@ -41,6 +53,13 @@ function A.Text(a)
         return d and ("статик «%s»"):format(d.name) or "удалённый статик"
     end
     return "?"
+end
+
+function A.Text(a)
+    local text = BaseText(a)
+    if a and a.lo then text = ("%s, от %d ур."):format(text, a.lo) end
+    if a and a.hi then text = ("%s, до %d ур."):format(text, a.hi) end
+    return text
 end
 
 -- Roster members in the audience.
@@ -81,5 +100,5 @@ function A.FromValue(v)
 end
 
 function A.Copy(a)
-    return a and { k = a.k, r = a.r, s = a.s } or { k = "all" }
+    return a and { k = a.k, r = a.r, s = a.s, lo = a.lo, hi = a.hi } or { k = "all" }
 end

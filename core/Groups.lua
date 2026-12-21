@@ -14,9 +14,12 @@
 -- a group, after an hour, or at the next login.
 --
 -- Requests go straight to the post's author (direct messages):
---   lfg_want {r = role}  — "Хочу": I'd like to join as `r`
+--   lfg_want {r = role, g = bool} — "Хочу": I'd like to join as `r`;
+--                          g — I am in another group now. Sent again without
+--                          g once I leave it
 --   lfg_no               — the leader declined
---   lfg_call {d}         — "Позвать": the leader invited me
+--   lfg_call {d, g}      — "Позвать": the leader invited me; g — the leader
+--                          waits for me to leave my group first
 -- Players without the addon answer a guild-chat line with "+" in a whisper.
 
 local _, ns = ...
@@ -299,18 +302,54 @@ end)
 -- Requests
 ---------------------------------------------------------------------------
 
-G.requests = {}   -- to the player's "L" post: [name] = { r = role, at = time, whisper = bool }
+G.requests = {}   -- to the player's "L" post: [name] = { r = role, at = time, whisper = bool, g = in another group }
 G.sent = {}       -- requests the player sent: [leader] = time
+local sentInGroup = {} -- those sent while in another group: [leader] = { r = role }
+
+-- Is guild member `name` in the player's own party or raid?
+local function InMyGroup(name)
+    if not IsInGroup() then return false end
+    if UnitInParty(name) or UnitInRaid(name) then return true end
+    local raid = IsInRaid()
+    for i = 1, raid and 40 or 4 do
+        local unit = (raid and "raid" or "party") .. i
+        if UnitExists(unit) then
+            local m = ns.Roster.FindUnit(unit)
+            if m and m.name == name then return true end
+        end
+    end
+    return false
+end
 
 function G.Want(leader, role)
     local p = ns.Sync.Get(G.COLL, leader)
     if not G.IsLive(leader, p) or p.m ~= "L" then return false, "Объявление уже снято." end
-    if IsInGroup() then return false, "Вы уже в группе." end
-    ns.Sync.SendTo(leader, "lfg_want", { r = role })
+    if InMyGroup(leader) then return false, "Вы уже в этой группе." end
+    local grouped = IsInGroup() and true or nil
+    ns.Sync.SendTo(leader, "lfg_want", { r = role, g = grouped })
     G.sent[leader] = ns.Now()
+    sentInGroup[leader] = grouped and { r = role } or nil
     ns.Fire("LFG")
     return true
 end
+
+-- The player left their group: leaders asked meanwhile may invite them now.
+local function CheckSent()
+    if IsInGroup() then
+        for leader in pairs(sentInGroup) do
+            if InMyGroup(leader) then sentInGroup[leader] = nil end
+        end
+        return
+    end
+    for leader, req in pairs(sentInGroup) do
+        sentInGroup[leader] = nil
+        local p = ns.Sync.Get(G.COLL, leader)
+        if G.IsLive(leader, p) and p.m == "L" then
+            ns.Sync.SendTo(leader, "lfg_want", { r = req.r })
+        end
+    end
+end
+ns.On("GROUP_ROSTER_UPDATE", function() C_Timer.After(0.5, CheckSent) end)
 
 -- A battleground group of more than five: turn a full party into a raid.
 function G.MakeRoom()
@@ -344,7 +383,15 @@ function G.Call(name)
     return true
 end
 
+-- Returns ok, err, waiting: waiting — the player is in another group and was
+-- asked to leave it; the request stays until they can be invited.
 function G.Accept(name)
+    local req = G.requests[name]
+    if req and req.g then
+        local mine = G.Mine()
+        ns.Sync.SendTo(name, "lfg_call", { d = mine and mine.d or "", g = true })
+        return true, nil, true
+    end
     local ok, err = Invite(name)
     if ok then
         G.requests[name] = nil
@@ -365,24 +412,30 @@ end
 function G.RequestList()
     local list = {}
     for name, req in pairs(G.requests) do
-        if ns.Roster.IsOnline(name) then
-            list[#list + 1] = { name = name, r = req.r, at = req.at, whisper = req.whisper }
+        if ns.Roster.IsOnline(name) and not InMyGroup(name) then
+            list[#list + 1] = { name = name, r = req.r, at = req.at, whisper = req.whisper, g = req.g }
         end
     end
     table.sort(list, function(a, b) return a.at < b.at end)
     return list
 end
 
-local function AddRequest(name, role, whisper)
+local function AddRequest(name, role, whisper, grouped)
     local p = G.Mine()
     if not p or p.m ~= "L" then return false end
-    if UnitInParty(name) or UnitInRaid(name) then return false end
-    local fresh = G.requests[name] == nil
-    G.requests[name] = { r = role, at = ns.Now(), whisper = whisper }
+    if InMyGroup(name) then return false end
+    local old = G.requests[name]
+    local fresh = old == nil
+    G.requests[name] = { r = role, at = ns.Now(), whisper = whisper, g = grouped or nil }
+    if old and old.g and not grouped then
+        ns.Print(("%s теперь без группы — можно пригласить: /gcrown > «Группы»."):format(name))
+        PlaySound(SOUNDKIT and SOUNDKIT.READY_CHECK or 8960)
+    end
     if fresh then
         local m = ns.Roster.Get(name)
-        ns.Print(("%s%s хочет в группу%s. Пригласить: /gcrown > «Группы»."):format(name,
-            m and (" (" .. m.level .. ")") or "", role and (" — " .. G.ROLE_LOWER[role]) or ""))
+        ns.Print(("%s%s хочет в группу%s%s. Пригласить: /gcrown > «Группы»."):format(name,
+            m and (" (" .. m.level .. ")") or "", role and (" — " .. G.ROLE_LOWER[role]) or "",
+            grouped and " (сейчас в другой группе)" or ""))
         PlaySound(SOUNDKIT and SOUNDKIT.READY_CHECK or 8960)
     end
     ns.Fire("LFG")
@@ -393,12 +446,13 @@ end
 ns.Sync.OnDirect("lfg_want", function(sender, payload)
     local role = type(payload) == "table" and payload.r
     if role ~= "T" and role ~= "H" and role ~= "D" then role = nil end
-    AddRequest(sender, role, false)
+    AddRequest(sender, role, false, type(payload) == "table" and payload.g == true)
 end)
 
 ns.Sync.OnDirect("lfg_no", function(sender)
     if G.sent[sender] then
         G.sent[sender] = nil
+        sentInGroup[sender] = nil
         ns.Print(("%s не берёт вас в группу в этот раз."):format(sender))
         ns.Fire("LFG")
     end
@@ -406,7 +460,13 @@ end)
 
 ns.Sync.OnDirect("lfg_call", function(sender, payload)
     local d = type(payload) == "table" and G.BY_KEY[payload.d or ""]
-    ns.Print(("%s зовёт вас в группу%s — примите приглашение."):format(sender, d and (" в " .. d.name) or ""))
+    local where = d and (": " .. d.name) or ""
+    if type(payload) == "table" and payload.g and IsInGroup() then
+        ns.Print(("%s готов взять вас в группу%s. Выйдите из своей группы — лидер узнает и пригласит."):format(sender, where))
+        PlaySound(SOUNDKIT and SOUNDKIT.READY_CHECK or 8960)
+        return
+    end
+    ns.Print(("%s зовёт вас в группу%s — примите приглашение."):format(sender, where))
 end)
 
 -- Guild chat line for players without the addon; they answer "+" in a whisper.

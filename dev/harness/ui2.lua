@@ -18,7 +18,7 @@ local at = time({ year = t.year, month = t.month, day = t.day, hour = 20, min = 
 local _, _, eid = E.Save(nil, { title = "Хиджал", kind = "raid", at = at, note = "фласки", aud = { k = "all" } })
 E.Answer(eid, "Гм Фамилия", "Y")
 local _, _, pid = P.Create({ q = "Когда рейд?", o = { "Сб", "Вс" }, aud = { k = "all" }, dur = 3600 })
-N.Send("Сбор у Хиджала!", { k = "all" }, false)
+N.Send("Сбор у Хиджала!", { k = "all" })
 RunTimers()
 ns.OpenMain("home")
 local function shown(p) local n = 0 for _, r in ipairs(p.rows) do if r:IsShown() then n = n + 1 print("  ", r.name:GetText(), "|", r.info:GetText()) end end return n end

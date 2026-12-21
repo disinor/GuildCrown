@@ -252,7 +252,7 @@ local function UpdateAnnouncements()
     p.button:SetShown(N.CanSend())
     local list = {}
     for _, item in ipairs(N.List()) do
-        if ns.Audience.Includes(item.d.aud, me) then list[#list + 1] = item end
+        if item.d.f ~= "without" and ns.Audience.Includes(item.d.aud, me) then list[#list + 1] = item end
     end
     p:Fill(list, "Объявлений нет.", function(row, item)
         local d = item.d

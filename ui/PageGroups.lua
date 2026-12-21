@@ -56,7 +56,8 @@ local function RowAction(row)
     for _, r in ipairs(G.ROLES) do
         if e.p.r:find(r, 1, true) then
             items[#items + 1] = { text = G.ROLE_NAMES[r], func = function()
-                Done("Запрос отправлен: " .. e.name .. ".", G.Want(e.name, r))
+                Done("Запрос отправлен: " .. e.name .. "." .. (IsInGroup()
+                    and " Чтобы вас пригласили, нужно будет выйти из своей группы." or ""), G.Want(e.name, r))
             end }
         end
     end
@@ -109,7 +110,7 @@ local function FillRow(row, e)
     if p.m == "L" then
         local sent = G.sent[e.name]
         row.action:SetLabel(sent and "Запрошено" or "Хочу")
-        row.action:SetActive(not IsInGroup())
+        row.action:SetActive(true) -- also while in a group: the leader sees that
     else
         row.action:SetLabel("Позвать")
         row.action:SetActive(not IsInGroup() or UnitIsGroupLeader("player"))
@@ -181,7 +182,11 @@ local function MakeReqRow(row)
     row.yes = UI.Button(row, 54, 22, nil, "green", "check")
     row.yes:SetPoint("RIGHT", -34, 0)
     row.yes:SetScript("OnClick", function()
-        if row.item then Done("Приглашение отправлено: " .. row.item.name .. ".", G.Accept(row.item.name)) end
+        if not row.item then return end
+        local name = row.item.name
+        local ok, err, waiting = G.Accept(name)
+        Result(ok, err, waiting and (name .. " в другой группе: я попросил выйти. Когда выйдет, пригласите ещё раз.")
+            or ("Приглашение отправлено: " .. name .. "."))
     end)
     UI.Tooltip(row.yes, "Пригласить в группу")
     row.no = UI.Button(row, 26, 22, nil, "dark", "close")
@@ -196,7 +201,7 @@ local function FillReqRow(row, e)
     local m = ns.Roster.Get(e.name)
     local color = m and UI.ClassColor(m.classFile) or C.text
     row.name:SetText(("|c%s%s|r |cffa39780%s%s%s|r"):format(UI.Hex(color), e.name, m and m.level or "",
-        e.r and (" |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t " .. G.ROLE_LOWER[e.r]) or "", e.whisper and " |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t «+» в шёпот" or ""))
+        e.r and (" |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t " .. G.ROLE_LOWER[e.r]) or "", e.g and " |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t в группе" or e.whisper and " |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t «+» в шёпот" or ""))
 end
 
 ---------------------------------------------------------------------------

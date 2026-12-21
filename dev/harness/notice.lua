@@ -8,7 +8,7 @@ FireEvent("ADDON_LOADED", "GuildCrown"); FireEvent("PLAYER_LOGIN"); FireEvent("G
 RunTimers()
 local shown = {}
 ns.Listen("ANNOUNCE", function(d) shown[#shown + 1] = d.text end)
-print("send", ns.Announce.Send("Сбор у входа в 20:00", { k = "all" }, false))
+print("send", ns.Announce.Send("Сбор у входа в 20:00", { k = "all" }))
 RunTimers(); RunTimers()
 check("author sees own announcement", shown[1] == "Сбор у входа в 20:00")
 local N = ns.Notice

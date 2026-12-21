@@ -37,7 +37,11 @@ local function WaitingFrom(author)
     return n
 end
 
+-- openRelay: the author is usually offline when the recipient logs in (perhaps
+-- with a GuildCrown installed only now), so any member's copy hands the message
+-- over, and hands the "delivered" mark back.
 ns.Sync.Register(M.COLL, {
+    openRelay = true,
     canWrite = function(author, data, old)
         if not ns.Roster.IsMember(author) then return false end
         local od = old and not old.x and old.d or nil
@@ -274,6 +278,28 @@ end
 ns.Listen("SYNC_CHANGED", function(coll)
     if coll == M.COLL then DeliverSoon() end
 end)
+
+-- A player with the addon appeared: hand them my waiting messages at once.
+local pushed = {} -- [short name] = true while that peer stays online
+local function PushWaiting()
+    for key in pairs(pushed) do
+        if not ns.Sync.peers[key] then pushed[key] = nil end
+    end
+    for name in pairs(ns.Sync.peers) do
+        if not pushed[name] then
+            pushed[name] = true
+            local ids = {}
+            for id, d in ns.Sync.Each(M.COLL) do
+                if ns.IsMe(d.from) and Same(d.to, name) then ids[#ids + 1] = id end
+            end
+            if #ids > 0 then
+                local m = ns.Roster.Get(name)
+                ns.Sync.PushTo(m and m.fullName or name, M.COLL, ids)
+            end
+        end
+    end
+end
+ns.Listen("PEERS", function() if ns.Roster.loaded then PushWaiting() end end)
 
 -- Players seen with the addon, kept between sessions (for the "no addon" hint).
 ns.Listen("PEERS", function()

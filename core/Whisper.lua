@@ -242,6 +242,8 @@ local function SendWhisper(to, text)
     return ok and not blocked
 end
 
+W.SendWhisper = SendWhisper -- also for announcements; returns false when refused
+
 local function OnBlocked(addon)
     if sending and addon == "GuildCrown" then blocked = true end
 end
