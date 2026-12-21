@@ -32,6 +32,11 @@ A.PERIODS = {
 
 ns.Sync.Register(A.CFG, {
     canWrite = function(author, data, _, id)
+        if id == "epgp" then
+            -- EPGP settings: see raid/EPGP.lua.
+            if not ns.EPGP or not ns.EPGP.CanEPGP(author) then return false end
+            return data == nil or ns.EPGP.ValidConfig(data)
+        end
         if id ~= "att" or not ns.Roster.IsMember(author) then return false end
         if ns.Roster.RankIndex(author) ~= 0 and not ns.Perms.Can(author, "raids") then return false end
         if data == nil then return true end

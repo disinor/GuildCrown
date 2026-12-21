@@ -7,7 +7,7 @@ local C = UI.C
 local Text = UI.Text
 
 local LABEL_W = 250
-local ROW_H = 28
+local ROW_H = 26
 local MAX_RANKS = 10
 
 local view = { draft = {}, dirty = false }

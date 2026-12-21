@@ -198,9 +198,10 @@ local function UpdateButtons(id, d)
         edit = can and (st == "plan" or st == "live" or st == "pause"),
         delete = can and (st == "done" or st == "cancel"),
         export = st == "done",
+        award = st == "done" and ns.EPGP.ICan() and not ns.EPGP.RaidAwarded(id),
     }
     local x = 0
-    for _, key in ipairs({ "start", "pause", "resume", "finish", "edit", "cancel", "export", "delete" }) do
+    for _, key in ipairs({ "start", "pause", "resume", "finish", "edit", "cancel", "award", "export", "delete" }) do
         local b = view.buttons[key]
         b:SetShown(show[key] and true or false)
         if show[key] then
@@ -435,6 +436,7 @@ end
 local TABS = {
     { key = "sessions", label = "Рейды" },
     { key = "attendance", label = "Посещаемость" },
+    { key = "epgp", label = "EPGP" },
     { key = "history", label = "История" },
 }
 view.tabs = {}
@@ -523,6 +525,20 @@ local function BuildSessions(page)
             UI.Confirm("Отменить запланированный рейд?", "Отменить рейд",
                 function() Result(R.Cancel(view.selected), nil, "Рейд отменён.") end)
         end)
+        ActionButton("award", 140, "Начислить EP", "gold", "plus", function()
+            local rd = R.Get(view.selected)
+            if not rd then return end
+            local award = ns.EPGP.RaidAward(rd)
+            local n, sum = 0, 0
+            for _, a in pairs(award) do n, sum = n + 1, sum + a.ep end
+            if n == 0 then
+                Status("Начислять некому: проверьте настройки EP на вкладке EPGP.")
+                return
+            end
+            UI.Confirm(("Начислить EP за рейд «%s»: %d игрокам, всего %s EP? Подробности по игрокам - в подсказке у участников.")
+                :format(rd.n, n, ns.EPGP.Num(sum)), "Начислить",
+                function() Result(ns.EPGP.AwardRaid(view.selected), nil, "EP за рейд начислены.") end)
+        end)
         ActionButton("export", 110, "Экспорт", "dark", nil, function()
             local rd = R.Get(view.selected)
             if rd then UI.CopyWindow("Рейд: " .. rd.n, ns.RaidHistory.RaidText(rd)) end
@@ -573,7 +589,11 @@ local function BuildSessions(page)
                     lines[#lines + 1] = date("%H:%M", rd.t0 + s[1]) .. " - " .. (s[2] and date("%H:%M", rd.t0 + s[2]) or "сейчас")
                 end
                 local tip = #lines > 0 and ("В рейде: " .. table.concat(lines, ", ")) or "В рейде не был."
-                if R.CanRun(rd) then tip = tip .. "\nПравый клик: резерв, передать рейд." end
+                if rd.st == "done" then
+                    local a = ns.EPGP.RaidAward(rd)[self.p.name]
+                    if a then tip = tip .. ("\nEP за рейд: %s (%s)"):format(ns.EPGP.Num(a.ep), a.why) end
+                end
+                if R.CanRun(rd) then tip = tip .. "\nПравый клик: резерв, уважительная причина, передать рейд." end
                 return tip
             end)
         end, FillPerson)
@@ -609,14 +629,14 @@ ns.Pages.raids = {
             sub:SetSize(page:GetWidth(), page:GetHeight())
             sub:Hide()
             view.subs[info.key] = sub
-            local b = UI.Button(page, 140, 26, info.label, "dark")
+            local b = UI.Button(page, 124, 26, info.label, "dark")
             b:SetPoint("TOPRIGHT", -x, -2)
             b.sel = UI.Solid(b, "BORDER", 1, 0.75, 0.3, 0.22)
             b.sel:SetPoint("TOPLEFT", 2, -2)
             b.sel:SetPoint("BOTTOMRIGHT", -2, 2)
             b:SetScript("OnClick", function() view.ShowTab(info.key) end)
             view.tabButtons[info.key] = b
-            x = x + 146
+            x = x + 128
         end
         BuildSessions(view.subs.sessions)
         for key, tab in pairs(ns.RaidTabs) do tab.Build(view.subs[key]) end
@@ -629,7 +649,8 @@ ns.Pages.raids = {
 }
 
 local function Changed(coll)
-    if coll and coll ~= R.COLL and coll ~= ns.Statics.COLL and coll ~= ns.Attendance.CFG then return end
+    if coll and coll ~= R.COLL and coll ~= ns.Statics.COLL and coll ~= ns.Attendance.CFG
+        and coll ~= ns.EPGP.LEDGER and coll ~= ns.EPGP.ALTS then return end
     if not ns.IsPageShown("raids") or not view.subs then return end
     if view.tab == "sessions" or not view.tab then
         view.Refresh()

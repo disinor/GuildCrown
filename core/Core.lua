@@ -63,6 +63,17 @@ end
 
 -- Character name without realm. Guild members share one realm here, so the
 -- short name is the key everywhere (roster, sync records, comm senders).
+-- Lower case that also knows Cyrillic (string.lower changes only ASCII).
+function ns.Lower(text)
+    text = tostring(text or ""):lower()
+    text = text:gsub("\208([\144-\175])", function(c)
+        local b = c:byte()
+        if b < 160 then return "\208" .. string.char(b + 32) end -- А-П -> а-п
+        return "\209" .. string.char(b - 32)                     -- Р-Я -> р-я
+    end)
+    return (text:gsub("\208\129", "\209\145"))                   -- Ё -> ё
+end
+
 function ns.ShortName(name)
     if type(name) ~= "string" then return nil end
     local short = name:match("^([^%-]+)")
