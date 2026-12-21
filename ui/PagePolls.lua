@@ -153,6 +153,8 @@ function view.UpdateDetail()
     local manage = P.CanManage(d)
     view.close:SetShown(manage and P.IsOpen(d))
     view.delete:SetShown(manage)
+    local _, silent = P.Silent(id, d)
+    view.again:SetShown(manage and #silent > 0)
 
     -- Who answered what
     local listTop = y - (canVote and d.multi and 62 or 30)
@@ -168,6 +170,10 @@ function view.UpdateDetail()
             local parts = {}
             for _, i in ipairs(v.c) do parts[#parts + 1] = d.o[i] or "?" end
             items[#items + 1] = { name = v.name, text = table.concat(parts, ", ") }
+        end
+        for _, m in ipairs(silent) do
+            items[#items + 1] = { name = m.name, silent = true,
+                text = "не ответил" .. (m.online and ", в сети" or (m.lastOnlineText and (", был " .. m.lastOnlineText) or "")) }
         end
         view.voters:SetItems(items)
         view.votersNote:SetText(#items == 0 and "Ответов пока нет." or "")
@@ -276,7 +282,8 @@ local function BuildForm(parent)
     note:SetWordWrap(true)
     note:SetJustifyH("LEFT")
     note:SetText("У игроков с GuildCrown появится окно с вопросом. Остальных спросит автошёпот "
-        .. "(Настройки > Автошёпот): они ответят цифрой, в опросе с несколькими ответами — одним вариантом.")
+        .. "(Настройки > Автошёпот): они ответят цифрой, в опросе с несколькими ответами — одним вариантом. "
+        .. "Кто не в сети, того спросим, когда зайдёт, пока опрос открыт.")
 
     form.status = Text(f, 12, C.red)
     form.status:SetPoint("TOPLEFT", 16, -398)
@@ -382,7 +389,23 @@ ns.Pages.polls = {
         view.q:SetJustifyV("TOP")
         view.meta = Text(d, 11, C.dim)
         view.meta:SetPoint("TOPLEFT", 12, -58)
-        view.meta:SetPoint("RIGHT", -12, 0)
+        view.meta:SetPoint("RIGHT", -190, 0)
+        view.again = UI.Button(d, 170, 24, "Спросить ещё раз", "gold", "refresh", C.gold)
+        view.again:SetPoint("TOPRIGHT", -10, -48)
+        UI.Tooltip(view.again, "Спросить ещё раз", "Повторить вопрос тем, кто не ответил. Ответившим ничего не придёт.")
+        view.again:SetScript("OnClick", function()
+            local id, dd = view.selected, Selected()
+            if not dd then return end
+            local n = P.Silent(id, dd)
+            local text = ("Повторить вопрос тем, кто не ответил?\nСейчас в сети: с аддоном %d (окно), без аддона %d (ЛС). Не в сети: %d — спросим, когда зайдут.")
+                :format(n.popup, n.whisper, n.offline)
+            if n.out > 0 then text = text .. ("\nПросили не писать: %d."):format(n.out) end
+            if not P.IsOpen(dd) then text = text .. "\nОпрос завершён: он откроется ещё на сутки." end
+            if not ns.Whisper.ActiveSender() then
+                text = text .. "\nАвтошёпот выключен (Настройки > Автошёпот): без аддона никого не спросим."
+            end
+            UI.Confirm(text, "Спросить", function() Done("Спрашиваем ещё раз.", P.Repeat(id)) end)
+        end)
         view.meta:SetWordWrap(false)
 
         view.delete = UI.Button(d, 32, 28, nil, "danger", "trash")
@@ -470,6 +493,7 @@ ns.Pages.polls = {
             local m = ns.Roster.Get(item.name)
             row.name:SetText(item.name)
             row.name:SetTextColor(UI.Unpack(m and UI.ClassColor(m.classFile) or C.text))
+            row.name:SetAlpha(item.silent and 0.6 or 1)
             row.answer:SetText(item.text)
         end)
         view.votersNote = Text(d, 12, C.dim)

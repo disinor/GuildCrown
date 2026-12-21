@@ -4,7 +4,8 @@
 --   q    — question,  o — options (2..6),  multi — several answers allowed,
 --   anon — show only the numbers, not who answered what,
 --   aud  — audience (core/Audience.lua),  by — author,  t — created,
---   e    — ends at,  closed — ended early by its author
+--   e    — ends at,  closed — ended early by its author,
+--   r    — asked again at: those who have not voted get the question once more
 -- Votes are records of "votes", id "<poll>|<name>": { c = { option, ... }, at }
 -- written by the player, or by the auto-whisper sender for a player without
 -- the addon (who answers with one digit).
@@ -41,6 +42,7 @@ function P.Valid(d)
     if d.anon ~= nil and type(d.anon) ~= "boolean" then return false end
     if d.closed ~= nil and type(d.closed) ~= "boolean" then return false end
     if not ns.Audience.Valid(d.aud) or type(d.by) ~= "string" then return false end
+    if d.r ~= nil and type(d.r) ~= "number" then return false end
     return type(d.t) == "number" and type(d.e) == "number"
 end
 
@@ -195,6 +197,42 @@ function P.Close(id)
     return ns.Sync.Put(P.COLL, id, d)
 end
 
+-- Who has not voted: { popup = online with the addon, whisper = online without it,
+-- offline, out = told the auto-whisper not to write } — numbers, and the members.
+function P.Silent(id, d)
+    local n = { popup = 0, whisper = 0, offline = 0, out = 0 }
+    local list = {}
+    for _, m in ipairs(ns.Audience.Members(d.aud)) do
+        if not P.VoteOf(id, m.name) then
+            list[#list + 1] = m
+            local log = ns.Whisper.Log(m.name)
+            if not m.online then n.offline = n.offline + 1
+            elseif ns.Sync.HasAddon(m.name) then n.popup = n.popup + 1
+            elseif log and log.out then n.out = n.out + 1
+            else n.whisper = n.whisper + 1 end
+        end
+    end
+    return n, list
+end
+
+local REPEAT_GAP = 600
+
+-- Asks everyone who has not voted once more; an ended poll opens for another day.
+function P.Repeat(id)
+    local old = P.Get(id)
+    if not old then return false, "Опрос не найден." end
+    if not P.CanManage(old) then return false, "Повторить опрос может его автор или глава гильдии." end
+    local now = ns.Now()
+    if now - (old.r or old.t) < REPEAT_GAP then
+        return false, "Спрашивать можно не чаще раза в 10 минут."
+    end
+    local d = {}
+    for k, v in pairs(old) do d[k] = v end
+    d.r = now
+    if not P.IsOpen(old) then d.closed, d.e = nil, now + 86400 end
+    return ns.Sync.Put(P.COLL, id, d)
+end
+
 function P.Delete(id)
     return ns.Sync.Delete(P.COLL, id)
 end
@@ -211,14 +249,15 @@ end
 -- Asking: a pop-up for players with the addon, a whisper for the rest
 ---------------------------------------------------------------------------
 
-local prompted = {}
+local prompted = {} -- [id] = the round (d.r) the player was asked in
 
--- Open polls for the player that they have not answered or seen this session.
+-- Open polls for the player that they have not answered, nor seen this session
+-- since the last time the poll was asked.
 function P.Pending()
     local me = ns.PlayerName()
     local list = {}
     for _, item in ipairs(P.List()) do
-        if item.open and not prompted[item.id] and ns.Audience.Includes(item.d.aud, me)
+        if item.open and prompted[item.id] ~= (item.d.r or 0) and ns.Audience.Includes(item.d.aud, me)
             and not P.VoteOf(item.id, me) then
             list[#list + 1] = item
         end
@@ -227,7 +266,8 @@ function P.Pending()
 end
 
 function P.MarkPrompted(id)
-    prompted[id] = true
+    local d = P.Get(id)
+    prompted[id] = d and d.r or 0
 end
 
 local function Short(text, n)
@@ -247,7 +287,8 @@ ns.Whisper.AddSource("poll", {
                 for _, m in ipairs(ns.Audience.Members(d.aud)) do
                     if not P.VoteOf(id, m.name) then
                         list[#list + 1] = {
-                            key = "poll|" .. id, to = m.name,
+                            -- a new key per round, or the journal says "already asked"
+                            key = "poll|" .. id .. (d.r and ("|%x"):format(d.r) or ""), to = m.name,
                             label = "Опрос: " .. Short(d.q, 30),
                             text = "Опрос: " .. d.q, options = d.o,
                         }
@@ -258,7 +299,7 @@ ns.Whisper.AddSource("poll", {
         return list
     end,
     Answer = function(key, name, index)
-        local id = key:match("^poll|(.+)$")
+        local id = key:match("^poll|([^|]+)")
         local d = id and P.Get(id)
         if not d or not d.o[index] then return false end
         if not P.Vote(id, name, { index }) then return false end

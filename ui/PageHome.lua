@@ -154,7 +154,6 @@ local STAT_ROWS = {
     { "crown", "Персонажей 60 уровня", "maxLevel" },
     { "person", "Заходили за неделю", "week" },
     { "person_add", "Не заходили больше 30 дней", "away30" },
-    { "refresh", "С аддоном GuildCrown онлайн", "addon" },
 }
 
 local function BuildRosterPanel(parent, w, h)
@@ -286,10 +285,8 @@ function home.Update()
     home.guild:SetText(ns.GuildName() or "Без гильдии")
     home.online:SetText(inGuild and ("Онлайн: %d / %d"):format(R.online, R.total) or "")
     home.onlineDot:SetShown(inGuild)
-    local peers = inGuild and ns.Sync.PeerCount() + 1 or 0
     home.cards.total:SetText(inGuild and R.total or "—")
     home.cards.online:SetText(inGuild and R.online or "—")
-    home.cards.addon:SetText(inGuild and peers or "—")
     home.cards.statics:SetText(ns.Sync.Count("statics"))
     UpdateStatics()
     home.cards.events:SetText(#UpcomingEvents())
@@ -299,7 +296,6 @@ function home.Update()
     home.statValues.maxLevel:SetText(s.maxLevel)
     home.statValues.week:SetText(s.week)
     home.statValues.away30:SetText(s.away30)
-    home.statValues.addon:SetText(peers)
 
     UpdateEvents()
     UpdatePolls()
@@ -323,12 +319,10 @@ ns.Pages.home = {
         home.guild = Text(page, 17, C.guild, UI.TITLE_FONT)
         home.guild:SetPoint("RIGHT", home.onlineDot, "LEFT", -18, 0)
 
-        local cardW = (w - 4 * GAP) / 5
+        local cardW = (w - 3 * GAP) / 4
         local cards = {
             { "total", "person", C.gold, "Участников" },
             { "online", "dot", C.green, "Онлайн" },
-            { "addon", "refresh", C.gold, "С аддоном",
-                "Сколько игроков гильдии сейчас в игре с GuildCrown, включая вас." },
             { "statics", "swords", C.gold, "Статиков", "Рейдовые составы гильдии." },
             { "events", "calendar", C.gold, "Событий впереди", "Предстоящие события, на которые вы приглашены." },
         }

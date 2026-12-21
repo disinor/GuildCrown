@@ -20,6 +20,17 @@ local searchBlocked = false
 local scanMessage = "Запустите поиск игроков без гильдии."
 local lastResult = ""
 local sendingChat, chatBlocked, announcementMessage, inviteWhisperStatus
+-- Auto mode (until switched off or the end of the session): whispers the
+-- invitation to the candidates one by one and searches again. The game runs
+-- /who only from a real click, so the next search goes with the player's own
+-- click in the game world. Guild invites are closed to addons altogether: a
+-- player who answers comes back to the top of the list, for /ginvite.
+local AUTO_WHISPER_GAP = 30      -- seconds between invitations
+local AUTO_SCAN_GAP = 15         -- between the parts of one search
+local AUTO_RESCAN_GAP = 180      -- before a finished search starts over
+local AUTO_FRESH = 15 * 60       -- only players seen in /who this lately
+local auto = { on = false, sent = 0, answered = 0, lastWhisper = 0 }
+local asked = {}                 -- [key] = candidate who got the invitation this session
 
 local function Readable(value, kind)
     return not (issecretvalue and issecretvalue(value)) and type(value) == kind
@@ -143,6 +154,7 @@ local function CollectResults(low, high)
                 end
                 candidates[key] = {
                     key = key, name = name, level = info.level, seenAt = now,
+                    reply = candidates[key] and candidates[key].reply,
                     class = class, classID = classID,
                     area = Readable(info.area, "string") and info.area or "",
                 }
@@ -328,11 +340,12 @@ local function Refresh(advanceSelection)
     for key, candidate in pairs(candidates) do
         if candidate.seenAt + CANDIDATE_LIFETIME <= now then
             candidates[key] = nil
-        elseif ClassAllowed(candidate.classID) then
+        elseif candidate.reply or ClassAllowed(candidate.classID) then
             list[#list + 1] = candidate
         end
     end
     table.sort(list, function(a, b)
+        if (a.reply ~= nil) ~= (b.reply ~= nil) then return a.reply ~= nil end
         if a.level ~= b.level then return a.level > b.level end
         return a.key < b.key
     end)
@@ -343,7 +356,8 @@ local function Refresh(advanceSelection)
             break
         end
     end
-    if not selected or not candidates[selected] or not ClassAllowed(candidates[selected].classID) then
+    local current = selected and candidates[selected]
+    if not current or not (current.reply or ClassAllowed(current.classID)) then
         selected = list[1] and list[1].key
     end
     if prepared and not candidates[prepared] then
@@ -366,6 +380,9 @@ local function Refresh(advanceSelection)
     end
     window.empty:SetShown(#list == 0)
     window.count:SetText(("Кандидатов: %d"):format(#list))
+    window.auto:SetOn(auto.on)
+    window.autoLabel:SetText(auto.on and ("Авто: написали %d, ответили %d"):format(auto.sent, auto.answered)
+        or "Авто: поиск и приглашения в ЛС")
 
     local scanWait = math.max(0, math.ceil(lastWhoAt + WHO_INTERVAL - GetTime()))
     local canInvite, reason = CanInvite()
@@ -473,7 +490,7 @@ local function SaveSearchRange()
     if db.low ~= low or db.high ~= high then
         searches = {}
         for key, candidate in pairs(candidates) do
-            if candidate.level < low or candidate.level > high then
+            if not candidate.reply and (candidate.level < low or candidate.level > high) then
                 candidates[key] = nil
             end
         end
@@ -551,6 +568,102 @@ local function WhisperCandidate(candidate)
     end
     db.whispered[candidate.key] = now
     return "Личное сообщение передано игре."
+end
+
+local function StopAuto(why)
+    if not auto.on then return end
+    auto.on = false
+    ns.Print("автонабор остановлен" .. (why and (": " .. why) or "") .. ".")
+    Refresh()
+end
+
+-- Invites the next candidate in a whisper.
+local function AutoWhisper()
+    if not auto.on then return end
+    local now = GetServerTime()
+    if now - auto.lastWhisper < AUTO_WHISPER_GAP or C_ChatInfo.InChatMessagingLockdown() then return end
+    if not CanInvite() or not ns.Perms.ICan("recruit") then return StopAuto("нет права приглашать в гильдию") end
+    local message, issue = WhisperDetails()
+    if issue then return StopAuto(issue:gsub("%.$", "")) end
+    local best
+    for key, c in pairs(candidates) do
+        if not c.reply and key ~= prepared and not db.whispered[key] and not db.contacted[key]
+            and now - c.seenAt < AUTO_FRESH and ClassAllowed(c.classID)
+            and (not best or c.level > best.level or (c.level == best.level and key < best.key)) then
+            best = c
+        end
+    end
+    if not best then return end
+    auto.lastWhisper = now
+    if not SendChat(message, "WHISPER", best.name) then
+        return StopAuto("игра не дала отправить ЛС")
+    end
+    db.whispered[best.key] = now
+    asked[best.key] = best
+    candidates[best.key] = nil
+    auto.sent = auto.sent + 1
+    Refresh()
+end
+
+-- Called from a real mouse click: the only moment the game allows /who.
+local function AutoScan()
+    if not auto.on or pending or searchBlocked or InCombatLockdown() then return end
+    if GetTime() < lastWhoAt + (#searches > 0 and AUTO_SCAN_GAP or AUTO_RESCAN_GAP) then return end
+    StartSearch()
+end
+
+local clickHooked = false
+local function SetAuto(on)
+    if not on then return StopAuto() end
+    local allowed, reason = CanInvite()
+    local _, issue = WhisperDetails()
+    if not allowed or issue then
+        ns.Print("автонабор не включён: " .. (reason or issue))
+        Refresh()
+        return
+    end
+    auto.on, auto.sent, auto.answered = true, 0, 0
+    if not clickHooked and WorldFrame and WorldFrame.HookScript then
+        clickHooked = true
+        WorldFrame:HookScript("OnMouseDown", AutoScan)
+    end
+    StartSearch() -- the switch itself is a click
+    Refresh()
+end
+
+C_Timer.NewTicker(5, AutoWhisper)
+
+local REFUSALS = { ["нет"] = true, ["не"] = true, ["неа"] = true, ["no"] = true, ["отказ"] = true, ["отстань"] = true, ["-"] = true }
+
+-- A whisper from someone we invited: a refusal is only counted, anything else
+-- puts the player on top of the list.
+local function OnInviteReply(text, sender)
+    if not Readable(text, "string") or not Readable(sender, "string") then return end
+    local name = CharacterName(sender)
+    local key = name and name:lower()
+    if not key or key == "" then return end
+    local c = asked[key]
+    if not c then
+        -- the chat may give only the first name of a "First Surname" character
+        for k, candidate in pairs(asked) do
+            if k:sub(1, #key + 1) == key .. " " then
+                if c then return end
+                c = candidate
+            end
+        end
+    end
+    if not c then return end
+    asked[c.key] = nil
+    auto.answered = auto.answered + 1
+    local lower = ns.Lower(text)
+    local refused = REFUSALS[lower:match("^%s*([^%s,%.!]+)") or ""] and not lower:find("^%s*не против")
+    if not refused and not db.contacted[c.key] then
+        c.reply, c.seenAt = text:gsub("|", " "), GetServerTime()
+        candidates[c.key] = c
+        if not prepared then selected = c.key end
+        ns.Notice.Banner("Ответ на приглашение", ("%s, %d ур.: %s"):format(c.name, c.level, c.reply))
+    end
+    Refresh()
 end
 
 local function PrepareInvite()
@@ -734,7 +847,18 @@ local function BuildWindow(host)
 
     window.scanStatus = Text(sp, 12, C.text)
     window.scanStatus:SetPoint("TOPLEFT", 14, -86)
-    window.scanStatus:SetPoint("RIGHT", -14, 0)
+    window.scanStatus:SetPoint("RIGHT", -290, 0)
+    window.scanStatus:SetWordWrap(false)
+    window.auto = UI.Toggle(sp, false, SetAuto)
+    window.auto:SetPoint("TOPRIGHT", -14, -84)
+    window.autoLabel = Text(sp, 12, C.gold)
+    window.autoLabel:SetPoint("RIGHT", window.auto, "LEFT", -8, 0)
+    window.autoLabel:SetJustifyH("RIGHT")
+    UI.Tooltip(window.auto, "Автонабор",
+        "Сам пишет кандидатам приглашение из поля «Личное сообщение»: одному игроку раз в 30 секунд, "
+        .. "каждому не чаще раза в 2 недели. Список обновляется сам, когда вы щёлкаете мышью по игровому миру: "
+        .. "без щелчка игра не разрешает поиск. Кто ответил, поднимается наверх списка. "
+        .. "Окно можно закрыть. Выключается при выходе из игры.")
     window.scanResult = Text(sp, 11, C.dim)
     window.scanResult:SetPoint("TOPLEFT", 14, -104)
     window.scanResult:SetPoint("RIGHT", -14, 0)
@@ -776,7 +900,7 @@ local function BuildWindow(host)
         row.name:SetTextColor(UI.Unpack(color))
         row.level:SetText(c.level)
         row.class:SetText(c.class)
-        row.area:SetText(c.area)
+        row.area:SetText(c.reply and ("|cff59eb4dответ:|r " .. c.reply) or c.area)
     end)
     window.list:SetPoint("TOPLEFT", 8, -140)
     window.list:SetPoint("RIGHT", -8, 0)
@@ -905,6 +1029,7 @@ ns.Recruit = {
         if window then RefreshAnnouncement() end
     end,
     Window = function() return window end, -- for debugging
+    Auto = auto, AutoWhisper = AutoWhisper, AutoScan = AutoScan, -- for tests
 }
 
 local function PlaceMinimapButton(button)
@@ -1026,6 +1151,7 @@ events:RegisterEvent("ADDON_ACTION_BLOCKED")
 events:RegisterEvent("ADDON_ACTION_FORBIDDEN")
 events:RegisterEvent("CLUB_TICKETS_RECEIVED")
 events:RegisterEvent("INITIAL_CLUBS_LOADED")
+events:RegisterEvent("CHAT_MSG_WHISPER")
 events:SetScript("OnEvent", function(self, event, name, functionName)
     if event == "ADDON_LOADED" and name == addonName then
         self:UnregisterEvent(event)
@@ -1090,6 +1216,8 @@ events:SetScript("OnEvent", function(self, event, name, functionName)
         communityRequest = nil
         loadedCommunityID = name
         if window and window:IsShown() then RefreshAnnouncement() end
+    elseif event == "CHAT_MSG_WHISPER" then
+        OnInviteReply(name, functionName)
     elseif event == "CHAT_MSG_SYSTEM" then
         OnSystemMessage(name)
     elseif event == "UI_INFO_MESSAGE" then

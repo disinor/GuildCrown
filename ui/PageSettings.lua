@@ -166,16 +166,9 @@ end
 
 local function UpdateSync()
     if not view.syncText then return end
-    local names = {}
-    for name in pairs(ns.Sync.peers) do
-        if ns.Roster.IsOnline(name) then names[#names + 1] = name end
-    end
-    table.sort(names)
     local lines = {
         ("Версия аддона: |cffeee4cc%s|r"):format(ns.VERSION),
-        ("С аддоном онлайн: |cffeee4cc%d|r%s"):format(#names,
-            #names > 0 and (" — " .. table.concat(names, ", ", 1, math.min(#names, 8))
-                .. (#names > 8 and " ..." or "")) or ""),
+        "У кого есть аддон: Статистика > Аддон.",
     }
     local last = ns.Sync.lastSync
     if last then

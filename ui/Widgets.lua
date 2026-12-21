@@ -618,6 +618,7 @@ function UI.Confirm(text, yesLabel, onYes)
         box:SetPoint("CENTER")
         Solid(box, "BACKGROUND", 0.07, 0.055, 0.04, 1):SetAllPoints()
         Border(box, C.gold[1], C.gold[2], C.gold[3], 0.8, 0)
+        confirm.box = box
         confirm.text = Text(box, 15, C.text)
         confirm.text:SetPoint("TOPLEFT", 20, -22)
         confirm.text:SetPoint("TOPRIGHT", -20, -22)
@@ -639,6 +640,7 @@ function UI.Confirm(text, yesLabel, onYes)
     confirm.yes:SetLabel(yesLabel or "Да")
     confirm.onYes = onYes
     confirm:Show()
+    confirm.box:SetHeight(math.max(150, (confirm.text:GetStringHeight() or 0) + 92))
 end
 
 ---------------------------------------------------------------------------

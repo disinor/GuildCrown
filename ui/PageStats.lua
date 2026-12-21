@@ -96,10 +96,14 @@ function view.Update()
     local tab = view.tab or "activity"
     view.content:SetShown(allowed and tab == "activity")
     if view.comp then view.comp:SetShown(allowed and tab == "comp") end
+    ns.StatsAddon.frame:SetShown(allowed and tab == "addon")
     view.locked:SetShown(not allowed)
     if not allowed then return end
     if tab == "comp" then
         view.UpdateComposition()
+        return
+    elseif tab == "addon" then
+        ns.StatsAddon.Update()
         return
     end
 
@@ -313,7 +317,7 @@ ns.Pages.stats = {
 
         view.tabButtons = {}
         local x = 0
-        for _, t in ipairs({ { "comp", "Состав" }, { "activity", "Активность" } }) do
+        for _, t in ipairs({ { "addon", "Аддон" }, { "comp", "Состав" }, { "activity", "Активность" } }) do
             local b = UI.Button(page, 130, 26, t[2], "dark")
             b:SetPoint("TOPRIGHT", -x, -2)
             b.sel = UI.Solid(b, "BORDER", 1, 0.75, 0.3, 0.22)
@@ -324,6 +328,7 @@ ns.Pages.stats = {
             x = x + 136
         end
         BuildComposition(page, w, h)
+        ns.StatsAddon.Build(page, w, h)
 
         -- Cards
         local cw = math.floor((w - 4 * 8) / 5)
