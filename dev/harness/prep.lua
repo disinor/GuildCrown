@@ -104,3 +104,10 @@ for _, row in ipairs(v.list.rows) do if row:IsShown() and row.item then local c 
   print("  ", c.name:GetText(), c.ench:GetText(), c.flask:GetText(), c.elixirs:GetText(), c.food:GetText(), c.world:GetText(), c.bags:GetText(), c.from:GetText()) end end
 v.reqFrame:Open(); check(v.reqFrame:IsShown(), "requirements open")
 print("ERRORS", bad + (ERRORS or 0))
+local f = v.reqFrame
+f:Open(); f.elix:SetText("3"); f.save:GetScript("OnClick")(f.save)
+check(ns.Prep.Config().elixirs == 3, "elixirs typed: 3")
+f:Open(); check(f.elix:GetText() == "3", "shown back")
+f.elix:SetText("11"); f.save:GetScript("OnClick")(f.save)
+check(ns.Prep.Config().elixirs == 3 and f.status:GetText():find("от 0 до 10"), "11 refused")
+print("ERRORS3", bad + (ERRORS or 0))

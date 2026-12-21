@@ -54,7 +54,7 @@ function Prep.ValidConfig(d)
         if not Prep.SLOT_NAME[s] then return false end
     end
     return type(d.flask) == "boolean" and type(d.food) == "boolean" and type(d.elixirs) == "number"
-        and d.elixirs >= 0 and d.elixirs <= 2
+        and d.elixirs >= 0 and d.elixirs <= 10 and d.elixirs == math.floor(d.elixirs)
 end
 
 function Prep.CanEdit(name)

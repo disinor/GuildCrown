@@ -215,9 +215,11 @@ local function BuildReq(parent)
     local et = Text(f, 13, C.text)
     et:SetPoint("TOPLEFT", 16, y - 38)
     et:SetText("Эликсиров не меньше")
-    local elix = UI.Dropdown(f, 80, 24, function(val) c.elixirs = val end)
+    local elix = UI.EditBox(f, 60, 24, "0")
     elix:SetPoint("LEFT", et, "RIGHT", 10, 0)
-    elix:SetItems({ { value = 0, text = "0" }, { value = 1, text = "1" }, { value = 2, text = "2" } })
+    elix:SetMaxLetters(2)
+    elix:SetNumeric(true)
+    f.elix = elix
     local note = Text(f, 11, C.dim)
     note:SetPoint("TOPLEFT", 16, y - 70)
     note:SetPoint("RIGHT", -16, 0)
@@ -228,7 +230,14 @@ local function BuildReq(parent)
     f.status:SetPoint("BOTTOMLEFT", 16, 50)
     local save = UI.Button(f, 150, 28, "Сохранить", "green", "check")
     save:SetPoint("BOTTOMLEFT", 16, 14)
+    f.save = save
     save:SetScript("OnClick", function()
+        local n = tonumber(elix:GetText() ~= "" and elix:GetText() or "0")
+        if not n or n < 0 or n > 10 then
+            f.status:SetText("Эликсиров - число от 0 до 10.")
+            return
+        end
+        c.elixirs = n
         c.slots = {}
         for _, s in ipairs(Prep.SLOTS) do
             if checks[s.id].checked then c.slots[#c.slots + 1] = s.id end
@@ -255,7 +264,8 @@ local function BuildReq(parent)
         flask:SetLocked(not can)
         food:SetChecked(c.food)
         food:SetLocked(not can)
-        elix:SetValue(c.elixirs)
+        elix:SetText(tostring(c.elixirs))
+        elix:EnableMouse(can)
         save:SetShown(can)
         f.status:SetText(can and "" or "Менять требования могут глава и те, кто проводит рейды.")
         f:Show()
