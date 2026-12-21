@@ -626,6 +626,61 @@ function UI.Confirm(text, yesLabel, onYes)
 end
 
 ---------------------------------------------------------------------------
+-- Window with read-only text to copy: UI.CopyWindow(title, text).
+-- The text is selected; Ctrl+C copies it.
+---------------------------------------------------------------------------
+
+local copyWin
+function UI.CopyWindow(title, text)
+    if not copyWin then
+        copyWin = CreateFrame("Frame", "GuildCrownCopyFrame", UIParent)
+        copyWin:SetSize(640, 460)
+        copyWin:SetPoint("CENTER")
+        copyWin:SetFrameStrata("DIALOG")
+        copyWin:EnableMouse(true)
+        copyWin:SetMovable(true)
+        copyWin:RegisterForDrag("LeftButton")
+        copyWin:SetScript("OnDragStart", copyWin.StartMoving)
+        copyWin:SetScript("OnDragStop", copyWin.StopMovingOrSizing)
+        Solid(copyWin, "BACKGROUND", 0.07, 0.055, 0.04, 0.98):SetAllPoints()
+        Border(copyWin, C.gold[1], C.gold[2], C.gold[3], 0.8, 0)
+        copyWin.title = Text(copyWin, 15, C.gold)
+        copyWin.title:SetPoint("TOPLEFT", 14, -12)
+        local hint = Text(copyWin, 11, C.dim)
+        hint:SetPoint("TOPRIGHT", -44, -14)
+        hint:SetText("Ctrl+A, затем Ctrl+C")
+        local close = UI.Button(copyWin, 26, 26, nil, "dark", "close")
+        close:SetPoint("TOPRIGHT", -8, -8)
+        close:SetScript("OnClick", function() copyWin:Hide() end)
+        local scroll = CreateFrame("ScrollFrame", nil, copyWin, "UIPanelScrollFrameTemplate")
+        scroll:SetPoint("TOPLEFT", 12, -42)
+        scroll:SetPoint("BOTTOMRIGHT", -32, 12)
+        local edit = CreateFrame("EditBox", nil, scroll)
+        edit:SetMultiLine(true)
+        edit:SetAutoFocus(false)
+        edit:SetFont(UI.BODY_FONT, 12, "")
+        edit:SetTextColor(Unpack(C.text))
+        edit:SetWidth(590)
+        edit:SetScript("OnEscapePressed", function() copyWin:Hide() end)
+        edit:SetScript("OnTextChanged", function(self, userInput)
+            if userInput then
+                self:SetText(copyWin.value)
+                self:HighlightText()
+            end
+        end)
+        scroll:SetScrollChild(edit)
+        copyWin.edit = edit
+        tinsert(UISpecialFrames, "GuildCrownCopyFrame")
+    end
+    copyWin.title:SetText(title or "")
+    copyWin.value = text or ""
+    copyWin.edit:SetText(copyWin.value)
+    copyWin:Show()
+    copyWin.edit:SetFocus()
+    copyWin.edit:HighlightText()
+end
+
+---------------------------------------------------------------------------
 -- Context menu at the cursor.
 --   UI.ContextMenu(title, { { text = , func = , disabled = , checked = }, ... })
 -- An item with `separator = true` draws a line.
