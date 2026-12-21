@@ -158,7 +158,8 @@ function UI.Panel(parent, w, h)
     if w and h then f:SetSize(w, h) end
     local bg = f:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
-    Gradient(bg, "VERTICAL", 0.035, 0.03, 0.025, 0.96, 0.085, 0.07, 0.055, 0.96)
+    -- opaque: a form laid over another panel must hide what is under it
+    Gradient(bg, "VERTICAL", 0.035, 0.03, 0.025, 1, 0.085, 0.07, 0.055, 1)
     UI.Noise(f, 0.10)
     Border(f, 0, 0, 0, 0.9, 0)
     Border(f, C.bronze[1], C.bronze[2], C.bronze[3], 0.85, 1)
