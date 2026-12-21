@@ -3,7 +3,7 @@
 ## Notes-ruRU: Управление гильдией: состав, права по рангам, набор игроков. Команда /gcrown.
 ## Notes: Guild management: roster, rank rights, recruiting. Open with /gcrown.
 ## IconTexture: Interface\AddOns\GuildCrown\icon
-## Version: 1.25.1
+## Version: 1.25.2
 ## SavedVariables: GuildCrownSync
 ## SavedVariablesPerCharacter: GuildCrownDB
 

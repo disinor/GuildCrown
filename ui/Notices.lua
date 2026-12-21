@@ -142,19 +142,20 @@ end
 
 local banner
 local SHOW_FOR, FADE = 10, 1.5
+local stickyQueue = {}
 
 local function BuildBanner()
     banner = CreateFrame("Button", nil, UIParent)
     banner:SetSize(760, 120)
-    banner:SetPoint("TOP", 0, -150)
-    banner:SetFrameStrata("HIGH")
+    banner:SetFrameStrata("DIALOG")
+    banner:SetClampedToScreen(true)
     local bg = banner:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
-    UI.Gradient(bg, "HORIZONTAL", 0, 0, 0, 0, 0, 0, 0, 0.75)
+    UI.Gradient(bg, "HORIZONTAL", 0, 0, 0, 0, 0, 0, 0, 0.8)
     local bg2 = banner:CreateTexture(nil, "BACKGROUND")
     bg2:SetPoint("TOPLEFT", banner, "TOP")
     bg2:SetPoint("BOTTOMRIGHT")
-    UI.Gradient(bg2, "HORIZONTAL", 0, 0, 0, 0.75, 0, 0, 0, 0)
+    UI.Gradient(bg2, "HORIZONTAL", 0, 0, 0, 0.8, 0, 0, 0, 0)
     bg:SetPoint("TOPLEFT")
     bg:SetPoint("BOTTOMRIGHT", banner, "BOTTOM")
     banner.title = Text(banner, 22, C.gold, UI.TITLE_FONT, "OUTLINE")
@@ -164,11 +165,17 @@ local function BuildBanner()
     banner.text:SetWidth(720)
     banner.text:SetWordWrap(true)
     banner.text:SetJustifyH("CENTER")
-    banner:SetScript("OnClick", function(self) self:Hide() end)
+    banner.ok = UI.Button(banner, 140, 26, "Понятно", "gold")
+    banner.ok:SetPoint("BOTTOM", 0, 12)
+    banner.ok:SetScript("OnClick", function() Notice.CloseBanner() end)
+    banner.more = Text(banner, 12, C.dim)
+    banner.more:SetPoint("LEFT", banner.ok, "RIGHT", 12, 0)
+    banner:SetScript("OnClick", function(self) if not self.sticky then self:Hide() end end)
     banner:SetScript("OnUpdate", function(self, elapsed)
+        if self.sticky then return end
         self.age = (self.age or 0) + elapsed
         if self.age > SHOW_FOR + FADE then
-            self:Hide()
+            Notice.CloseBanner()
         elseif self.age > SHOW_FOR then
             self:SetAlpha(1 - (self.age - SHOW_FOR) / FADE)
         end
@@ -176,16 +183,47 @@ local function BuildBanner()
     banner:Hide()
 end
 
-function Notice.Banner(title, text)
+local function ShowBanner(item)
     if not banner then BuildBanner() end
-    banner.title:SetText(title or "")
-    banner.text:SetText(text or "")
-    banner:SetHeight(60 + math.max(20, banner.text:GetStringHeight() or 20))
+    banner.sticky = item.sticky
+    banner.title:SetText(item.title or "")
+    banner.text:SetText(item.text or "")
+    banner.ok:SetShown(item.sticky and true or false)
+    banner.more:SetText(item.sticky and #stickyQueue > 0 and ("Ещё объявлений: %d"):format(#stickyQueue) or "")
+    banner:ClearAllPoints()
+    if item.sticky then
+        banner:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
+    else
+        banner:SetPoint("TOP", UIParent, "TOP", 0, -150)
+    end
+    banner:SetHeight(60 + math.max(20, banner.text:GetStringHeight() or 20) + (item.sticky and 40 or 0))
     banner.age = 0
     banner:SetAlpha(1)
     banner:Show()
     PlaySound(SOUNDKIT and SOUNDKIT.RAID_WARNING or 8959)
+end
+
+-- Closes the banner; the next waiting announcement takes its place.
+function Notice.CloseBanner()
+    if banner then banner:Hide() end
+    local nextItem = table.remove(stickyQueue, 1)
+    if nextItem then ShowBanner(nextItem) end
+end
+
+-- sticky: stays in the middle of the screen until "Понятно"; several wait
+-- in a queue. Otherwise: near the top, fades after a few seconds.
+function Notice.Banner(title, text, sticky)
     ns.Print(("|cffffcc44%s:|r %s"):format(title or "", text or ""))
+    local item = { title = title, text = text, sticky = sticky }
+    if banner and banner:IsShown() and banner.sticky then
+        if sticky then
+            stickyQueue[#stickyQueue + 1] = item
+            banner.more:SetText(("Ещё объявлений: %d"):format(#stickyQueue))
+        end
+        -- a reminder never covers an announcement; it is in the chat anyway
+        return
+    end
+    ShowBanner(item)
 end
 
 ---------------------------------------------------------------------------
@@ -193,7 +231,7 @@ end
 ---------------------------------------------------------------------------
 
 ns.Listen("ANNOUNCE", function(d)
-    Notice.Banner("Объявление |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t " .. d.by, d.text)
+    Notice.Banner("Объявление |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t " .. d.by, d.text, true)
 end)
 
 ns.Listen("EVENT_REMINDER", function(_, d, before)

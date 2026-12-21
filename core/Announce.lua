@@ -96,7 +96,7 @@ function N.ShowNew()
         local d = item.d
         if not seen[item.id] and now < d.e and ns.Audience.Includes(d.aud, me) then
             seen[item.id] = d.e
-            if not ns.IsMe(d.by) then ns.Fire("ANNOUNCE", d) end
+            ns.Fire("ANNOUNCE", d) -- the author too: so they see what the guild sees
         end
     end
     for id, e in pairs(seen) do
