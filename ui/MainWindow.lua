@@ -391,6 +391,10 @@ function ns.SlashCommand(input)
         ns.ApiProbe()
         return true
     end
+    if cmd == "loot" then
+        ns.Loot.OpenLooter()
+        return true
+    end
     if cmd == "sync" then
         local peers = {}
         for name, p in pairs(ns.Sync.peers) do peers[#peers + 1] = name .. " (" .. p.ver .. ")" end

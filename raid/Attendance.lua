@@ -37,6 +37,11 @@ ns.Sync.Register(A.CFG, {
             if not ns.EPGP or not ns.EPGP.CanEPGP(author) then return false end
             return data == nil or ns.EPGP.ValidConfig(data)
         end
+        if id == "loot" then
+            -- Loot settings: see raid/LootPrice.lua.
+            if not ns.EPGP or not ns.EPGP.CanEPGP(author) then return false end
+            return data == nil or ns.LootPrice.ValidConfig(data)
+        end
         if id ~= "att" or not ns.Roster.IsMember(author) then return false end
         if ns.Roster.RankIndex(author) ~= 0 and not ns.Perms.Can(author, "raids") then return false end
         if data == nil then return true end

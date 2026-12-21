@@ -250,13 +250,12 @@ ns.RaidTabs.attendance = {
         att.guildBtn = UI.Button(panel, 150, 26, "Только гильдия", "dark")
         att.guildBtn:SetPoint("RIGHT", att.rulesBtn, "LEFT", -6, 0)
         att.onlyGuild = true
-        att.guildBtn:SetActive(true)
         att.guildBtn:SetScript("OnClick", function(self)
             att.onlyGuild = not att.onlyGuild
-            self:SetActive(att.onlyGuild)
+            self:SetLabel(att.onlyGuild and "Только гильдия" or "Все игроки")
             att.Refresh()
         end)
-        UI.Tooltip(att.guildBtn, "Только гильдия", "Скрыть игроков не из гильдии: случайных и гостей из других гильдий.")
+        UI.Tooltip(att.guildBtn, "Кого показывать", "Только гильдия: без случайных игроков и гостей. Все игроки: все, кто был в рейдах.\nКлик: переключить.")
 
         att.summary = Text(panel, 11, C.dim)
         att.summary:SetPoint("TOPLEFT", 12, -44)

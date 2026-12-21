@@ -12,6 +12,7 @@
 --   u    id of the cancelled operation undo
 --   kind "raid" | "boss" | "manual" | "loot" | "penalty"
 --   s    raid session id (optional), it item id (optional)
+--   ref  loot record id: GP for one handed-out item is charged once
 --   r    reason, by author, t time
 --
 -- PR = EP / (base GP + GP). Players below the minimum EP are ranked after
@@ -59,6 +60,7 @@ function E.ValidOp(d)
     if d.r ~= nil and (type(d.r) ~= "string" or #d.r > 120) then return false end
     if d.s ~= nil and (type(d.s) ~= "string" or #d.s > 64) then return false end
     if d.it ~= nil and type(d.it) ~= "number" then return false end
+    if d.ref ~= nil and (type(d.ref) ~= "string" or #d.ref > 64) then return false end
     if d.ty == "ep" or d.ty == "gp" then
         if type(d.pts) ~= "table" or not KINDS[d.kind] then return false end
         local n = 0
@@ -426,6 +428,30 @@ function E.AwardRaid(sessionID)
     if n == 0 then return false, "Начислять некому: проверьте настройки EP и посещаемость." end
     return Put({ ty = "ep", pool = E.PoolOf(s), pts = pts, kind = "raid", s = sessionID,
         r = "Рейд: " .. s.n .. " " .. date("%d.%m", s.t0) })
+end
+
+---------------------------------------------------------------------------
+-- GP for loot
+---------------------------------------------------------------------------
+
+-- The GP operation already charged for a loot record (not undone), if any.
+function E.Charged(ref)
+    for _, op in ipairs(Cache().ops) do
+        local d = op.d
+        if d.ty == "gp" and d.ref == ref and not E.Undone(op.id) then return op.id end
+    end
+    return nil
+end
+
+-- GP for a handed-out item. Charged once per loot record, only after the
+-- item was given (the caller checks that).
+function E.ChargeLoot(ref, name, gp, itemID, reason, pool, session)
+    if E.Charged(ref) then return false, "GP за этот предмет уже начислен." end
+    gp = tonumber(gp)
+    if not gp or gp <= 0 then return true end -- free item: nothing to charge
+    local d = { ty = "gp", pool = pool or "", pts = { [name] = gp }, kind = "loot", ref = ref, it = itemID,
+        s = session, r = reason }
+    return Put(d)
 end
 
 ---------------------------------------------------------------------------
