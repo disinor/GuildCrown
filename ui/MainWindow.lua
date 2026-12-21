@@ -1,0 +1,420 @@
+-- GuildCrown main window: frame, title bar, guild banner, side menu and pages.
+-- Pages register themselves in ns.Pages[key] = { Build = fn(page), OnShow = fn(page) }.
+
+local _, ns = ...
+local UI = ns.UI
+local C = UI.C
+local Text, Glyph, Solid, Gradient = UI.Text, UI.Glyph, UI.Solid, UI.Gradient
+
+local WIDTH, HEIGHT = 1000, 680
+local INSET = 7
+local TITLE_H = 50
+local SIDEBAR_W = 190
+local PAD = 10
+
+local FACTION_COLORS = {
+    Horde = { 0.70, 0.07, 0.05 },
+    Alliance = { 0.10, 0.24, 0.62 },
+}
+
+local MENU = {
+    { key = "home", glyph = "home", label = "Главная" },
+    { key = "guild", glyph = "shield", label = "Гильдия" },
+    { key = "statics", glyph = "swords", label = "Статики" },
+    { key = "groups", glyph = "search", label = "Группы" },
+    { key = "polls", glyph = "poll", label = "Опросы" },
+    { key = "events", glyph = "calendar", label = "События" },
+    { key = "recruit", glyph = "person_add", label = "Набор" },
+    { key = "stats", glyph = "chart", label = "Статистика" },
+    { key = "settings", glyph = "gear", label = "Настройки" },
+}
+
+local main
+local pages, menuButtons = {}, {}
+local banner = {}
+local currentPage
+local guildTitle
+
+---------------------------------------------------------------------------
+-- Guild emblem on the banner
+---------------------------------------------------------------------------
+
+local function TabardInfo()
+    if not IsInGuild() or type(C_GuildInfo) ~= "table"
+        or type(C_GuildInfo.GetGuildTabardInfo) ~= "function" then
+        return nil
+    end
+    local ok, info = pcall(C_GuildInfo.GetGuildTabardInfo, "player")
+    if ok and type(info) == "table" and info.emblemFileID then return info end
+end
+
+local function ColorOf(color)
+    if type(color) == "table" and type(color.GetRGB) == "function" then
+        local ok, r, g, b = pcall(color.GetRGB, color)
+        if ok and type(r) == "number" then return r, g, b end
+    end
+end
+
+-- Draws the guild's emblem and cloth colour on the banner; without a tabard the
+-- banner shows the GuildCrown crown on the faction's colour.
+local function ApplyEmblem()
+    if not banner.cloth then return end
+    local info = TabardInfo()
+    local drawn = false
+    if info and type(SetLargeGuildTabardTextures) == "function" then
+        drawn = pcall(SetLargeGuildTabardTextures, "player", banner.emblem, banner.bgProbe, banner.borderProbe, info)
+            and pcall(SetLargeGuildTabardTextures, "player", banner.shadow, banner.bgProbe, banner.borderProbe, info)
+    end
+    if info and not drawn then
+        drawn = true
+        for _, tex in ipairs({ banner.emblem, banner.shadow }) do
+            tex:SetTexCoord(0, 1, 0, 1)
+            tex:SetTexture(info.emblemFileID)
+            if tex:GetTexture() == nil then drawn = false end
+        end
+        local r, g, b = ColorOf(info.emblemColor)
+        banner.emblem:SetVertexColor(r or 1, g or 0.82, b or 0.2)
+    end
+    if drawn then
+        banner.shadow:SetVertexColor(0, 0, 0, 0.75)
+        local r, g, b = ColorOf(info.backgroundColor)
+        if not r then r, g, b = banner.bgProbe:GetVertexColor() end
+        banner.cloth:SetVertexColor(r or 0.5, g or 0.5, b or 0.5)
+    else
+        local faction = UnitFactionGroup("player")
+        banner.cloth:SetVertexColor(UI.Unpack(FACTION_COLORS[faction] or FACTION_COLORS.Horde))
+    end
+    banner.emblem:SetShown(drawn)
+    banner.shadow:SetShown(drawn)
+    banner.fallback:SetShown(not drawn)
+end
+
+local function BuildBanner(parent, level)
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetFrameLevel(level)
+    f:SetSize(100, 200)
+    f:SetPoint("TOPLEFT", 12, 4)
+    local cloth = f:CreateTexture(nil, "ARTWORK")
+    cloth:SetTexture(UI.MEDIA .. "banner_cloth")
+    cloth:SetAllPoints()
+    local trim = f:CreateTexture(nil, "OVERLAY")
+    trim:SetTexture(UI.MEDIA .. "banner_trim")
+    trim:SetAllPoints()
+    local fallback = f:CreateTexture(nil, "OVERLAY", nil, 1)
+    fallback:SetTexture(UI.MEDIA .. "banner_emblem")
+    fallback:SetAllPoints()
+    local shadow = f:CreateTexture(nil, "OVERLAY", nil, 1)
+    shadow:SetSize(84, 96)
+    shadow:SetPoint("CENTER", f, "TOP", 2, -80)
+    local emblem = f:CreateTexture(nil, "OVERLAY", nil, 2)
+    emblem:SetSize(84, 96)
+    emblem:SetPoint("CENTER", f, "TOP", 0, -78)
+    -- SetLargeGuildTabardTextures also paints a background and a border:
+    -- these hidden textures take them.
+    local bgProbe = f:CreateTexture(nil, "BACKGROUND")
+    bgProbe:Hide()
+    local borderProbe = f:CreateTexture(nil, "BACKGROUND")
+    borderProbe:Hide()
+    banner.cloth, banner.fallback, banner.emblem, banner.shadow = cloth, fallback, emblem, shadow
+    banner.bgProbe, banner.borderProbe = bgProbe, borderProbe
+end
+
+---------------------------------------------------------------------------
+-- Pages
+---------------------------------------------------------------------------
+
+local function SelectPage(key)
+    if not pages[key] then key = "home" end
+    currentPage = key
+    for k, page in pairs(pages) do
+        if k == key then
+            local def = ns.Pages[k]
+            if not page.built then
+                page.built = true
+                if def and def.Build then def.Build(page) end
+            end
+            page:Show()
+            if def and def.OnShow then def.OnShow(page) end
+        else
+            page:Hide()
+        end
+    end
+    for k, b in pairs(menuButtons) do b:SetSelected(k == key) end
+end
+
+local function MenuButton(parent, info)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(SIDEBAR_W - 12, 36)
+    local sel = b:CreateTexture(nil, "BACKGROUND")
+    sel:SetAllPoints()
+    Gradient(sel, "HORIZONTAL", 0.62, 0.08, 0.04, 0.85, 0.30, 0.04, 0.02, 0.15)
+    local selBorder = UI.Border(b, 0.85, 0.25, 0.12, 0.8, 0)
+    local bar = Solid(b, "ARTWORK", 1, 0.45, 0.2, 1)
+    bar:SetPoint("TOPLEFT")
+    bar:SetPoint("BOTTOMLEFT")
+    bar:SetWidth(3)
+    local hl = b:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetTexture(UI.WHITE)
+    hl:SetVertexColor(1, 0.85, 0.6, 0.07)
+    hl:SetBlendMode("ADD")
+    local icon = Glyph(b, info.glyph, 20, C.gold)
+    icon:SetPoint("LEFT", 14, 0)
+    local text = Text(b, 15, C.text)
+    text:SetPoint("LEFT", icon, "RIGHT", 12, 0)
+    text:SetText(info.label)
+    function b:SetSelected(on)
+        sel:SetShown(on)
+        bar:SetShown(on)
+        for _, l in ipairs(selBorder) do l:SetShown(on) end
+        text:SetTextColor(UI.Unpack(on and { 1, 0.95, 0.85 } or C.text))
+    end
+    b:SetScript("OnClick", function()
+        PlaySound(SOUNDKIT and SOUNDKIT.IG_CHARACTER_INFO_TAB or 841)
+        SelectPage(info.key)
+    end)
+    return b
+end
+
+-- Heading at the top of a page.
+function UI.PageTitle(page, text)
+    local heading = Text(page, 20, C.gold, UI.TITLE_FONT)
+    heading:SetPoint("TOPLEFT", 4, -4)
+    heading:SetText(text)
+    return heading
+end
+
+---------------------------------------------------------------------------
+-- Frame
+---------------------------------------------------------------------------
+
+local function UpdateTitle()
+    if guildTitle then guildTitle:SetText(ns.GuildName() or "Без гильдии") end
+end
+
+function ns.ScaleWheel(delta)
+    if not main then return end
+    local scale = math.min(1.3, math.max(0.5, main:GetScale() + delta * 0.05))
+    main:SetScale(scale)
+    if GuildCrownDB then GuildCrownDB.uiScale = scale end
+end
+
+function ns.ResetScale()
+    if GuildCrownDB then GuildCrownDB.uiScale = nil end
+    if main then
+        local fit = (UIParent:GetHeight() - 40) / HEIGHT
+        main:SetScale(math.min(1, math.max(0.6, fit)))
+    end
+end
+
+local function ApplyScale()
+    local scale = GuildCrownDB and tonumber(GuildCrownDB.uiScale)
+    if scale then main:SetScale(scale) else ns.ResetScale() end
+end
+
+local function TitleButton(parent, glyph, style, tip, body)
+    local b = UI.Button(parent, 32, 32, nil, style, glyph, style == "danger" and C.text or C.gold)
+    if tip then UI.Tooltip(b, tip, body) end
+    return b
+end
+
+local function BuildMain()
+    main = CreateFrame("Frame", "GuildCrownMainFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    main:SetSize(WIDTH, HEIGHT)
+    main:SetPoint("CENTER")
+    main:SetFrameStrata("HIGH")
+    main:SetToplevel(true)
+    main:SetClampedToScreen(true)
+    main:SetMovable(true)
+    main:EnableMouse(true)
+    main:EnableMouseWheel(true)
+    main:SetBackdrop({
+        bgFile = UI.WHITE,
+        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+        tile = false, edgeSize = 26,
+        insets = { left = INSET, right = INSET, top = INSET, bottom = INSET },
+    })
+    main:SetBackdropColor(0.03, 0.025, 0.02, 0.97)
+    main:SetBackdropBorderColor(0.85, 0.66, 0.42)
+    tinsert(UISpecialFrames, "GuildCrownMainFrame")
+    main:Hide()
+
+    local inner = CreateFrame("Frame", nil, main)
+    inner:SetPoint("TOPLEFT", INSET, -INSET)
+    inner:SetPoint("BOTTOMRIGHT", -INSET, INSET)
+    inner:SetSize(WIDTH - 2 * INSET, HEIGHT - 2 * INSET)
+    UI.Noise(inner, 0.08)
+
+    -- Title bar
+    local titleBar = CreateFrame("Frame", nil, inner)
+    titleBar:SetPoint("TOPLEFT")
+    titleBar:SetPoint("TOPRIGHT")
+    titleBar:SetHeight(TITLE_H)
+    local tbg = titleBar:CreateTexture(nil, "BACKGROUND")
+    tbg:SetAllPoints()
+    Gradient(tbg, "VERTICAL", 0.06, 0.045, 0.03, 1, 0.13, 0.095, 0.06, 1)
+    local tline = Solid(titleBar, "BORDER", C.bronze[1], C.bronze[2], C.bronze[3], 1)
+    tline:SetHeight(1)
+    tline:SetPoint("BOTTOMLEFT")
+    tline:SetPoint("BOTTOMRIGHT")
+    titleBar:EnableMouse(true)
+    titleBar:RegisterForDrag("LeftButton")
+    titleBar:SetScript("OnDragStart", function() main:StartMoving() end)
+    titleBar:SetScript("OnDragStop", function() main:StopMovingOrSizing() end)
+
+    local title = Text(titleBar, 28, C.gold, UI.TITLE_FONT)
+    title:SetPoint("LEFT", 124, 0)
+    title:SetText("GuildCrown")
+    local dash = Text(titleBar, 22, C.dim, UI.TITLE_FONT)
+    dash:SetPoint("LEFT", title, "RIGHT", 10, -1)
+    dash:SetText("—")
+    guildTitle = Text(titleBar, 22, C.text, UI.TITLE_FONT)
+    guildTitle:SetPoint("LEFT", dash, "RIGHT", 10, 0)
+
+    local close = TitleButton(titleBar, "close", "danger")
+    close:SetPoint("RIGHT", -10, 0)
+    close:SetScript("OnClick", function() main:Hide() end)
+    local refresh = TitleButton(titleBar, "refresh", "dark", "Обновить",
+        "Запросить свежий состав гильдии и сверить данные с другими игроками.")
+    refresh:SetPoint("RIGHT", close, "LEFT", -6, 0)
+    refresh:SetScript("OnClick", function()
+        ns.Roster.Request(true)
+        ns.Sync.SendHello()
+    end)
+    local mail = TitleButton(titleBar, "mail", "dark", "Объявления", "Появятся на этапе 5.")
+    mail:SetPoint("RIGHT", refresh, "LEFT", -6, 0)
+    mail:SetAlpha(0.4)
+
+    -- Sidebar
+    local sidebar = CreateFrame("Frame", nil, inner)
+    sidebar:SetPoint("TOPLEFT", 0, -TITLE_H)
+    sidebar:SetPoint("BOTTOMLEFT")
+    sidebar:SetWidth(SIDEBAR_W)
+    local sbg = sidebar:CreateTexture(nil, "BACKGROUND")
+    sbg:SetAllPoints()
+    Gradient(sbg, "VERTICAL", 0.10, 0.03, 0.02, 1, 0.05, 0.035, 0.025, 1)
+    local art = sidebar:CreateTexture(nil, "BACKGROUND", nil, 2)
+    art:SetTexture(UI.MEDIA .. "sidebar_art")
+    art:SetPoint("BOTTOMLEFT")
+    art:SetPoint("BOTTOMRIGHT")
+    art:SetHeight(SIDEBAR_W * 2)
+    local sline = Solid(sidebar, "BORDER", C.bronze[1], C.bronze[2], C.bronze[3], 1)
+    sline:SetWidth(1)
+    sline:SetPoint("TOPRIGHT")
+    sline:SetPoint("BOTTOMRIGHT")
+    local version = Text(sidebar, 10, C.faint)
+    version:SetPoint("BOTTOMLEFT", 10, 6)
+    version:SetText("v" .. ns.VERSION)
+
+    BuildBanner(inner, titleBar:GetFrameLevel() + 5)
+    ApplyEmblem()
+
+    local menuTop = 200 - TITLE_H + 4 - 22
+    for i, info in ipairs(MENU) do
+        local b = MenuButton(sidebar, info)
+        b:SetPoint("TOPLEFT", 6, -menuTop - (i - 1) * 38)
+        menuButtons[info.key] = b
+    end
+
+    -- Page frames (content is built the first time a page opens)
+    local contentW = WIDTH - 2 * INSET - SIDEBAR_W - 2 * PAD
+    local contentH = HEIGHT - 2 * INSET - TITLE_H - 2 * PAD
+    for _, info in ipairs(MENU) do
+        local page = CreateFrame("Frame", nil, inner)
+        page:SetPoint("TOPLEFT", SIDEBAR_W + PAD, -TITLE_H - PAD)
+        page:SetSize(contentW, contentH)
+        page.key, page.label, page.glyph = info.key, info.label, info.glyph
+        page:Hide()
+        pages[info.key] = page
+    end
+
+    main:SetScript("OnMouseWheel", function(_, delta)
+        if IsControlKeyDown() then ns.ScaleWheel(delta) end
+    end)
+    main:SetScript("OnShow", function()
+        PlaySound(SOUNDKIT and SOUNDKIT.IG_CHARACTER_INFO_OPEN or 839)
+        ns.Roster.Request()
+        UpdateTitle()
+        ApplyEmblem()
+    end)
+    main:SetScript("OnHide", function()
+        PlaySound(SOUNDKIT and SOUNDKIT.IG_CHARACTER_INFO_CLOSE or 840)
+    end)
+
+    ApplyScale()
+end
+
+local function Refreshed()
+    if main and main:IsShown() then
+        UpdateTitle()
+        ApplyEmblem()
+    end
+end
+ns.Listen("ROSTER", Refreshed)
+ns.On("PLAYER_GUILD_UPDATE", Refreshed)
+
+function ns.OpenMain(key)
+    if not main then BuildMain() end
+    main:Show()
+    SelectPage(key or currentPage or "home")
+end
+
+function ns.ToggleMain()
+    if main and main:IsShown() then
+        main:Hide()
+    else
+        ns.OpenMain()
+    end
+end
+
+function ns.IsPageShown(key)
+    return main and main:IsShown() and currentPage == key
+end
+
+---------------------------------------------------------------------------
+-- Slash sub-commands: /gcrown sync, /gcrown synctest <text>, /gcrown reset
+---------------------------------------------------------------------------
+
+function ns.SlashCommand(input)
+    if input and input:lower():match("^%s*blocked") then
+        local log = GuildCrownSync and GuildCrownSync.blocked or {}
+        if #log == 0 then ns.Print("заблокированных действий не было.") end
+        for _, e in ipairs(log) do
+            ns.Print(("%s %s: %s%s"):format(e.at, e.kind, e.fn, e.combat and " (в бою)" or ""))
+        end
+        return true
+    end
+    local cmd, rest = (input or ""):match("^%s*(%S*)%s*(.-)%s*$")
+    cmd = (cmd or ""):lower()
+    if cmd == "sync" then
+        local peers = {}
+        for name, p in pairs(ns.Sync.peers) do peers[#peers + 1] = name .. " (" .. p.ver .. ")" end
+        table.sort(peers)
+        ns.Print(("версия %s, с аддоном онлайн: %d%s"):format(ns.VERSION, #peers,
+            #peers > 0 and (" — " .. table.concat(peers, ", ")) or ""))
+        local last = ns.Sync.lastSync
+        if last then
+            ns.Print(("последняя сверка с %s: получено %d, отправлено %d"):format(last.with, last.got or 0, last.sent or 0))
+        end
+        local n = 0
+        for _, data, rec in ns.Sync.Each("test") do
+            n = n + 1
+            ns.Print(("  тест: «%s» от %s"):format(tostring(data.text), rec.a))
+        end
+        if n == 0 then ns.Print("  тестовых записей нет") end
+        return true
+    elseif cmd == "synctest" then
+        if rest == "" then
+            ns.Print("напишите текст: /gcrown synctest привет")
+            return true
+        end
+        local ok, err = ns.Sync.Put("test", "note-" .. (ns.PlayerName() or "?"), { text = rest:sub(1, 120) })
+        ns.Print(ok and "тестовая запись отправлена гильдии" or ("не получилось: " .. tostring(err)))
+        return true
+    elseif cmd == "reset" then
+        ns.ResetScale()
+        ns.Print("масштаб окна сброшен")
+        return true
+    end
+    return false
+end

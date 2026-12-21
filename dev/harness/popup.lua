@@ -1,0 +1,10 @@
+local ns = dofile((arg[0]:match("^(.*/)") or "./") .. "run.lua")
+FireEvent("ADDON_LOADED", "GuildCrown"); FireEvent("PLAYER_LOGIN"); FireEvent("GUILD_ROSTER_UPDATE")
+local St = ns.Statics
+local ok, err, id = St.Create({ name = "Основа", size = 10, raid = "", schedule = "", note = "", leader = "" })
+St.Place(id, "Гм Фамилия", 1); St.StartCall(id, "")
+print(xpcall(ns.StaticsView.ShowPendingCall, debug.traceback))
+ns.OpenStatic(id)
+print(xpcall(ns.StaticsView.OpenCallForm, debug.traceback))
+print(xpcall(ns.StaticsView.UpdateDetail, debug.traceback))
+print("ERRORS", ERRORS or 0)

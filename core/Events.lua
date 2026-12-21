@@ -1,0 +1,283 @@
+-- GuildCrown events: raids, dungeons, PvP and gatherings with sign-up.
+--
+-- An event is a record of the "events" collection (id = Sync.NewId()):
+--   title, kind ("raid" | "dungeon" | "pvp" | "other"), at — start time,
+--   note, aud — audience (core/Audience.lua), by — author, t — created
+-- Sign-ups are records of "signup", id "<event>|<name>": { r = "Y" | "L" | "N", at }
+-- written by the player, the event's author, or the auto-whisper sender.
+-- Create: the "events" right. Edit / delete: the author or the guild master.
+--
+-- Reminders an hour and 15 minutes before the start are shown by every copy
+-- itself, so nobody has to be online to send them.
+
+local _, ns = ...
+
+local E = {}
+ns.Events = E
+
+E.COLL = "events"
+E.SIGNUP = "signup"
+E.KINDS = {
+    { key = "raid", text = "Рейд" },
+    { key = "dungeon", text = "Подземелье" },
+    { key = "pvp", text = "PvP" },
+    { key = "other", text = "Сбор" },
+}
+E.KIND_NAMES = {}
+for _, k in ipairs(E.KINDS) do E.KIND_NAMES[k.key] = k.text end
+E.ANSWER_NAMES = { Y = "Буду", L = "Опоздаю", N = "Не смогу" }
+E.REMINDERS = { 3600, 900 }
+local KEEP_DAYS = 7
+local ASK_DAYS = 7 -- whisper players without the addon about events this close
+
+local WEEKDAYS = { "Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб" }
+
+function E.WhenText(at)
+    local t = date("*t", at)
+    return ("%s %02d.%02d %02d:%02d"):format(WEEKDAYS[t.wday], t.day, t.month, t.hour, t.min)
+end
+
+-- "через 2 ч 15 мин" / "идёт" / "прошло"
+function E.LeftText(at)
+    local left = at - ns.Now()
+    if left <= 0 then return left > -3 * 3600 and "уже началось" or "прошло" end
+    local d, h, m = math.floor(left / 86400), math.floor(left % 86400 / 3600), math.ceil(left % 3600 / 60)
+    if m == 60 then h, m = h + 1, 0 end
+    if d > 0 then return ("через %d д %d ч"):format(d, h) end
+    if h > 0 then return ("через %d ч %d мин"):format(h, m) end
+    return ("через %d мин"):format(m)
+end
+
+local function Str(v, max, empty)
+    return type(v) == "string" and (empty or v ~= "") and #v <= max * 2
+end
+
+function E.Valid(d)
+    if type(d) ~= "table" or not Str(d.title, 60) or not E.KIND_NAMES[d.kind] then return false end
+    if d.note ~= nil and not Str(d.note, 200, true) then return false end
+    if not ns.Audience.Valid(d.aud) or type(d.by) ~= "string" then return false end
+    return type(d.at) == "number" and type(d.t) == "number"
+end
+
+local function IsMaster(name)
+    return ns.Roster.RankIndex(name) == 0
+end
+
+ns.Sync.Register(E.COLL, {
+    canWrite = function(author, data, old)
+        if not ns.Roster.IsMember(author) then return false end
+        local od = old and not old.x and old.d or nil
+        if data == nil then
+            if not od then return ns.Perms.Can(author, "events") end
+            return od.by == author or IsMaster(author)
+        end
+        if not E.Valid(data) then return false end
+        if not od then return data.by == author and ns.Perms.Can(author, "events") end
+        return data.by == od.by and (author == od.by or IsMaster(author))
+    end,
+})
+
+local ANSWERS = { Y = true, L = true, N = true }
+
+ns.Sync.Register(E.SIGNUP, {
+    openRelay = true,
+    canWrite = function(author, data, _, id)
+        if type(id) ~= "string" or not ns.Roster.IsMember(author) then return false end
+        local eid, name = id:match("^(.+)|([^|]+)$")
+        if not eid then return false end
+        if data ~= nil and (not ANSWERS[data.r] or type(data.at) ~= "number") then return false end
+        if author == name or ns.Perms.Can(author, "announce") then return true end
+        local d = ns.Sync.Get(E.COLL, eid)
+        return d ~= nil and d.by == author
+    end,
+})
+
+---------------------------------------------------------------------------
+-- Reading
+---------------------------------------------------------------------------
+
+function E.Get(id)
+    return ns.Sync.Get(E.COLL, id)
+end
+
+function E.CanCreate()
+    return ns.Perms.ICan("events")
+end
+
+function E.CanManage(d)
+    local me = ns.PlayerName()
+    return d ~= nil and (d.by == me or IsMaster(me))
+end
+
+function E.IsPast(d)
+    return ns.Now() > d.at + 3 * 3600
+end
+
+-- Coming events by start time, then past ones (last week), newest first.
+function E.List()
+    local list = {}
+    local limit = ns.Now() - KEEP_DAYS * 86400
+    for id, d in ns.Sync.Each(E.COLL) do
+        if d.at > limit then list[#list + 1] = { id = id, d = d, past = E.IsPast(d) } end
+    end
+    table.sort(list, function(a, b)
+        if a.past ~= b.past then return not a.past end
+        if a.past then return a.d.at > b.d.at end
+        return a.d.at < b.d.at
+    end)
+    return list
+end
+
+function E.AnswerOf(id, name)
+    local s = ns.Sync.Get(E.SIGNUP, id .. "|" .. name)
+    return s and s.r
+end
+
+-- counts { Y, L, N, none }, and the members of the audience with their answers.
+function E.Signups(id, d)
+    local n = { Y = 0, L = 0, N = 0, none = 0 }
+    local list = {}
+    for _, m in ipairs(ns.Audience.Members(d.aud)) do
+        local a = E.AnswerOf(id, m.name)
+        n[a or "none"] = n[a or "none"] + 1
+        list[#list + 1] = { name = m.name, m = m, r = a }
+    end
+    local order = { Y = 1, L = 2, N = 3 }
+    table.sort(list, function(a, b)
+        local oa, ob = order[a.r or ""] or 4, order[b.r or ""] or 4
+        if oa ~= ob then return oa < ob end
+        return a.name < b.name
+    end)
+    return n, list
+end
+
+---------------------------------------------------------------------------
+-- Writing
+---------------------------------------------------------------------------
+
+local function Trim(text, limit)
+    text = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""):gsub("[\r\n|]", " ")
+    local count, cut = 0, #text
+    for pos in text:gmatch("()[^\128-\191]") do
+        count = count + 1
+        if count > limit then
+            cut = pos - 1
+            break
+        end
+    end
+    return text:sub(1, cut)
+end
+
+-- fields: title, kind, at, note, aud. id = nil creates. Returns ok, err, id.
+function E.Save(id, fields)
+    local old = id and E.Get(id)
+    if id and not old then return false, "Событие не найдено." end
+    if not id and not E.CanCreate() then return false, "Нет права «Создавать события»." end
+    local title = Trim(fields.title, 60)
+    if title == "" then return false, "Напишите название события." end
+    if not E.KIND_NAMES[fields.kind] then return false, "Выберите вид события." end
+    if type(fields.at) ~= "number" then return false, "Выберите день и время." end
+    if not old and fields.at < ns.Now() then return false, "Это время уже прошло." end
+    local d = {
+        title = title, kind = fields.kind, at = fields.at, note = Trim(fields.note, 200),
+        aud = ns.Audience.Copy(fields.aud), by = old and old.by or ns.PlayerName(), t = old and old.t or ns.Now(),
+    }
+    id = id or ns.Sync.NewId()
+    local ok, err = ns.Sync.Put(E.COLL, id, d)
+    return ok, err, id
+end
+
+function E.Delete(id)
+    return ns.Sync.Delete(E.COLL, id)
+end
+
+function E.Answer(id, name, r)
+    local d = E.Get(id)
+    if not d then return false, "Событие не найдено." end
+    if E.IsPast(d) then return false, "Событие уже прошло." end
+    if not ns.Audience.Includes(d.aud, name) then return false, "Это событие не для этого игрока." end
+    return ns.Sync.Put(E.SIGNUP, id .. "|" .. name, { r = r, at = ns.Now() })
+end
+
+---------------------------------------------------------------------------
+-- Asking and reminding
+---------------------------------------------------------------------------
+
+local prompted = {}
+
+-- Coming events for the player that they have not answered or seen this session.
+function E.Pending()
+    local me = ns.PlayerName()
+    local list = {}
+    for _, item in ipairs(E.List()) do
+        if not item.past and item.d.at > ns.Now() and not prompted[item.id]
+            and ns.Audience.Includes(item.d.aud, me) and not E.AnswerOf(item.id, me) then
+            list[#list + 1] = item
+        end
+    end
+    return list
+end
+
+function E.MarkPrompted(id)
+    prompted[id] = true
+end
+
+local function Reminded()
+    GuildCrownDB = type(GuildCrownDB) == "table" and GuildCrownDB or {}
+    GuildCrownDB.reminded = GuildCrownDB.reminded or {}
+    return GuildCrownDB.reminded
+end
+
+-- Shows reminders that are due: an hour and 15 minutes before the start.
+function E.CheckReminders()
+    if not ns.Roster.loaded then return end
+    local me, now = ns.PlayerName(), ns.Now()
+    local done = Reminded()
+    for _, item in ipairs(E.List()) do
+        local d = item.d
+        if d.at > now and ns.Audience.Includes(d.aud, me) and E.AnswerOf(item.id, me) ~= "N" then
+            for i, before in ipairs(E.REMINDERS) do
+                local key = item.id .. "@" .. before
+                local nextBefore = E.REMINDERS[i + 1] or 0
+                if not done[key] and now >= d.at - before and now < d.at - nextBefore then
+                    done[key] = d.at
+                    ns.Fire("EVENT_REMINDER", item.id, d, before)
+                end
+            end
+        end
+    end
+    -- Forget reminders of events long gone.
+    for key, at in pairs(done) do
+        if type(at) ~= "number" or at < now - KEEP_DAYS * 86400 then done[key] = nil end
+    end
+end
+
+C_Timer.NewTicker(20, function() E.CheckReminders() end)
+
+ns.Whisper.AddSource("event", {
+    Pending = function()
+        local list = {}
+        local now = ns.Now()
+        for id, d in ns.Sync.Each(E.COLL) do
+            if d.at > now and d.at - now < ASK_DAYS * 86400 then
+                for _, m in ipairs(ns.Audience.Members(d.aud)) do
+                    if not E.AnswerOf(id, m.name) then
+                        list[#list + 1] = {
+                            key = "event|" .. id, to = m.name,
+                            label = ("%s «%s»"):format(E.KIND_NAMES[d.kind], d.title),
+                            text = ("%s «%s»: %s."):format(E.KIND_NAMES[d.kind], d.title, E.WhenText(d.at)),
+                            options = { "буду", "опоздаю", "не смогу" },
+                        }
+                    end
+                end
+            end
+        end
+        return list
+    end,
+    Answer = function(key, name, index)
+        local id = key:match("^event|(.+)$")
+        local r = ({ "Y", "L", "N" })[index]
+        if not id or not r or not E.Answer(id, name, r) then return false end
+        return true, E.ANSWER_NAMES[r]
+    end,
+})

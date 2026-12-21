@@ -1,0 +1,444 @@
+-- GuildCrown groups: the guild's board for dungeon groups.
+--
+-- A post is a record of the "lfg" sync collection, id = its author (one post
+-- per player), written only by the author:
+--   m  — "L" gathering a group (leader) | "S" looking for a group
+--   d  — place key (G.DUNGEONS, G.RAIDS, G.BATTLEGROUNDS), or ""
+--        (then the note says where)
+--   r  — roles: "L" — the roles needed, "S" — the roles the player can play
+--        (letters T, H, D)
+--   x  — note,  lv — the author's level,  n — players in the group now ("L")
+--   t  — posted, e — expires
+-- A post is shown while it has not expired and its author is online. The
+-- author's own copy removes it when the group is full, when the player joins
+-- a group, after an hour, or at the next login.
+--
+-- Requests go straight to the post's author (direct messages):
+--   lfg_want {r = role}  — "Хочу": I'd like to join as `r`
+--   lfg_no               — the leader declined
+--   lfg_call {d}         — "Позвать": the leader invited me
+-- Players without the addon answer a guild-chat line with "+" in a whisper.
+
+local _, ns = ...
+
+local G = {}
+ns.Groups = G
+
+G.COLL = "lfg"
+G.TTL = 3600
+G.ROLES = { "T", "H", "D" }
+G.ROLE_NAMES = { T = "Танк", H = "Лекарь", D = "Боец" }
+G.ROLE_LOWER = { T = "танк", H = "лекарь", D = "боец" } -- string.lower skips Cyrillic
+
+-- Places, by kind. WoW Forever keeps the original dungeons and adds nine new
+-- ones; its raids so far are the three below. Russian names as the game
+-- client gives them (taken from NeedRoll / Questie translations).
+G.DUNGEONS = {
+    { key = "rfc", name = "Огненная пропасть", lo = 13, hi = 18 },
+    { key = "thanes", name = "Чертоги Танов", lo = 13, hi = 18 },
+    { key = "lordaeron", name = "Руины Лордерона", lo = 15, hi = 20 },
+    { key = "wc", name = "Пещеры Стенаний", lo = 17, hi = 24 },
+    { key = "dm", name = "Мертвые копи", lo = 17, hi = 26 },
+    { key = "sfk", name = "Крепость Темного Клыка", lo = 22, hi = 30 },
+    { key = "bfd", name = "Непроглядная Пучина", lo = 24, hi = 32 },
+    { key = "stocks", name = "Тюрьма Штормграда", lo = 24, hi = 32 },
+    { key = "excavation", name = "Место раскопок: Болотина", lo = 24, hi = 29 },
+    { key = "dalaran", name = "Город Даларан", lo = 28, hi = 33 },
+    { key = "gnomer", name = "Гномреган", lo = 29, hi = 38 },
+    { key = "rfk", name = "Лабиринты Иглошкурых", lo = 29, hi = 38 },
+    { key = "sm", name = "Монастырь Алого ордена", lo = 30, hi = 45 },
+    { key = "drowned", name = "Затонувший город", lo = 35, hi = 40 },
+    { key = "rfd", name = "Курганы Иглошкурых", lo = 37, hi = 46 },
+    { key = "kroldok", name = "Крепость Крол'док", lo = 40, hi = 45 },
+    { key = "ulda", name = "Ульдаман", lo = 41, hi = 51 },
+    { key = "zf", name = "Зул'Фаррак", lo = 44, hi = 54 },
+    { key = "mara", name = "Мародон", lo = 46, hi = 55 },
+    { key = "alcaz", name = "Тюрьма Алькац", lo = 48, hi = 53 },
+    { key = "st", name = "Затонувший храм", lo = 50, hi = 60 },
+    { key = "brd", name = "Глубины Черной горы", lo = 52, hi = 60 },
+    { key = "lbrs", name = "Нижняя часть Пика Черной горы", lo = 55, hi = 60 },
+    { key = "blackmaw", name = "Крепость Чернобрюхов", lo = 55, hi = 60 },
+    { key = "dme", name = "Забытый Город", lo = 56, hi = 60 },
+    { key = "ubrs", name = "Верхняя часть Пика Черной горы", lo = 58, hi = 60 },
+    { key = "scholo", name = "Некроситет", lo = 58, hi = 60 },
+    { key = "strat", name = "Стратхольм", lo = 58, hi = 60 },
+    { key = "shaper", name = "Терраса Творца", lo = 58, hi = 60 },
+}
+G.RAIDS = {
+    { key = "barrow", name = "Курганные глубины", lo = 60, hi = 60, size = 10 },
+    { key = "hyjal", name = "Вершина Хиджала", lo = 60, hi = 60, size = 20 },
+    { key = "ony", name = "Логово Ониксии", lo = 60, hi = 60, size = 40 },
+}
+-- Battlegrounds: `size` players go in together (more than five — a raid).
+G.BATTLEGROUNDS = {
+    { key = "wsg", name = "Ущелье Песни Войны", lo = 10, hi = 60, size = 10 },
+    { key = "ab", name = "Низина Арати", lo = 20, hi = 60, size = 15 },
+    { key = "dsi", name = "Острова Черного Копья", lo = 30, hi = 60, size = 15 },
+    { key = "av", name = "Альтеракская долина", lo = 51, hi = 60, size = 40 },
+}
+
+-- The place picker shows one of these lists at a time.
+G.CATEGORIES = {
+    { key = "low", text = "Подземелья до 35", kind = "dungeon" },
+    { key = "high", text = "Подземелья 35-60", kind = "dungeon" },
+    { key = "raid", text = "Рейды", kind = "raid" },
+    { key = "bg", text = "Поля боя", kind = "bg" },
+    { key = "other", text = "Другое" },
+}
+G.KIND_NAMES = { dungeon = "Подземелья", raid = "Рейды", bg = "Поля боя" }
+
+G.BY_KEY = {}
+local function AddPlaces(list, kind)
+    for _, d in ipairs(list) do
+        d.kind = kind
+        d.cat = kind == "dungeon" and (d.lo < 35 and "low" or "high") or kind
+        G.BY_KEY[d.key] = d
+    end
+end
+AddPlaces(G.DUNGEONS, "dungeon")
+AddPlaces(G.RAIDS, "raid")
+AddPlaces(G.BATTLEGROUNDS, "bg")
+
+-- Places of a picker category, in order.
+function G.Places(cat)
+    local list = {}
+    for _, group in ipairs({ G.DUNGEONS, G.RAIDS, G.BATTLEGROUNDS }) do
+        for _, d in ipairs(group) do
+            if d.cat == cat then list[#list + 1] = d end
+        end
+    end
+    return list
+end
+
+-- How many players the group of post `p` needs in all.
+function G.Size(p)
+    local d = p and G.BY_KEY[p.d]
+    return d and d.size or 5
+end
+
+local NOTE_MAX = 80
+
+---------------------------------------------------------------------------
+-- Records
+---------------------------------------------------------------------------
+
+local function ValidRoles(r)
+    return type(r) == "string" and #r <= 3 and not r:find("[^THD]")
+end
+
+function G.Valid(p)
+    if type(p) ~= "table" or (p.m ~= "L" and p.m ~= "S") then return false end
+    if type(p.d) ~= "string" or (p.d ~= "" and not G.BY_KEY[p.d]) then return false end
+    if not ValidRoles(p.r) then return false end
+    if p.x ~= nil and (type(p.x) ~= "string" or #p.x > NOTE_MAX * 2) then return false end
+    for _, k in ipairs({ "lv", "n", "t", "e" }) do
+        if p[k] ~= nil and type(p[k]) ~= "number" then return false end
+    end
+    return type(p.t) == "number" and type(p.e) == "number"
+end
+
+ns.Sync.Register(G.COLL, {
+    canWrite = function(author, data, _, id)
+        if author ~= id or not ns.Roster.IsMember(author) then return false end
+        return data == nil or G.Valid(data)
+    end,
+})
+
+function G.Mine()
+    return ns.Sync.Get(G.COLL, ns.PlayerName() or "")
+end
+
+function G.IsLive(name, p)
+    if not p or ns.Now() > p.e then return false end
+    if p.m == "L" and (p.n or 1) >= G.Size(p) then return false end
+    return ns.IsMe(name) or ns.Roster.IsOnline(name)
+end
+
+function G.DungeonText(p)
+    local d = G.BY_KEY[p.d]
+    if d and d.lo == d.hi then return ("%s (%d)"):format(d.name, d.lo) end
+    if d then return ("%s (%d-%d)"):format(d.name, d.lo, d.hi) end
+    return "Другое"
+end
+
+function G.RolesText(roles)
+    local parts = {}
+    for _, r in ipairs(G.ROLES) do
+        if roles:find(r, 1, true) then parts[#parts + 1] = G.ROLE_LOWER[r] end
+    end
+    return table.concat(parts, ", ")
+end
+
+-- Does the dungeon of post `p` suit a player of `level`?
+function G.FitsLevel(p, level)
+    local d = G.BY_KEY[p.d]
+    if not d or not level then return true end
+    return level >= d.lo - 2 and level <= d.hi + 2
+end
+
+-- Live posts, newest first: { { name, p }, ... }.
+-- filter: { mode = "L"/"S"/nil, kind = "dungeon"/"raid"/"bg"/nil, level = n/nil }
+function G.List(filter)
+    filter = filter or {}
+    local list = {}
+    for name, p in ns.Sync.Each(G.COLL) do
+        local d = G.BY_KEY[p.d]
+        local kind = d and d.kind
+        if G.IsLive(name, p) and (not filter.mode or p.m == filter.mode)
+            and (not filter.kind or kind == filter.kind)
+            and (not filter.level or G.FitsLevel(p, filter.level)) then
+            list[#list + 1] = { name = name, p = p }
+        end
+    end
+    table.sort(list, function(a, b)
+        local am, bm = ns.IsMe(a.name), ns.IsMe(b.name)
+        if am ~= bm then return am end
+        return a.p.t > b.p.t
+    end)
+    return list
+end
+
+local function Trim(text)
+    text = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""):gsub("[\r\n|]", " ")
+    local count, cut = 0, #text
+    for pos in text:gmatch("()[^\128-\191]") do
+        count = count + 1
+        if count > NOTE_MAX then
+            cut = pos - 1
+            break
+        end
+    end
+    return text:sub(1, cut)
+end
+
+local function GroupSize()
+    local n = GetNumGroupMembers and GetNumGroupMembers() or 0
+    return math.max(1, n)
+end
+
+-- fields: m, d, r, x. Returns ok, err.
+function G.Post(fields)
+    if fields.m ~= "L" and fields.m ~= "S" then return false, "Выберите: собираю или ищу группу." end
+    if fields.r == "" then
+        return false, fields.m == "L" and "Отметьте, кто нужен в группу." or "Отметьте, кем вы можете играть."
+    end
+    local x = Trim(fields.x)
+    if fields.d == "" and x == "" then return false, "Выберите, куда идёте, или напишите это в заметке." end
+    if fields.m == "S" and IsInGroup() then return false, "Вы уже в группе." end
+    if fields.m == "L" and IsInGroup() and not UnitIsGroupLeader("player") then
+        return false, "Собирать группу может её лидер."
+    end
+    local now = ns.Now()
+    local p = {
+        m = fields.m, d = fields.d or "", r = fields.r, x = x,
+        lv = UnitLevel and UnitLevel("player") or nil,
+        n = fields.m == "L" and GroupSize() or nil,
+        t = now, e = now + G.TTL,
+    }
+    if p.m == "L" and p.n >= G.Size(p) then return false, "Группа уже собрана." end
+    return ns.Sync.Put(G.COLL, ns.PlayerName(), p)
+end
+
+function G.Remove(reason)
+    local me = ns.PlayerName()
+    if not ns.Sync.Get(G.COLL, me or "") then return true end
+    local ok, err = ns.Sync.Delete(G.COLL, me)
+    if ok then
+        G.requests = {}
+        if reason then ns.Print("объявление о группе снято: " .. reason .. ".") end
+        ns.Fire("LFG")
+    end
+    return ok, err
+end
+
+function G.Extend()
+    local p = G.Mine()
+    if not p then return false, "Объявления нет." end
+    local c = {}
+    for k, v in pairs(p) do c[k] = v end
+    c.e = ns.Now() + G.TTL
+    return ns.Sync.Put(G.COLL, ns.PlayerName(), c)
+end
+
+---------------------------------------------------------------------------
+-- Keeping the player's own post true
+---------------------------------------------------------------------------
+
+local function CheckMine()
+    local p = G.Mine()
+    if not p then return end
+    if ns.Now() > p.e then return G.Remove("прошёл час") end
+    if p.m == "S" then
+        if IsInGroup() then G.Remove("вы в группе") end
+        return
+    end
+    if IsInGroup() and not UnitIsGroupLeader("player") then return G.Remove("вы больше не лидер группы") end
+    local n = GroupSize()
+    if n >= G.Size(p) then return G.Remove("группа собрана") end
+    G.MakeRoom()
+    if n ~= p.n then
+        local c = {}
+        for k, v in pairs(p) do c[k] = v end
+        c.n = n
+        ns.Sync.Put(G.COLL, ns.PlayerName(), c)
+    end
+end
+
+ns.On("GROUP_ROSTER_UPDATE", function() C_Timer.After(0.5, CheckMine) end)
+C_Timer.NewTicker(30, CheckMine)
+
+-- A post left from the last session is stale.
+local loginChecked = false
+ns.Listen("ROSTER", function()
+    if loginChecked or not ns.Roster.loaded then return end
+    loginChecked = true
+    if G.Mine() then G.Remove() end
+end)
+
+---------------------------------------------------------------------------
+-- Requests
+---------------------------------------------------------------------------
+
+G.requests = {}   -- to the player's "L" post: [name] = { r = role, at = time, whisper = bool }
+G.sent = {}       -- requests the player sent: [leader] = time
+
+function G.Want(leader, role)
+    local p = ns.Sync.Get(G.COLL, leader)
+    if not G.IsLive(leader, p) or p.m ~= "L" then return false, "Объявление уже снято." end
+    if IsInGroup() then return false, "Вы уже в группе." end
+    ns.Sync.SendTo(leader, "lfg_want", { r = role })
+    G.sent[leader] = ns.Now()
+    ns.Fire("LFG")
+    return true
+end
+
+-- A battleground group of more than five: turn a full party into a raid.
+function G.MakeRoom()
+    local p = G.Mine()
+    if not p or p.m ~= "L" or G.Size(p) <= 5 then return end
+    if IsInGroup() and not IsInRaid() and UnitIsGroupLeader("player") and GroupSize() >= 5 then
+        local convert = (C_PartyInfo and C_PartyInfo.ConvertToRaid) or ConvertToRaid
+        if convert then pcall(convert) end
+    end
+end
+
+local function Invite(name)
+    G.MakeRoom()
+    local m = ns.Roster.Get(name)
+    local invite = (C_PartyInfo and C_PartyInfo.InviteUnit) or InviteUnit
+    if not invite or not pcall(invite, m and m.fullName or name) then
+        return false, "Игра отклонила приглашение."
+    end
+    return true
+end
+
+-- "Позвать": invite a player who looks for a group.
+function G.Call(name)
+    local p = ns.Sync.Get(G.COLL, name)
+    if not G.IsLive(name, p) then return false, "Объявление уже снято." end
+    if IsInGroup() and not UnitIsGroupLeader("player") then return false, "Приглашать может лидер группы." end
+    local ok, err = Invite(name)
+    if not ok then return false, err end
+    local mine = G.Mine()
+    ns.Sync.SendTo(name, "lfg_call", { d = mine and mine.d or "" })
+    return true
+end
+
+function G.Accept(name)
+    local ok, err = Invite(name)
+    if ok then
+        G.requests[name] = nil
+        ns.Fire("LFG")
+    end
+    return ok, err
+end
+
+function G.Decline(name)
+    local req = G.requests[name]
+    G.requests[name] = nil
+    if req and not req.whisper then ns.Sync.SendTo(name, "lfg_no", {}) end
+    ns.Fire("LFG")
+    return true
+end
+
+-- Requests, oldest first: { { name, r, at, whisper }, ... }
+function G.RequestList()
+    local list = {}
+    for name, req in pairs(G.requests) do
+        if ns.Roster.IsOnline(name) then
+            list[#list + 1] = { name = name, r = req.r, at = req.at, whisper = req.whisper }
+        end
+    end
+    table.sort(list, function(a, b) return a.at < b.at end)
+    return list
+end
+
+local function AddRequest(name, role, whisper)
+    local p = G.Mine()
+    if not p or p.m ~= "L" then return false end
+    if UnitInParty(name) or UnitInRaid(name) then return false end
+    local fresh = G.requests[name] == nil
+    G.requests[name] = { r = role, at = ns.Now(), whisper = whisper }
+    if fresh then
+        local m = ns.Roster.Get(name)
+        ns.Print(("%s%s хочет в группу%s. Пригласить: /gcrown > «Группы»."):format(name,
+            m and (" (" .. m.level .. ")") or "", role and (" — " .. G.ROLE_LOWER[role]) or ""))
+        PlaySound(SOUNDKIT and SOUNDKIT.READY_CHECK or 8960)
+    end
+    ns.Fire("LFG")
+    ns.Fire("LFG_REQUEST", name)
+    return true
+end
+
+ns.Sync.OnDirect("lfg_want", function(sender, payload)
+    local role = type(payload) == "table" and payload.r
+    if role ~= "T" and role ~= "H" and role ~= "D" then role = nil end
+    AddRequest(sender, role, false)
+end)
+
+ns.Sync.OnDirect("lfg_no", function(sender)
+    if G.sent[sender] then
+        G.sent[sender] = nil
+        ns.Print(("%s не берёт вас в группу в этот раз."):format(sender))
+        ns.Fire("LFG")
+    end
+end)
+
+ns.Sync.OnDirect("lfg_call", function(sender, payload)
+    local d = type(payload) == "table" and G.BY_KEY[payload.d or ""]
+    ns.Print(("%s зовёт вас в группу%s — примите приглашение."):format(sender, d and (" в " .. d.name) or ""))
+end)
+
+-- Guild chat line for players without the addon; they answer "+" in a whisper.
+function G.ChatText()
+    local p = G.Mine()
+    if not p or p.m ~= "L" then return nil end
+    local where = G.BY_KEY[p.d] and G.DungeonText(p) or ""
+    if p.x ~= "" then where = where ~= "" and (where .. ", " .. p.x) or p.x end
+    local text = ("[Группа] Собираю: %s. Нужны: %s (%d/%d). Хотите — напишите мне «+» в шёпот.")
+        :format(where, G.RolesText(p.r), p.n or 1, G.Size(p))
+    if #text > 255 then text = text:sub(1, 252):gsub("[\192-\255][\128-\191]*$", "") end
+    return text
+end
+
+function G.AnnounceToGuild()
+    local text = G.ChatText()
+    if not text then return false, "Сначала разместите объявление «Собираю группу»." end
+    local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+    if not pcall(send, text, "GUILD") then return false, "Игра не дала написать в чат гильдии." end
+    return true
+end
+
+ns.On("CHAT_MSG_WHISPER", function(text, sender, _, _, _, _, _, _, _, _, lineID, guid)
+    if type(text) ~= "string" or not text:match("^%s*%+%s*$") then return end
+    local p = G.Mine()
+    if not p or p.m ~= "L" then return end
+    if ns.Whisper.Check(text, sender, lineID, guid) then return end -- the auto-whisper took it
+    local name = ns.Whisper.Resolve(sender, guid)
+    if name and not ns.IsMe(name) then AddRequest(name, nil, true) end
+end)
+
+ns.Listen("SYNC_CHANGED", function(coll)
+    if coll == G.COLL then ns.Fire("LFG") end
+end)
+ns.Listen("ROSTER", function() ns.Fire("LFG") end)

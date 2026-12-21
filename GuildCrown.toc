@@ -1,0 +1,47 @@
+## Interface: 16001
+## Title: |TInterface\AddOns\GuildCrown\icon:16:16|t GuildCrown
+## Notes-ruRU: Управление гильдией: состав, права по рангам, набор игроков. Команда /gcrown.
+## Notes: Guild management: roster, rank rights, recruiting. Open with /gcrown.
+## IconTexture: Interface\AddOns\GuildCrown\icon
+## Version: 1.16.2
+## SavedVariables: GuildCrownSync
+## SavedVariablesPerCharacter: GuildCrownDB
+
+libs\LibStub.lua
+libs\CallbackHandler-1.0.lua
+libs\ChatThrottleLib.lua
+libs\AceComm-3.0.lua
+libs\AceSerializer-3.0.lua
+
+core\Core.lua
+core\Roster.lua
+core\Permissions.lua
+core\GuildActions.lua
+core\GuildControl.lua
+core\Sync.lua
+core\Whisper.lua
+core\Statics.lua
+core\Groups.lua
+core\Audience.lua
+core\Polls.lua
+core\Events.lua
+core\Announce.lua
+core\Stats.lua
+core\GearScore.lua
+
+GuildCrown.lua
+
+ui\Widgets.lua
+ui\MainWindow.lua
+ui\PageHome.lua
+ui\PageGuild.lua
+ui\PageRecruit.lua
+ui\PageStatics.lua
+ui\PageGroups.lua
+ui\PagePolls.lua
+ui\PageEvents.lua
+ui\Notices.lua
+ui\PageStats.lua
+ui\SettingsGame.lua
+ui\SettingsWhisper.lua
+ui\PageSettings.lua

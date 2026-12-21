@@ -1,0 +1,6 @@
+local ns = dofile((arg[0]:match("^(.*/)") or "./") .. "run.lua")
+FireEvent("ADDON_LOADED", "GuildCrown"); FireEvent("PLAYER_LOGIN"); FireEvent("GUILD_ROSTER_UPDATE")
+ns.OpenMain("statics")
+print(xpcall(ns.UI.ContextMenu, debug.traceback, "Имя", { { text = "Танк", checked = true, func = function() end }, { separator = true }, { text = "Убрать", color = ns.UI.C.red } }))
+print(xpcall(ns.UI.CloseMenus, debug.traceback))
+print("ERRORS", ERRORS or 0)

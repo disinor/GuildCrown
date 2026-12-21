@@ -1,0 +1,495 @@
+-- GuildCrown auto-whisper: questions for guild members who have no GuildCrown.
+--
+-- Members with the "announce" right may switch on "send auto-whispers from this
+-- character". Of those who are online with the addon, one is the sender (the
+-- first by rank, then name — every copy picks the same one). The sender
+-- whispers each question to players without the addon; they answer with one
+-- digit, 0 means "never whisper me again".
+--
+-- Questions come from sources (W.AddSource): a source lists what it wants to
+-- ask now and takes the answers. The first source is the statics roll call.
+--
+-- Shared records (sync collections):
+--   wcfg  id = player:  { on = bool }                 written by the player
+--   wlog  id = target:  per player who gets whispers, written by senders:
+--         k    — key of the last question,  q — its short label,
+--         n    — number of options,          at — when sent,  by — who sent it,
+--         open — waiting for the answer,     a — text of the last answer,
+--         out  — answered 0: never whisper again,
+--         h    — [question key] = { answer digit or -1 while unanswered, time }
+-- So a player gets one question at a time, never the same question twice,
+-- and nothing at all once they opted out, whoever is the sender.
+
+local _, ns = ...
+
+local W = {}
+ns.Whisper = W
+
+W.CFG = "wcfg"
+W.LOG = "wlog"
+W.RIGHT = "announce"
+
+local TICK = 3                  -- seconds between sender checks (one whisper per tick)
+local GRACE = 30                -- a player must be online this long (their addon says hello first)
+local GAP = 10 * 60             -- at least this long between two whispers to one player
+local OPEN_TTL = 12 * 3600      -- an unanswered question stops blocking the next one
+local HISTORY_MAX = 40
+local HISTORY_DAYS = 30
+local MAX_BYTES = 255
+
+W.sources = {}
+
+---------------------------------------------------------------------------
+-- Records and rights
+---------------------------------------------------------------------------
+
+local function ValidLog(d)
+    if type(d) ~= "table" then return false end
+    if d.k ~= nil and (type(d.k) ~= "string" or #d.k > 80) then return false end
+    if d.q ~= nil and (type(d.q) ~= "string" or #d.q > 200) then return false end
+    if d.a ~= nil and (type(d.a) ~= "string" or #d.a > 60) then return false end
+    if d.by ~= nil and (type(d.by) ~= "string" or #d.by > 64) then return false end
+    if d.n ~= nil and (type(d.n) ~= "number" or d.n < 1 or d.n > 9) then return false end
+    if d.at ~= nil and type(d.at) ~= "number" then return false end
+    if d.open ~= nil and type(d.open) ~= "boolean" then return false end
+    if d.out ~= nil and type(d.out) ~= "boolean" then return false end
+    if d.h ~= nil then
+        if type(d.h) ~= "table" then return false end
+        local count = 0
+        for key, v in pairs(d.h) do
+            count = count + 1
+            if type(key) ~= "string" or #key > 80 or type(v) ~= "table"
+                or type(v[1]) ~= "number" or type(v[2]) ~= "number" then
+                return false
+            end
+        end
+        if count > HISTORY_MAX then return false end
+    end
+    return true
+end
+
+ns.Sync.Register(W.CFG, {
+    canWrite = function(author, data, _, id)
+        if author ~= id or not ns.Roster.IsMember(author) then return false end
+        return data == nil or type(data.on) == "boolean"
+    end,
+})
+
+ns.Sync.Register(W.LOG, {
+    canWrite = function(author, data, _, id)
+        if type(id) ~= "string" or #id > 64 then return false end
+        if not ns.Roster.IsMember(author) or not ns.Perms.Can(author, W.RIGHT) then return false end
+        return data == nil or ValidLog(data)
+    end,
+})
+
+function W.Log(name)
+    return ns.Sync.Get(W.LOG, name)
+end
+
+local function CopyLog(d)
+    local c = {}
+    if d then
+        for k, v in pairs(d) do c[k] = v end
+    end
+    c.h = {}
+    for key, v in pairs(d and d.h or {}) do c.h[key] = { v[1], v[2] } end
+    return c
+end
+
+-- Keeps the history short: drops old entries, then the oldest ones.
+local function TrimHistory(h)
+    local limit = ns.Now() - HISTORY_DAYS * 86400
+    local keys = {}
+    for key, v in pairs(h) do
+        if v[2] < limit then h[key] = nil else keys[#keys + 1] = key end
+    end
+    table.sort(keys, function(a, b) return h[a][2] > h[b][2] end)
+    for i = HISTORY_MAX + 1, #keys do h[keys[i]] = nil end
+end
+
+local function SaveLog(name, d)
+    TrimHistory(d.h)
+    return ns.Sync.Put(W.LOG, name, d)
+end
+
+---------------------------------------------------------------------------
+-- Who sends
+---------------------------------------------------------------------------
+
+function W.HasRight(name)
+    return ns.Perms.Can(name, W.RIGHT)
+end
+
+function W.IsEnabled(name)
+    local d = ns.Sync.Get(W.CFG, name or ns.PlayerName() or "")
+    return d ~= nil and d.on == true
+end
+
+function W.SetEnabled(on)
+    local me = ns.PlayerName()
+    if on and not W.HasRight(me) then
+        return false, "Нужно право «Объявления и автошёпот» (его выдаёт глава гильдии в «Правах GuildCrown»)."
+    end
+    return ns.Sync.Put(W.CFG, me, { on = on and true or false })
+end
+
+-- Members who switched auto-whispers on and may send them now, best first.
+function W.Senders()
+    local list = {}
+    for name, d in ns.Sync.Each(W.CFG) do
+        if d.on and W.HasRight(name) and (ns.IsMe(name)
+            or (ns.Roster.IsOnline(name) and ns.Sync.HasAddon(name))) then
+            list[#list + 1] = name
+        end
+    end
+    table.sort(list, function(a, b)
+        local ra, rb = ns.Roster.RankIndex(a) or 99, ns.Roster.RankIndex(b) or 99
+        if ra ~= rb then return ra < rb end
+        return a < b
+    end)
+    return list
+end
+
+function W.ActiveSender()
+    return W.Senders()[1]
+end
+
+function W.IsActive()
+    local s = W.ActiveSender()
+    return s ~= nil and ns.IsMe(s)
+end
+
+---------------------------------------------------------------------------
+-- Sources
+---------------------------------------------------------------------------
+
+-- src.Pending() -> list of { key, to, label, text, options = { "...", ... } }:
+--   every question that should be answered now (answered ones left out);
+-- src.Answer(key, to, index) -> ok, answerText  (index 1..#options)
+function W.AddSource(kind, src)
+    W.sources[kind] = src
+end
+
+local function SourceOf(key)
+    local kind = type(key) == "string" and key:match("^([^|]+)|")
+    return kind and W.sources[kind]
+end
+
+local function AllPending()
+    local list = {}
+    for _, src in pairs(W.sources) do
+        local ok, items = pcall(src.Pending)
+        if ok and type(items) == "table" then
+            for _, item in ipairs(items) do list[#list + 1] = item end
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.key ~= b.key then return a.key < b.key end
+        return a.to < b.to
+    end)
+    return list
+end
+
+-- Is the question `key` still waiting for an answer from `name`?
+local function StillPending(key, name, pending)
+    for _, item in ipairs(pending) do
+        if item.key == key and item.to == name then return true end
+    end
+    return false
+end
+
+---------------------------------------------------------------------------
+-- Message text: at most two whispers of 255 bytes
+---------------------------------------------------------------------------
+
+-- Cuts to `limit` bytes without splitting a UTF-8 letter.
+local function Cut(text, limit)
+    if #text <= limit then return text end
+    local cut = limit
+    while cut > 0 and text:byte(cut + 1) and text:byte(cut + 1) >= 128 and text:byte(cut + 1) < 192 do
+        cut = cut - 1
+    end
+    return text:sub(1, cut)
+end
+
+function W.Compose(item)
+    local head = ("[%s] %s"):format(ns.GuildName() or "Гильдия", item.text)
+    local opts = {}
+    for i, o in ipairs(item.options) do opts[#opts + 1] = i .. " — " .. o end
+    local tail = "Ответьте одной цифрой: " .. table.concat(opts, ", ") .. ". 0 — больше не писать."
+    local one = head .. " " .. tail
+    if #one <= MAX_BYTES then return { one } end
+    return { Cut(head, MAX_BYTES), Cut(tail, MAX_BYTES) }
+end
+
+---------------------------------------------------------------------------
+-- Sending
+---------------------------------------------------------------------------
+
+local sending, blocked = false, false
+local sentTexts = {}     -- [text] = time: our own whispers, hidden from the chat
+W.paused = nil           -- reason, once the game refused a whisper
+
+local function SendWhisper(to, text)
+    local m = ns.Roster.Get(to)
+    local target = m and m.fullName or to
+    local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+    sentTexts[text] = ns.Now()
+    sending, blocked = true, false
+    local ok = pcall(send, text, "WHISPER", nil, target)
+    sending = false
+    return ok and not blocked
+end
+
+local function OnBlocked(addon)
+    if sending and addon == "GuildCrown" then blocked = true end
+end
+ns.On("ADDON_ACTION_BLOCKED", OnBlocked)
+ns.On("ADDON_ACTION_FORBIDDEN", OnBlocked)
+
+local function Reply(to, text)
+    SendWhisper(to, Cut(("[%s] %s"):format(ns.GuildName() or "Гильдия", text), MAX_BYTES))
+end
+
+-- When each member came online, as this copy saw it.
+local onlineSince = {}
+ns.Listen("ROSTER", function()
+    local now = ns.Now()
+    for _, m in ipairs(ns.Roster.list) do
+        if m.online then
+            onlineSince[m.name] = onlineSince[m.name] or now
+        else
+            onlineSince[m.name] = nil
+        end
+    end
+end)
+
+-- May `item` be whispered now? Returns true, or false and why not.
+local function Ready(item, pending, now)
+    local name = item.to
+    if ns.IsMe(name) then return false end
+    local m = ns.Roster.Get(name)
+    if not m or not m.online then return false, "не в сети" end
+    if ns.Sync.HasAddon(name) then return false, "есть аддон" end
+    if not onlineSince[name] or now - onlineSince[name] < GRACE then return false, "только зашёл" end
+    local log = W.Log(name)
+    if log then
+        if log.out then return false, "отказался" end
+        if log.h and log.h[item.key] then return false, "уже спрошен" end
+        if log.at and now - log.at < GAP then return false, "недавно писали" end
+        if log.open and log.at and now - log.at < OPEN_TTL and log.k
+            and StillPending(log.k, name, pending) then
+            return false, "ждём ответа на другой вопрос"
+        end
+    end
+    return true
+end
+
+function W.Ask(item)
+    local now = ns.Now()
+    local d = CopyLog(W.Log(item.to))
+    d.k, d.q, d.n, d.at, d.by = item.key, item.label, #item.options, now, ns.PlayerName()
+    d.open, d.a = true, nil
+    d.h[item.key] = { -1, now }
+    local ok, err = SaveLog(item.to, d)
+    if not ok then return false, err end
+    for _, text in ipairs(W.Compose(item)) do
+        if not SendWhisper(item.to, text) then
+            W.paused = "игра не дала отправить шёпот"
+            ns.Print("автошёпот остановлен: игра не дала отправить шёпот. Подробности: /gcrown blocked.")
+            ns.Fire("WHISPER")
+            return false
+        end
+    end
+    ns.Print(("автошёпот > %s: %s"):format(item.to, item.label))
+    ns.Fire("WHISPER")
+    return true
+end
+
+-- Sends the next question, if this copy is the sender. One per call.
+function W.Tick()
+    if W.paused or not ns.Roster.loaded or not W.IsActive() then return end
+    local now = ns.Now()
+    local pending = AllPending()
+    for _, item in ipairs(pending) do
+        if Ready(item, pending, now) then
+            W.Ask(item)
+            return
+        end
+    end
+end
+
+-- Questions waiting to be sent, with the reason each one waits (for the UI).
+function W.Queue()
+    local now = ns.Now()
+    local pending = AllPending()
+    local list = {}
+    for _, item in ipairs(pending) do
+        local ok, why = Ready(item, pending, now)
+        if ok or (why and why ~= "уже спрошен" and why ~= "есть аддон") then
+            list[#list + 1] = { item = item, why = why }
+        end
+    end
+    return list
+end
+
+C_Timer.NewTicker(TICK, function() W.Tick() end)
+
+---------------------------------------------------------------------------
+-- Answers
+---------------------------------------------------------------------------
+
+-- Guild member who wrote the whisper: by GUID, else by name.
+local function Resolve(sender, guid)
+    if guid then
+        for _, m in ipairs(ns.Roster.list) do
+            if m.guid == guid then return m.name end
+        end
+    end
+    local short = ns.ShortName(sender)
+    if not short then return nil end
+    if ns.Roster.Get(short) then return short end
+    -- The chat may give only the first name of a "First Surname" character.
+    local found
+    for _, m in ipairs(ns.Roster.list) do
+        if m.name:sub(1, #short + 1) == short .. " " then
+            if found then return nil end
+            found = m.name
+        end
+    end
+    return found
+end
+
+-- Handles a whisper; true when it was an answer to our question.
+local function Process(text, sender, guid)
+    if type(text) ~= "string" then return false end
+    local name = Resolve(sender, guid)
+    local log = name and W.Log(name)
+    if not log or not log.by or not ns.IsMe(log.by) then return false end
+    local msg = text:gsub("^%s+", ""):gsub("%s+$", "")
+
+    if log.out then
+        if msg ~= "+" then return false end
+        local d = CopyLog(log)
+        d.out, d.open = nil, nil
+        if SaveLog(name, d) then
+            Reply(name, "Хорошо, снова буду присылать вопросы гильдии.")
+            ns.Print(("%s снова разрешил автошёпот."):format(name))
+            ns.Fire("WHISPER")
+        end
+        return true
+    end
+
+    if not log.open then return false end
+    local digit = tonumber(msg:match("^(%d)[%.!%)]?$") or "")
+    if not digit then return false end
+    local d = CopyLog(log)
+    if digit == 0 then
+        d.out, d.open = true, nil
+        if SaveLog(name, d) then
+            Reply(name, "Хорошо, больше не буду писать. Передумаете — напишите мне «+».")
+            ns.Print(("%s отказался от автошёпота."):format(name))
+            ns.Fire("WHISPER")
+        end
+        return true
+    end
+    if digit > (log.n or 9) then
+        Reply(name, ("Ответьте одной цифрой от 1 до %d (0 — больше не писать)."):format(log.n or 9))
+        return true
+    end
+    local src = SourceOf(log.k)
+    local ok, answer
+    if src then ok, answer = src.Answer(log.k, name, digit) end
+    d.open = nil
+    if ok then
+        d.a = answer
+        d.h[log.k] = { digit, ns.Now() }
+        Reply(name, ("Спасибо! Записал: %s."):format(answer or digit))
+        ns.Print(("%s ответил шёпотом: %s — %s."):format(name, log.q or "вопрос", answer or digit))
+    else
+        Reply(name, "Спасибо! Этот вопрос уже закрыт.")
+    end
+    SaveLog(name, d)
+    ns.Fire("WHISPER")
+    return true
+end
+
+-- The event and the chat filters both ask; the first one handles the line.
+local handled = {} -- [lineID] = true / false
+local function Check(text, sender, lineID, guid)
+    if lineID and handled[lineID] ~= nil then return handled[lineID] end
+    local ok, result = pcall(Process, text, sender, guid)
+    result = ok and result or false
+    if not ok then geterrorhandler()(result) end
+    if lineID then handled[lineID] = result end
+    return result
+end
+
+W.Check = Check
+W.Resolve = Resolve
+
+ns.On("CHAT_MSG_WHISPER", function(text, sender, _, _, _, _, _, _, _, _, lineID, guid)
+    Check(text, sender, lineID, guid)
+end)
+
+local AddFilter = (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter) or ChatFrame_AddMessageEventFilter
+if AddFilter then
+    -- Answers we handled and our own questions are shown as one short line instead.
+    AddFilter("CHAT_MSG_WHISPER", function(_, _, text, sender, _, _, _, _, _, _, _, _, lineID, guid)
+        return Check(text, sender, lineID, guid)
+    end)
+    AddFilter("CHAT_MSG_WHISPER_INFORM", function(_, _, text)
+        local at = sentTexts[text]
+        return at ~= nil and ns.Now() - at < 30
+    end)
+end
+
+---------------------------------------------------------------------------
+-- Journal for the UI
+---------------------------------------------------------------------------
+
+-- List of { name, d } sorted by time, newest first, and totals.
+function W.Journal()
+    local list = {}
+    local totals = { asked = 0, answered = 0, open = 0, out = 0 }
+    for name, d in ns.Sync.Each(W.LOG) do
+        list[#list + 1] = { name = name, d = d }
+        for _, v in pairs(d.h or {}) do
+            totals.asked = totals.asked + 1
+            if v[1] > 0 then totals.answered = totals.answered + 1 end
+        end
+        if d.open then totals.open = totals.open + 1 end
+        if d.out then totals.out = totals.out + 1 end
+    end
+    table.sort(list, function(a, b) return (a.d.at or 0) > (b.d.at or 0) end)
+    return list, totals
+end
+
+-- An officer lifts the opt-out of `name` (the player asked in person).
+function W.Allow(name)
+    local log = W.Log(name)
+    if not log then return false, "Записи нет." end
+    local d = CopyLog(log)
+    d.out, d.open = nil, nil
+    return SaveLog(name, d)
+end
+
+-- How many members were whispered the question `key` and have not answered.
+function W.Waiting(key)
+    local n = 0
+    for _, d in ns.Sync.Each(W.LOG) do
+        if d.open and d.k == key then n = n + 1 end
+    end
+    return n
+end
+
+function W.Resume()
+    W.paused = nil
+    ns.Fire("WHISPER")
+end
+
+ns.Listen("SYNC_CHANGED", function(coll)
+    if coll == W.CFG or coll == W.LOG then ns.Fire("WHISPER") end
+end)
+ns.Listen("PEERS", function() ns.Fire("WHISPER") end)

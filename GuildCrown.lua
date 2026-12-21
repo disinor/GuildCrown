@@ -1,0 +1,1085 @@
+local addonName, ns = ...
+local MAX_LEVEL = 60
+local WHO_LIMIT = 50
+local WHO_INTERVAL = 8
+local WHO_TIMEOUT = 65
+local CANDIDATE_LIFETIME = 60 * 60
+local CONTACT_LIFETIME = 14 * 24 * 60 * 60
+local MAX_CHAT_BYTES = 255
+local MINIMAP_DEFAULT_ANGLE = 200
+local CLASS_IDS = { 1, 2, 3, 4, 5, 7, 8, 9, 11 }
+
+local db, window
+local candidates, skipped, searches = {}, {}, {}
+local classNames, classIDsByName = {}, {}
+local inviteOutcomePatterns = {}
+local pending, selected, prepared
+local communityRequest, loadedCommunityID, communityError
+local lastWhoAt, ownSend = -WHO_INTERVAL, false
+local searchBlocked = false
+local scanMessage = "Запустите поиск игроков без гильдии."
+local lastResult = ""
+local sendingChat, chatBlocked, announcementMessage, inviteWhisperStatus
+
+local function Readable(value, kind)
+    return not (issecretvalue and issecretvalue(value)) and type(value) == kind
+end
+
+local function Integer(value, min, max)
+    local number = tonumber(value)
+    if number and number >= min and number <= max and number == math.floor(number) then
+        return number
+    end
+end
+
+local function CharacterName(value)
+    if Readable(value, "string") and not value:find("[%c|]") then
+        local name = value:match("^%s*([^%-]+)")
+        return name and name:match("^(.-)%s*$")
+    end
+end
+
+local function PruneContactHistory(history, now)
+    local expiry = now - CONTACT_LIFETIME
+    for key, stamp in pairs(history) do
+        if type(stamp) ~= "number" or stamp <= expiry then
+            history[key] = nil
+        end
+    end
+end
+
+local function ClassAllowed(classID)
+    return not next(db.excludedClasses) or (classID ~= nil and not db.excludedClasses[classID])
+end
+
+local function ExcludedClassIDs()
+    local ids = {}
+    for _, classID in ipairs(CLASS_IDS) do
+        if db.excludedClasses[classID] then ids[#ids + 1] = classID end
+    end
+    return ids
+end
+
+local function LoadClassNames()
+    for _, classID in ipairs(CLASS_IDS) do
+        local info = C_CreatureInfo.GetClassInfo(classID)
+        if Readable(info, "table") and Readable(info.className, "string") and info.className ~= "" then
+            classNames[classID] = info.className
+            classIDsByName[info.className] = classID
+            local token = info.classFile
+            if Readable(token, "string") and token ~= "" then
+                classIDsByName[token] = classID
+                local male = LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[token]
+                local female = LOCALIZED_CLASS_NAMES_FEMALE and LOCALIZED_CLASS_NAMES_FEMALE[token]
+                if male then classIDsByName[male] = classID end
+                if female then classIDsByName[female] = classID end
+            end
+        end
+    end
+end
+
+local function SearchText(search)
+    local text = ("%d-%d"):format(search.low, search.high)
+    if search.class then
+        local classPrefix = GetLocale() == "ruRU" and "к-" or "c-"
+        text = text .. (' %s"%s"'):format(classPrefix, search.class)
+    end
+    return text
+end
+
+local function SplitSearch(search)
+    if search.low < search.high then
+        local middle = math.floor((search.low + search.high) / 2)
+        table.insert(searches, 1, { low = middle + 1, high = search.high })
+        table.insert(searches, 1, { low = search.low, high = middle })
+        return true
+    end
+    if not search.class then
+        local added = false
+        for index = #CLASS_IDS, 1, -1 do
+            local classID = CLASS_IDS[index]
+            if classNames[classID] and ClassAllowed(classID) then
+                table.insert(searches, 1, {
+                    low = search.low, high = search.high, class = classNames[classID],
+                })
+                added = true
+            end
+        end
+        return added
+    end
+    return false
+end
+
+local function CollectResults(low, high)
+    local count, total = C_FriendList.GetNumWhoResults()
+    if not Readable(count, "number") then
+        return
+    end
+    if not Readable(total, "number") then
+        total = count
+    end
+
+    local now = GetServerTime()
+    PruneContactHistory(db.contacted, now)
+    PruneContactHistory(db.whispered, now)
+    local ownName = CharacterName(GetUnitName("player", true))
+    local ownKey = ownName and ownName:lower()
+    local added = 0
+    for index = 1, count do
+        local info = C_FriendList.GetWhoInfo(index)
+        local name = Readable(info, "table") and CharacterName(info.fullName)
+        if name and name ~= "" and Readable(info.fullGuildName, "string") then
+            local key = name:lower()
+            if info.fullGuildName ~= "" then
+                candidates[key] = nil
+            elseif Readable(info.level, "number") and info.level >= low and info.level <= high
+                and key ~= ownKey and not skipped[key] and not db.contacted[key]
+                and (candidates[key] or not db.whispered[key]) then
+                local class = Readable(info.classStr, "string") and info.classStr or ""
+                local classFile = Readable(info.filename, "string") and info.filename
+                local classID = classIDsByName[classFile] or classIDsByName[class]
+                if not candidates[key] and ClassAllowed(classID) then
+                    added = added + 1
+                end
+                candidates[key] = {
+                    key = key, name = name, level = info.level, seenAt = now,
+                    class = class, classID = classID,
+                    area = Readable(info.area, "string") and info.area or "",
+                }
+            end
+        end
+    end
+    return count, total, added
+end
+
+local function CanInvite()
+    if not IsInGuild() then
+        return false, "Вступите в гильдию, чтобы приглашать игроков."
+    end
+    if CanGuildInvite and not CanGuildInvite() then
+        return false, "У вашего ранга нет права приглашать в гильдию."
+    end
+    return true
+end
+
+local function SetEnabled(button, enabled)
+    button:SetActive(enabled and true or false)
+end
+
+local function SetCommand(text, selectText)
+    if not window then return end
+    window.command:ClearFocus()
+    window.command.value = text
+    window.command:SetText(text)
+    if selectText then
+        window.command:SetFocus()
+        window.command:HighlightText()
+    end
+end
+
+local function IsCommunity(club)
+    return Readable(club, "table") and Readable(club.clubId, "number")
+        and Readable(club.name, "string") and Readable(club.clubType, "number")
+        and (club.clubType == Enum.ClubType.Character or club.clubType == Enum.ClubType.BattleNet)
+end
+
+local function SelectedCommunity()
+    if not db.communityID or not C_Club or C_ChatInfo.InChatMessagingLockdown() then return end
+    local ok, club = pcall(C_Club.GetClubInfo, db.communityID)
+    if ok and IsCommunity(club) then return club end
+end
+
+local function CommunityInviteLink(club)
+    if not db.communityID then return end
+    if not club then return nil, "Выбранное сообщество сейчас недоступно." end
+    if communityRequest then return nil, "Игра загружает ссылки сообщества..." end
+    if loadedCommunityID ~= club.clubId then
+        return nil, communityError or "Нажмите «Обновить ссылку»."
+    end
+
+    local newest
+    local now = GetServerTime() * 1000000
+    for _, ticket in ipairs(C_Club.GetTickets(club.clubId) or {}) do
+        if (ticket.expirationTime == 0 or ticket.expirationTime > now)
+            and (ticket.allowedRedeemCount == 0 or ticket.currentRedeemCount < ticket.allowedRedeemCount)
+            and (not newest or ticket.creationTime > newest.creationTime) then
+            newest = ticket
+        end
+    end
+    if not newest then
+        return nil, "Создайте ссылку в «Сообществах» и нажмите «Обновить ссылку»."
+    end
+    if GetClubTicketLink then
+        local ok, link = pcall(GetClubTicketLink, newest.ticketId, club.name, club.clubType)
+        if ok and Readable(link, "string") and link:find("|HclubTicket:", 1, true) then return link end
+    end
+    return nil, "Игра не сформировала ссылку вступления."
+end
+
+local function AnnouncementDetails()
+    local guild = GetGuildInfo and GetGuildInfo("player")
+    local message = db.announcementText
+    if not IsInGuild() or not Readable(guild, "string") or guild == "" then
+        return message, nil, "Название вашей гильдии пока недоступно."
+    end
+    if message == nil then
+        message = ("Гильдия «%s» набирает игроков! Хотите вступить? Напишите мне в личку."):format(guild)
+    end
+    if not message:find("%S") then
+        return message, nil, "Введите текст объявления."
+    end
+    local outgoing = message
+    if db.communityID then
+        local link, unavailable = CommunityInviteLink(SelectedCommunity())
+        if not link then return message, nil, unavailable end
+        outgoing = message .. " " .. link
+    end
+    if #outgoing > MAX_CHAT_BYTES then
+        if db.communityID then return message, nil, "Сократите текст, чтобы поместилась ссылка." end
+        return message, nil, ("Сократите текст до %d байт."):format(MAX_CHAT_BYTES)
+    end
+    local channel = C_ChatInfo.GetGeneralChannelLocalID()
+    if not Readable(channel, "number") or channel <= 0 then
+        return message, nil, "Сначала подключитесь к каналу «Общий»."
+    end
+    if C_ChatInfo.InChatMessagingLockdown() then
+        return message, nil, "Отправка в чат сейчас ограничена игрой."
+    end
+    return message, channel, nil, outgoing
+end
+
+local function RefreshAnnouncement()
+    if not window then return end
+    local announcement, channel, unavailable = AnnouncementDetails()
+    local preview = announcement or ""
+    if window.announcementText:GetText() ~= preview then
+        window.announcementText:SetText(preview)
+    end
+    SetEnabled(window.announce, channel ~= nil)
+    window.announcementStatus:SetText(unavailable or announcementMessage or "")
+    local club = SelectedCommunity()
+    window.community:SetLabel(club and club.name or (db.communityID and "Сообщество недоступно" or "Без ссылки"))
+    SetEnabled(window.reloadCommunity, club ~= nil and communityRequest == nil)
+end
+
+local function RequestCommunityTickets()
+    local club = SelectedCommunity()
+    if not club or communityRequest then
+        RefreshAnnouncement()
+        return
+    end
+    loadedCommunityID = nil
+    communityError = nil
+    local privileges = C_Club.GetClubPrivileges(club.clubId)
+    if not privileges or not privileges.canGetTicket then
+        communityError = "У вас нет доступа к ссылкам этого сообщества."
+        RefreshAnnouncement()
+        return
+    end
+    local request = {}
+    communityRequest = request
+    local ok = pcall(C_Club.RequestTickets, club.clubId)
+    if not ok then
+        communityRequest = nil
+        communityError = "Не удалось загрузить ссылки из игры."
+    else
+        C_Timer.After(10, function()
+            if communityRequest ~= request then return end
+            communityRequest = nil
+            communityError = "Игра не вернула ссылки. Нажмите «Обновить ссылку»."
+            if window and window:IsShown() then RefreshAnnouncement() end
+        end)
+    end
+    RefreshAnnouncement()
+end
+
+local function WhisperDetails()
+    local message = db.whisperText
+    if message == nil then
+        local guild = GetGuildInfo and GetGuildInfo("player")
+        if not Readable(guild, "string") or guild == "" then
+            return "", "Название гильдии пока недоступно."
+        end
+        message = ("Привет! Гильдия «%s» набирает игроков. Хочешь к нам?"):format(guild)
+    end
+    if not message:find("%S") then
+        return message, "Личное сообщение отключено."
+    end
+    if #message > MAX_CHAT_BYTES then
+        return message, ("Сократите текст до %d байт."):format(MAX_CHAT_BYTES)
+    end
+    return message
+end
+
+local function RefreshWhisperText()
+    if not window then return end
+    local message, issue = WhisperDetails()
+    if window.whisperText:GetText() ~= message then
+        window.whisperText:SetText(message)
+    end
+    window.whisperTextStatus:SetText(issue or "")
+end
+
+local function Refresh(advanceSelection)
+    if not window or not window:IsVisible() then return end
+
+    local now = GetServerTime()
+    local list = {}
+    for key, candidate in pairs(candidates) do
+        if candidate.seenAt + CANDIDATE_LIFETIME <= now then
+            candidates[key] = nil
+        elseif ClassAllowed(candidate.classID) then
+            list[#list + 1] = candidate
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.level ~= b.level then return a.level > b.level end
+        return a.key < b.key
+    end)
+    for index, candidate in ipairs(list) do
+        if candidate.key == selected then
+            local selectedIndex = advanceSelection and (index % #list + 1) or index
+            selected = list[selectedIndex].key
+            break
+        end
+    end
+    if not selected or not candidates[selected] or not ClassAllowed(candidates[selected].classID) then
+        selected = list[1] and list[1].key
+    end
+    if prepared and not candidates[prepared] then
+        prepared = nil
+        SetCommand("")
+    end
+    window.list:SetItems(list)
+    -- Keep the selected row in view.
+    for index, candidate in ipairs(list) do
+        if candidate.key == selected then
+            local rows = #window.list.rows
+            if index <= window.list.offset then
+                window.list.offset = index - 1
+            elseif index > window.list.offset + rows then
+                window.list.offset = index - rows
+            end
+            window.list:Update()
+            break
+        end
+    end
+    window.empty:SetShown(#list == 0)
+    window.count:SetText(("Кандидатов: %d"):format(#list))
+
+    local scanWait = math.max(0, math.ceil(lastWhoAt + WHO_INTERVAL - GetTime()))
+    local canInvite, reason = CanInvite()
+    local classCount = #CLASS_IDS - #ExcludedClassIDs()
+    local searchButtonText = #searches > 0 and "Следующий /who" or "Найти игроков"
+    if searchBlocked then
+        searchButtonText = "Поиск в игре"
+    elseif pending then
+        searchButtonText = "Жду ответ..."
+    elseif scanWait > 0 then
+        searchButtonText = ("Поиск через %d с"):format(scanWait)
+    end
+    window.scan:SetLabel(searchButtonText)
+    SetEnabled(window.scan, classCount > 0 and not searchBlocked and not pending
+        and scanWait == 0 and not InCombatLockdown())
+    window.classFilter:SetLabel(classCount == #CLASS_IDS and "Классы: все"
+        or ("Классы: %d/%d"):format(classCount, #CLASS_IDS))
+    SetEnabled(window.import, not pending)
+    SetEnabled(window.prepare, canInvite and selected)
+    SetEnabled(window.skip, prepared ~= nil or selected ~= nil)
+    SetEnabled(window.mark, canInvite and prepared ~= nil)
+    window.scanStatus:SetText(classCount == 0 and "Выберите хотя бы один класс." or scanMessage)
+    window.scanResult:SetText(lastResult)
+    if not canInvite then
+        window.inviteStatus:SetText(reason)
+    elseif prepared then
+        window.inviteStatus:SetText(("%s: %s Скопируйте /ginvite в чат."):format(candidates[prepared].name, inviteWhisperStatus))
+    elseif selected then
+        window.inviteStatus:SetText(("Выбран игрок: %s"):format(candidates[selected].name))
+    else
+        window.inviteStatus:SetText("")
+    end
+
+    RefreshWhisperText()
+    RefreshAnnouncement()
+end
+
+local function SendChat(message, chatType, target)
+    sendingChat, chatBlocked = true, false
+    local ok = pcall(C_ChatInfo.SendChatMessage, message, chatType, nil, target)
+    sendingChat = false
+    return ok and not chatBlocked
+end
+
+local function SendAnnouncement()
+    local _, channel, _, outgoing = AnnouncementDetails()
+    if not channel then
+        RefreshAnnouncement()
+        return
+    end
+    if SendChat(outgoing, "CHANNEL", tostring(channel)) then
+        announcementMessage = "Объявление передано игре."
+    elseif db.communityID then
+        local command = ("/%d %s"):format(channel, outgoing)
+        local opened = ChatFrameUtil and ChatFrameUtil.OpenChat and pcall(ChatFrameUtil.OpenChat, command)
+        announcementMessage = opened and "Нажмите Enter, чтобы отправить объявление со ссылкой."
+            or "Игра отклонила объявление со ссылкой."
+    else
+        announcementMessage = "Отправить не удалось. Скопируйте текст в «Общий»."
+    end
+    RefreshAnnouncement()
+end
+
+local function FinishSearch()
+    pending = nil
+    -- Blizzard keeps this flag on while its own Who tab is visible.
+    local whoPanel = LFGWhoListFrame
+    C_FriendList.SetWhoToUi(whoPanel ~= nil and whoPanel:IsVisible())
+end
+
+local function ReportResults(low, high, search)
+    local count, total, added = CollectResults(low, high)
+    if not count then
+        scanMessage = "Список /who сейчас недоступен. Повторите поиск."
+        Refresh()
+        return
+    end
+    local source = search and SearchText(search) or "Импорт /who"
+    lastResult = ("%s   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   %d из %d в списке   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   добавлено %d"):format(source, count, total, added)
+    local currentSearch = search and searches[1] == search
+    if currentSearch then table.remove(searches, 1) end
+    if search and not currentSearch then
+        scanMessage = "Фильтр изменился. Можно запустить новый поиск."
+    elseif count < total or count >= WHO_LIMIT then
+        if currentSearch and SplitSearch(search) then
+            scanMessage = ("Список заполнен. Уточняющих запросов в очереди: %d."):format(#searches)
+        else
+            scanMessage = "Список заполнен. Уточните поиск по классу или зоне во вкладке /who и импортируйте."
+        end
+    else
+        scanMessage = #searches > 0 and ("Запросов в очереди: %d."):format(#searches)
+            or "Поиск завершён. Можно начать новый."
+    end
+    Refresh()
+end
+
+local function SaveSearchRange()
+    local low = Integer(window.low:GetText(), 1, MAX_LEVEL)
+    local high = Integer(window.high:GetText(), 1, MAX_LEVEL)
+    if not low or not high or low > high then
+        scanMessage = "Укажите диапазон уровней от 1 до 60."
+        Refresh()
+        return false
+    end
+    if db.low ~= low or db.high ~= high then
+        searches = {}
+        for key, candidate in pairs(candidates) do
+            if candidate.level < low or candidate.level > high then
+                candidates[key] = nil
+            end
+        end
+    end
+    db.low, db.high = low, high
+    return true
+end
+
+local function BlockSearch()
+    if pending then FinishSearch() end
+    searchBlocked = true
+    scanMessage = "Запустите поиск во вкладке «Кто», затем нажмите «Импорт /who»."
+    Refresh()
+end
+
+local function StartSearch()
+    if pending or searchBlocked or InCombatLockdown() or GetTime() < lastWhoAt + WHO_INTERVAL
+        or not SaveSearchRange() then
+        return
+    end
+    local excluded = ExcludedClassIDs()
+    if #excluded == #CLASS_IDS then return end
+    local filters = #excluded > 0 and { classIDs = excluded, raceIDs = {}, uiMapIDs = {} } or nil
+    if #searches == 0 then searches[1] = { low = db.low, high = db.high } end
+
+    local search = searches[1]
+    local request = { search = search }
+    pending = request
+    lastWhoAt = GetTime()
+    scanMessage = ("Ожидание ответа на /who %s..."):format(SearchText(search))
+    C_FriendList.SetWhoToUi(true)
+    ownSend = true
+    local ok = pcall(C_FriendList.SendWho, SearchText(search), nil, filters)
+    ownSend = false
+    if not ok then
+        BlockSearch()
+        return
+    end
+    C_Timer.After(WHO_TIMEOUT, function()
+        if pending == request then
+            FinishSearch()
+            scanMessage = "Сервер не ответил. Повторите запрос или импортируйте список из вкладки «Кто»."
+            Refresh()
+        end
+    end)
+    Refresh()
+end
+
+local function OnCandidateClick(row, button)
+    local candidate = row.candidate
+    if not candidate then return end
+    if button == "RightButton" then
+        if Readable(candidate.name, "string") then
+            ChatFrameUtil.SendTell(candidate.name)
+        end
+        return
+    end
+    selected = candidate.key
+    Refresh()
+end
+
+local function WhisperCandidate(candidate)
+    local now = GetServerTime()
+    local lastWhisper = db.whispered[candidate.key]
+    if lastWhisper and lastWhisper + CONTACT_LIFETIME > now then
+        return "Личное сообщение уже отправлялось."
+    end
+    local message, issue = WhisperDetails()
+    if issue then return issue end
+    if C_ChatInfo.InChatMessagingLockdown() then
+        return "Игра сейчас ограничивает отправку личных сообщений."
+    end
+    if not SendChat(message, "WHISPER", candidate.name) then
+        return "Личное сообщение не удалось отправить."
+    end
+    db.whispered[candidate.key] = now
+    return "Личное сообщение передано игре."
+end
+
+local function PrepareInvite()
+    if not CanInvite() then
+        return
+    end
+    Refresh()
+    if not selected then return end
+    local candidate = candidates[selected]
+    inviteWhisperStatus = WhisperCandidate(candidate)
+    prepared = candidate.key
+    SetCommand("/ginvite " .. candidate.name, true)
+    Refresh(true)
+end
+
+local function RecordInvite(key, keepTimestamp)
+    if not key or key == "" then return end
+    local now = GetServerTime()
+    local stamp = db.contacted[key]
+    if not keepTimestamp or not stamp or stamp + CONTACT_LIFETIME <= now then
+        db.contacted[key] = now
+    end
+    if candidates[key] then
+        candidates[key] = nil
+        Refresh()
+    end
+end
+
+local function MarkInvite()
+    if prepared and candidates[prepared] and CanInvite() then RecordInvite(prepared) end
+end
+
+local function AddInviteOutcomePattern(messageFormat)
+    if not Readable(messageFormat, "string") then return end
+    local escaped = messageFormat:gsub("%%1%$s", "%%s"):gsub("(%p)", "%%%1")
+    local pattern, replacements = escaped:gsub("%%%%s", "(.+)")
+    if replacements == 1 then
+        inviteOutcomePatterns[#inviteOutcomePatterns + 1] = "^" .. pattern .. "$"
+    end
+end
+
+local function OnSystemMessage(message)
+    if not Readable(message, "string") then return end
+    for _, pattern in ipairs(inviteOutcomePatterns) do
+        local target = message:match(pattern)
+        if target then
+            local name = CharacterName(target:match("|Hplayer:([^:|]+)") or target)
+            if name then RecordInvite(name:lower(), true) end
+            return
+        end
+    end
+end
+
+local function OnInviteSubmitted(target)
+    local name = CharacterName(target)
+    if not name or name == "" then return end
+    local key = name:lower()
+    -- Update the addon after Blizzard finishes handling the player's chat command.
+    C_Timer.After(0, function() RecordInvite(key) end)
+end
+
+local function SkipCandidate()
+    local key = prepared or selected
+    if not key then return end
+    skipped[key] = true
+    candidates[key] = nil
+    Refresh()
+end
+
+---------------------------------------------------------------------------
+-- The "Набор" page, in the window's style (ns.UI widgets).
+---------------------------------------------------------------------------
+
+local function ClassMenu()
+    local UI = ns.UI
+    local function Changed()
+        searches = {}
+        lastResult = ""
+        if not pending and not searchBlocked then
+            scanMessage = "Список отфильтрован. Запустите поиск для новых результатов."
+        end
+        Refresh()
+        C_Timer.After(0, ClassMenu)
+    end
+    local items = {
+        { text = "Выбрать все", func = function() db.excludedClasses = {} Changed() end },
+        { text = "Снять все", func = function()
+            for _, classID in ipairs(CLASS_IDS) do db.excludedClasses[classID] = true end
+            Changed()
+        end },
+        { separator = true },
+    }
+    for _, classID in ipairs(CLASS_IDS) do
+        if classNames[classID] then
+            local info = C_CreatureInfo.GetClassInfo(classID)
+            items[#items + 1] = {
+                text = classNames[classID], checked = ClassAllowed(classID),
+                color = info and UI.ClassColor(info.classFile) or nil,
+                func = function()
+                    db.excludedClasses[classID] = not db.excludedClasses[classID] or nil
+                    Changed()
+                end,
+            }
+        end
+    end
+    UI.ContextMenu("Классы в поиске", items)
+end
+
+local function CommunityMenu()
+    local items = {
+        { text = "Без ссылки", checked = db.communityID == nil, func = function()
+            db.communityID, communityRequest, loadedCommunityID = nil, nil, nil
+            announcementMessage = nil
+            RefreshAnnouncement()
+        end },
+    }
+    if C_Club and not C_ChatInfo.InChatMessagingLockdown() then
+        local ok, clubs = pcall(C_Club.GetSubscribedClubs)
+        if ok and Readable(clubs, "table") then
+            for _, club in ipairs(clubs) do
+                if IsCommunity(club) then
+                    local id = club.clubId
+                    items[#items + 1] = { text = club.name, checked = db.communityID == id, func = function()
+                        db.communityID, communityRequest, loadedCommunityID = id, nil, nil
+                        announcementMessage = nil
+                        RequestCommunityTickets()
+                    end }
+                end
+            end
+        end
+    end
+    ns.UI.ContextMenu("Ссылка на сообщество", items)
+end
+
+-- Builds the recruiting page inside `host` (the "Набор" page of the main window).
+local function BuildWindow(host)
+    local UI = ns.UI
+    local C, Text = UI.C, UI.Text
+    local w, h = host:GetWidth(), host:GetHeight()
+    window = CreateFrame("Frame", nil, host)
+    window:SetAllPoints()
+
+    -- Search and candidates
+    local textsH = 150
+    local searchH = h - textsH - 8
+    local sp = UI.Panel(window, w, searchH)
+    sp:SetPoint("TOPLEFT")
+    UI.PanelHeader(sp, "search", "Поиск игроков без гильдии")
+    window.count = Text(sp, 12, C.dim)
+    window.count:SetPoint("TOPRIGHT", -12, -13)
+
+    local lvl = Text(sp, 13, C.dim)
+    lvl:SetPoint("TOPLEFT", 14, -52)
+    lvl:SetText("Уровни")
+    local function LevelBox(value)
+        local box = UI.EditBox(sp, 40, 26)
+        box:SetNumeric(true)
+        box:SetMaxLetters(2)
+        box:SetText(tostring(value))
+        return box
+    end
+    window.low = LevelBox(db.low)
+    window.low:SetPoint("LEFT", lvl, "RIGHT", 8, 0)
+    local dash = Text(sp, 13, C.dim)
+    dash:SetPoint("LEFT", window.low, "RIGHT", 4, 0)
+    dash:SetText("—")
+    window.high = LevelBox(db.high)
+    window.high:SetPoint("LEFT", dash, "RIGHT", 4, 0)
+    window.scan = UI.Button(sp, 170, 26, "Найти игроков", "gold", "search", C.gold)
+    window.scan:SetPoint("LEFT", window.high, "RIGHT", 10, 0)
+    window.scan:SetScript("OnClick", StartSearch)
+    window.import = UI.Button(sp, 120, 26, "Импорт /who", "dark")
+    window.import:SetPoint("LEFT", window.scan, "RIGHT", 6, 0)
+    window.import:SetScript("OnClick", function()
+        if not pending and SaveSearchRange() then ReportResults(db.low, db.high) end
+    end)
+    UI.Tooltip(window.import, "Импорт /who", "Забрать игроков без гильдии из списка, который сейчас открыт во вкладке «Кто».")
+    window.classFilter = UI.Button(sp, 140, 26, "Классы: все", "dark", "arrow_down", C.gold)
+    window.classFilter:SetPoint("LEFT", window.import, "RIGHT", 6, 0)
+    window.classFilter:SetScript("OnClick", ClassMenu)
+
+    window.scanStatus = Text(sp, 12, C.text)
+    window.scanStatus:SetPoint("TOPLEFT", 14, -86)
+    window.scanStatus:SetPoint("RIGHT", -14, 0)
+    window.scanResult = Text(sp, 11, C.dim)
+    window.scanResult:SetPoint("TOPLEFT", 14, -104)
+    window.scanResult:SetPoint("RIGHT", -14, 0)
+
+    local cols = { { "Персонаж", 8 }, { "Ур.", 220 }, { "Класс", 262 }, { "Зона", 400 } }
+    for _, c in ipairs(cols) do
+        local t = Text(sp, 11, C.gold)
+        t:SetPoint("TOPLEFT", 8 + c[2], -124)
+        t:SetText(c[1])
+    end
+    local rowsH = searchH - 140 - 78
+    local rows = math.max(3, math.floor(rowsH / 22))
+    window.list = UI.ScrollList(sp, rows, 22, function(row)
+        row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        row.sel = UI.Solid(row, "BACKGROUND", 1, 0.75, 0.3, 0.16, 1)
+        row.sel:SetAllPoints()
+        row.name = Text(row, 13, C.text)
+        row.name:SetPoint("LEFT", 6, 0)
+        row.name:SetWidth(206)
+        row.name:SetWordWrap(false)
+        row.level = Text(row, 12, C.text)
+        row.level:SetPoint("LEFT", 220, 0)
+        row.class = Text(row, 12, C.dim)
+        row.class:SetPoint("LEFT", 262, 0)
+        row.class:SetWidth(132)
+        row.class:SetWordWrap(false)
+        row.area = Text(row, 12, C.dim)
+        row.area:SetPoint("LEFT", 400, 0)
+        row.area:SetPoint("RIGHT", -4, 0)
+        row.area:SetWordWrap(false)
+        row:SetScript("OnClick", OnCandidateClick)
+        UI.Tooltip(row, nil, "Левый клик — выбрать, правый — написать в личку.")
+    end, function(row, c)
+        row.candidate = c
+        local info = c.classID and C_CreatureInfo.GetClassInfo(c.classID)
+        local color = info and UI.ClassColor(info.classFile) or C.text
+        row.sel:SetShown(c.key == selected)
+        row.name:SetText(c.name)
+        row.name:SetTextColor(UI.Unpack(color))
+        row.level:SetText(c.level)
+        row.class:SetText(c.class)
+        row.area:SetText(c.area)
+    end)
+    window.list:SetPoint("TOPLEFT", 8, -140)
+    window.list:SetPoint("RIGHT", -8, 0)
+    window.empty = UI.EmptyText(sp, "Кандидатов пока нет: нажмите «Найти игроков».", -146)
+
+    window.inviteStatus = Text(sp, 12, C.text)
+    window.inviteStatus:SetPoint("BOTTOMLEFT", 14, 50)
+    window.inviteStatus:SetPoint("RIGHT", -14, 0)
+    window.prepare = UI.Button(sp, 170, 28, "Личка и /ginvite", "green", "person_add")
+    window.prepare:SetPoint("BOTTOMLEFT", 12, 12)
+    window.prepare:SetScript("OnClick", PrepareInvite)
+    UI.Tooltip(window.prepare, "Личка и /ginvite",
+        "Отправить игроку личное сообщение и подготовить команду /ginvite: скопируйте её в чат и нажмите Enter.")
+    window.mark = UI.Button(sp, 120, 28, "Отправлено", "dark", "check")
+    window.mark:SetPoint("LEFT", window.prepare, "RIGHT", 6, 0)
+    window.mark:SetScript("OnClick", MarkInvite)
+    UI.Tooltip(window.mark, "Отметить отправленным", "Игрок пропадёт из списка на 2 недели.")
+    window.skip = UI.Button(sp, 110, 28, "Пропустить", "dark", "close")
+    window.skip:SetPoint("LEFT", window.mark, "RIGHT", 6, 0)
+    window.skip:SetScript("OnClick", SkipCandidate)
+    window.command = UI.EditBox(sp, w - 12 - 170 - 6 - 120 - 6 - 110 - 10 - 14, 28, "здесь появится /ginvite")
+    window.command:SetPoint("LEFT", window.skip, "RIGHT", 10, 0)
+    window.command.value = ""
+    window.command:HookScript("OnTextChanged", function(self, userInput)
+        if userInput then
+            self:SetText(self.value)
+            self:HighlightText()
+        end
+    end)
+    window.command:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+    window.command:SetScript("OnKeyDown", function(box, key)
+        if key ~= "C" or not prepared or not (IsControlKeyDown() or IsMetaKeyDown()) then return end
+        local command = box.value
+        -- Let the edit box complete the native copy before releasing keyboard focus.
+        C_Timer.After(0.05, function()
+            if box.value == command and box:HasFocus() then box:ClearFocus() end
+        end)
+    end)
+    UI.Tooltip(window.command, "Команда приглашения", "Ctrl+C > Enter > Ctrl+V > Enter.")
+
+    -- Texts: whisper and announcement
+    local tp = UI.Panel(window, w, textsH)
+    tp:SetPoint("TOPLEFT", 0, -searchH - 8)
+    UI.PanelHeader(tp, "megaphone", "Тексты")
+    window.whisperTextStatus = Text(tp, 11, C.red)
+    window.whisperTextStatus:SetPoint("TOPRIGHT", -12, -6)
+    window.whisperTextStatus:SetJustifyH("RIGHT")
+    window.announcementStatus = Text(tp, 11, C.dim)
+    window.announcementStatus:SetPoint("TOPRIGHT", -12, -20)
+    window.announcementStatus:SetJustifyH("RIGHT")
+    local x, fw = 150, w - 150 - 12
+    local function Label(y, text)
+        local t = Text(tp, 13, C.dim)
+        t:SetPoint("TOPLEFT", 14, y - 6)
+        t:SetText(text)
+    end
+    Label(-42, "Личное сообщение")
+    window.whisperText = UI.EditBox(tp, fw, 26, "пусто — личку не отправлять")
+    window.whisperText:SetPoint("TOPLEFT", x, -42)
+    window.whisperText:HookScript("OnTextChanged", function(box, userInput)
+        if not userInput then return end
+        db.whisperText = box:GetText()
+        RefreshWhisperText()
+    end)
+    UI.Tooltip(window.whisperText, "Личное сообщение",
+        "Уходит игроку по кнопке «Личка и /ginvite», не чаще раза в 2 недели одному игроку.")
+
+    Label(-76, "Объявление")
+    window.announcementText = UI.EditBox(tp, fw, 26, "текст для канала «Общий»")
+    window.announcementText:SetPoint("TOPLEFT", x, -76)
+    window.announcementText:HookScript("OnTextChanged", function(box, userInput)
+        if not userInput then return end
+        db.announcementText = box:GetText()
+        announcementMessage = nil
+        RefreshAnnouncement()
+    end)
+
+    window.announce = UI.Button(tp, 200, 28, "Объявить в «Общий»", "gold", "megaphone", C.gold)
+    window.announce:SetPoint("TOPRIGHT", -12, -110)
+    Label(-110, "Сообщество")
+    window.announce:SetScript("OnClick", SendAnnouncement)
+    window.community = UI.Button(tp, 230, 28, "Без ссылки", "dark", "arrow_down", C.gold)
+    window.community:SetPoint("TOPLEFT", x, -110)
+    window.community:SetScript("OnClick", CommunityMenu)
+    UI.Tooltip(window.community, "Ссылка на сообщество",
+        "Добавить к объявлению ссылку-приглашение в сообщество (создаётся в окне «Сообщества»).")
+    window.reloadCommunity = UI.Button(tp, 160, 28, "Обновить ссылку", "dark", "refresh")
+    window.reloadCommunity:SetPoint("LEFT", window.community, "RIGHT", 6, 0)
+    window.reloadCommunity:SetScript("OnClick", RequestCommunityTickets)
+
+    window:SetScript("OnHide", function()
+        window.command:ClearFocus()
+        window.whisperText:ClearFocus()
+        window.announcementText:ClearFocus()
+    end)
+    window:SetScript("OnShow", function()
+        RequestCommunityTickets()
+        Refresh()
+    end)
+    local elapsed = 0
+    window:SetScript("OnUpdate", function(_, delta)
+        elapsed = elapsed + delta
+        if elapsed >= 1 then
+            elapsed = 0
+            Refresh()
+        end
+    end)
+end
+
+local function ToggleWindow()
+    if ns.OpenMain then ns.OpenMain("recruit") end
+end
+
+-- Recruiting functions used by the main window.
+ns.Recruit = {
+    Build = function(host)
+        if window then return end
+        BuildWindow(host)
+        RequestCommunityTickets()
+        Refresh()
+    end,
+    Refresh = function() Refresh() end,
+    SetAnnouncement = function(text)
+        db.announcementText = text
+        announcementMessage = nil
+        if window then RefreshAnnouncement() end
+    end,
+    Window = function() return window end, -- for debugging
+}
+
+local function PlaceMinimapButton(button)
+    local angle = math.rad(db.minimapAngle)
+    local x, y = math.cos(angle), math.sin(angle)
+    local radiusX = Minimap:GetWidth() / 2 + 5
+    local radiusY = Minimap:GetHeight() / 2 + 5
+    if GetMinimapShape and GetMinimapShape() == "SQUARE" then
+        local largest = math.max(math.abs(x), math.abs(y))
+        x, y = x / largest, y / largest
+    end
+    button:ClearAllPoints()
+    button:SetPoint("CENTER", Minimap, "CENTER", x * radiusX, y * radiusY)
+end
+
+local function DragMinimapButton(button)
+    local centerX, centerY = Minimap:GetCenter()
+    local scale = Minimap:GetEffectiveScale()
+    if not Readable(centerX, "number") or not Readable(centerY, "number")
+        or not Readable(scale, "number") or scale <= 0 then
+        return
+    end
+    local x, y = GetCursorPosition()
+    x, y = x / scale - centerX, y / scale - centerY
+    if x == 0 and y == 0 then return end
+    db.minimapAngle = math.deg(math.atan2(y, x)) % 360
+    PlaceMinimapButton(button)
+end
+
+local function StopMinimapDrag(button)
+    button:SetScript("OnUpdate", nil)
+end
+
+local function CreateMinimapButton()
+    if not Minimap then return end
+    local button = CreateFrame("Button", "GuildCrownMinimapButton", Minimap)
+    button:SetSize(31, 31)
+    button:SetFrameStrata("MEDIUM")
+    button:SetFrameLevel(Minimap:GetFrameLevel() + 8)
+    button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    button:RegisterForDrag("LeftButton")
+    button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+
+    local background = button:CreateTexture(nil, "BACKGROUND")
+    background:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+    background:SetSize(24, 24)
+    background:SetPoint("CENTER")
+
+    local icon = button:CreateTexture(nil, "ARTWORK")
+    icon:SetTexture("Interface\\AddOns\\GuildCrown\\icon")
+    icon:SetSize(21, 21)
+    icon:SetPoint("CENTER")
+
+    local border = button:CreateTexture(nil, "OVERLAY")
+    border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+    border:SetSize(50, 50)
+    border:SetPoint("TOPLEFT")
+
+    button:SetScript("OnClick", function(_, mouseButton)
+        if mouseButton == "RightButton" then
+            ns.OpenMain("recruit")
+        else
+            ns.ToggleMain()
+        end
+    end)
+    button:SetScript("OnEnter", function(self)
+        if self:GetScript("OnUpdate") then return end
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText("GuildCrown")
+        GameTooltip:AddLine("Управление гильдией", 1, 1, 1)
+        GameTooltip:AddLine("Левый клик — главное окно")
+        GameTooltip:AddLine("Правый клик — набор в гильдию")
+        GameTooltip:AddLine("Перетащите, чтобы переместить кнопку")
+        GameTooltip:Show()
+    end)
+    button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    button:SetScript("OnDragStart", function(self)
+        GameTooltip:Hide()
+        self:SetScript("OnUpdate", DragMinimapButton)
+    end)
+    button:SetScript("OnDragStop", StopMinimapDrag)
+    button:SetScript("OnHide", StopMinimapDrag)
+    PlaceMinimapButton(button)
+end
+
+local events = CreateFrame("Frame")
+events:RegisterEvent("ADDON_LOADED")
+events:RegisterEvent("WHO_LIST_UPDATE")
+events:RegisterEvent("ADDON_ACTION_BLOCKED")
+events:RegisterEvent("ADDON_ACTION_FORBIDDEN")
+events:RegisterEvent("CLUB_TICKETS_RECEIVED")
+events:RegisterEvent("INITIAL_CLUBS_LOADED")
+events:SetScript("OnEvent", function(self, event, name, functionName)
+    if event == "ADDON_LOADED" and name == addonName then
+        self:UnregisterEvent(event)
+        db = type(GuildCrownDB) == "table" and GuildCrownDB or {}
+        GuildCrownDB = db
+        db.low = Integer(db.low, 1, MAX_LEVEL) or 1
+        db.high = Integer(db.high, db.low, MAX_LEVEL) or MAX_LEVEL
+        local savedClasses = type(db.excludedClasses) == "table" and db.excludedClasses or {}
+        db.excludedClasses = {}
+        for _, classID in ipairs(CLASS_IDS) do
+            if savedClasses[classID] == true then db.excludedClasses[classID] = true end
+        end
+        LoadClassNames()
+        db.interval = nil
+        db.lastInviteAt = nil
+        db.lastAnnouncementAt = nil
+        if type(db.communityID) ~= "number" then db.communityID = nil end
+        if type(db.announcementText) ~= "string" then db.announcementText = nil end
+        if type(db.whisperText) ~= "string" then db.whisperText = nil end
+        if type(db.minimapAngle) ~= "number" or db.minimapAngle ~= db.minimapAngle
+            or db.minimapAngle < 0 or db.minimapAngle >= 360 then
+            db.minimapAngle = MINIMAP_DEFAULT_ANGLE
+        end
+        db.contacted = type(db.contacted) == "table" and db.contacted or {}
+        db.whispered = type(db.whispered) == "table" and db.whispered or {}
+        local now = GetServerTime()
+        PruneContactHistory(db.contacted, now)
+        PruneContactHistory(db.whispered, now)
+
+        hooksecurefunc(C_FriendList, "SendWho", function()
+            lastWhoAt = GetTime()
+            if pending and not ownSend then pending.interrupted = true end
+        end)
+        if C_GuildInfo and C_GuildInfo.Invite then
+            hooksecurefunc(C_GuildInfo, "Invite", OnInviteSubmitted)
+        end
+        SLASH_GUILDCROWN1 = "/gcrown"
+        SLASH_GUILDCROWN2 = "/guildcrown"
+        SlashCmdList.GUILDCROWN = function(input)
+            if ns.SlashCommand and ns.SlashCommand(input) then return end
+            ns.ToggleMain()
+        end
+        SLASH_GUILDCROWNRECRUIT1 = "/grecruit"
+        SLASH_GUILDCROWNRECRUIT2 = "/guildrecruit"
+        SlashCmdList.GUILDCROWNRECRUIT = ToggleWindow
+        AddInviteOutcomePattern(ERR_GUILD_INVITE_S)
+        AddInviteOutcomePattern(ERR_GUILD_DECLINE_S)
+        AddInviteOutcomePattern(ERR_GUILD_DECLINE_AUTO_S)
+        AddInviteOutcomePattern(ERR_ALREADY_INVITED_TO_GUILD_S)
+        AddInviteOutcomePattern(ERR_GUILD_JOIN_S)
+        if #inviteOutcomePatterns > 0 then
+            self:RegisterEvent("CHAT_MSG_SYSTEM")
+            self:RegisterEvent("UI_INFO_MESSAGE")
+        end
+        self:RegisterEvent("PLAYER_LOGIN")
+    elseif event == "PLAYER_LOGIN" then
+        self:UnregisterEvent(event)
+        CreateMinimapButton()
+    elseif event == "INITIAL_CLUBS_LOADED" then
+        if window and window:IsShown() then RequestCommunityTickets() end
+    elseif event == "CLUB_TICKETS_RECEIVED" and db and Readable(name, "number") and name == db.communityID then
+        communityRequest = nil
+        loadedCommunityID = name
+        if window and window:IsShown() then RefreshAnnouncement() end
+    elseif event == "CHAT_MSG_SYSTEM" then
+        OnSystemMessage(name)
+    elseif event == "UI_INFO_MESSAGE" then
+        OnSystemMessage(functionName)
+    elseif event == "WHO_LIST_UPDATE" and pending then
+        local request = pending
+        FinishSearch()
+        if request.interrupted then
+            scanMessage = "Поступил другой запрос /who. Повторите поиск или импортируйте список."
+            Refresh()
+        else
+            local search = request.search
+            ReportResults(search.low, search.high, search)
+        end
+    elseif sendingChat and name == addonName
+        and (event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN") then
+        chatBlocked = true
+    elseif pending and name == addonName and type(functionName) == "string"
+        and functionName:find("SendWho", 1, true) then
+        BlockSearch()
+    end
+end)

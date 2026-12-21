@@ -1,0 +1,5 @@
+local ns = dofile((arg[0]:match("^(.*/)") or "./") .. "run.lua")
+FireEvent("ADDON_LOADED", "GuildCrown"); FireEvent("PLAYER_LOGIN"); FireEvent("GUILD_ROSTER_UPDATE")
+local page = CreateFrame("Frame"); page:SetSize(764, 574)
+local ok, err = xpcall(ns.Pages.settings.Build, debug.traceback, page)
+print(ok, err)

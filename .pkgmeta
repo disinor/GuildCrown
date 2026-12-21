@@ -1,0 +1,7 @@
+package-as: GuildCrown
+
+ignore:
+  - dev
+  - .github
+  - .gitignore
+  - README.md

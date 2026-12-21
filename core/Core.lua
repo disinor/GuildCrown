@@ -1,0 +1,152 @@
+-- GuildCrown core: shared namespace, event dispatch, internal messages, helpers.
+
+local addonName, ns = ...
+
+local GetMetadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+ns.VERSION = GetMetadata and GetMetadata(addonName, "Version") or "0"
+ns.Pages = ns.Pages or {}
+
+---------------------------------------------------------------------------
+-- Game events: ns.On("EVENT", fn)
+---------------------------------------------------------------------------
+
+local eventFrame = CreateFrame("Frame")
+local eventHandlers = {}
+
+local function SafeCall(fn, ...)
+    local ok, err = pcall(fn, ...)
+    if not ok then geterrorhandler()(err) end
+end
+
+function ns.On(event, fn)
+    local list = eventHandlers[event]
+    if not list then
+        list = {}
+        eventHandlers[event] = list
+        eventFrame:RegisterEvent(event)
+    end
+    list[#list + 1] = fn
+end
+
+eventFrame:SetScript("OnEvent", function(_, event, ...)
+    for _, fn in ipairs(eventHandlers[event]) do SafeCall(fn, ...) end
+end)
+
+---------------------------------------------------------------------------
+-- Internal messages: ns.Listen("NAME", fn), ns.Fire("NAME", ...)
+---------------------------------------------------------------------------
+
+local listeners = {}
+
+function ns.Listen(message, fn)
+    listeners[message] = listeners[message] or {}
+    table.insert(listeners[message], fn)
+end
+
+function ns.Fire(message, ...)
+    local list = listeners[message]
+    if not list then return end
+    for _, fn in ipairs(list) do SafeCall(fn, ...) end
+end
+
+---------------------------------------------------------------------------
+-- Helpers
+---------------------------------------------------------------------------
+
+function ns.Print(text)
+    DEFAULT_CHAT_FRAME:AddMessage("|cffffcc44GuildCrown:|r " .. tostring(text))
+end
+
+function ns.Now()
+    return GetServerTime()
+end
+
+-- Character name without realm. Guild members share one realm here, so the
+-- short name is the key everywhere (roster, sync records, comm senders).
+function ns.ShortName(name)
+    if type(name) ~= "string" then return nil end
+    local short = name:match("^([^%-]+)")
+    return short and short ~= "" and short or nil
+end
+
+-- The player's name as the guild roster and addon messages write it (with the
+-- surname on servers that have one); the bare first name before the roster loads.
+function ns.PlayerName()
+    return (ns.Roster and ns.Roster.selfName) or ns.ShortName(UnitName("player"))
+end
+
+-- Is this roster/addon-message name the player? Also true for "First Surname"
+-- when only the first name is known yet.
+function ns.IsMe(name)
+    name = ns.ShortName(name)
+    if not name then return false end
+    if name == ns.PlayerName() then return true end
+    local first = UnitName("player")
+    return type(first) == "string" and first ~= ""
+        and (name == first or name:sub(1, #first + 1) == first .. " ")
+end
+
+function ns.RealmName()
+    local realm = GetRealmName and GetRealmName()
+    if type(realm) ~= "string" or realm == "" then
+        realm = GetNormalizedRealmName and GetNormalizedRealmName()
+    end
+    if type(realm) == "string" and realm ~= "" then return realm end
+end
+
+function ns.GuildName()
+    if not IsInGuild() then return nil end
+    local name = GetGuildInfo("player")
+    if type(name) == "string" and name ~= "" then return name end
+end
+
+-- Key for data that belongs to one guild.
+function ns.GuildKey()
+    local guild = ns.GuildName()
+    if not guild then return nil end
+    return guild .. "@" .. (ns.RealmName() or "")
+end
+
+function ns.ClassFileFromID(classID)
+    local info = classID and C_CreatureInfo and C_CreatureInfo.GetClassInfo(classID)
+    return info and info.classFile
+end
+
+-- "3 д. назад" style text from GetGuildRosterLastOnline values.
+function ns.LastOnlineText(years, months, days, hours)
+    years, months, days, hours = years or 0, months or 0, days or 0, hours or 0
+    if years > 0 then return ("%d г. назад"):format(years) end
+    if months > 0 then return ("%d мес. назад"):format(months) end
+    if days > 0 then return ("%d д. назад"):format(days) end
+    if hours > 0 then return ("%d ч. назад"):format(hours) end
+    return "недавно"
+end
+
+function ns.LastOnlineDays(years, months, days, hours)
+    return (years or 0) * 365 + (months or 0) * 30 + (days or 0) + (hours or 0) / 24
+end
+
+
+---------------------------------------------------------------------------
+-- Diagnostics: remember what the game blocked and from where, so a blocked
+-- action can be traced. /gcrown blocked prints the log.
+---------------------------------------------------------------------------
+
+local function OnBlocked(kind)
+    return function(addon, fn)
+        if addon ~= "GuildCrown" then return end
+        GuildCrownSync = GuildCrownSync or {}
+        local log = GuildCrownSync.blocked or {}
+        GuildCrownSync.blocked = log
+        table.insert(log, 1, {
+            at = date("%Y-%m-%d %H:%M:%S"),
+            kind = kind,
+            fn = tostring(fn),
+            combat = InCombatLockdown and InCombatLockdown() or false,
+            stack = debugstack and debugstack(3, 12, 0) or "",
+        })
+        while #log > 10 do table.remove(log) end
+    end
+end
+ns.On("ADDON_ACTION_BLOCKED", OnBlocked("blocked"))
+ns.On("ADDON_ACTION_FORBIDDEN", OnBlocked("forbidden"))
