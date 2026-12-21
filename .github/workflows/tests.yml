@@ -1,0 +1,20 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Lua
+        run: sudo apt-get update && sudo apt-get install -y lua5.4 lua5.1 && sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+      - name: Addon syntax is Lua 5.1 (the game's Lua)
+        run: find . -name "*.lua" -not -path "./dev/*" -print0 | xargs -0 -n1 luac5.1 -p
+      - name: Run tests
+        run: sh dev/run_tests.sh

@@ -1,0 +1,17 @@
+{
+  "_comment": "Facts the client tables do not tell: which raids are open in WoW Forever and which world buffs to look for. Every ID is checked against the client tables by build.py. 'verified' = seen in game.",
+  "raids": [
+    {"map": 249, "size": 40, "verified": false, "note": "Onyxia's Lair, opened 2026-12-09"},
+    {"map": 2981, "also": [3049], "size": 20, "verified": false, "note": "Hyjal Summit, opened 2026-12-09; Archimonde's Fall (3049) is its last boss"},
+    {"map": 3052, "size": 10, "verified": false, "note": "The Barrow Deeps (ruRU: Обитель), opened 2026-12-09"}
+  ],
+  "worldBuffs": [
+    {"spell": 22888, "verified": false, "note": "Rallying Cry of the Dragonslayer"},
+    {"spell": 16609, "verified": false, "note": "Warchief's Blessing"},
+    {"spell": 24425, "verified": false, "note": "Spirit of Zandalar"},
+    {"spell": 15366, "verified": false, "note": "Songflower Serenade"},
+    {"spell": 22817, "verified": false, "note": "Fengus' Ferocity"},
+    {"spell": 22818, "verified": false, "note": "Mol'dar's Moxie"},
+    {"spell": 22820, "verified": false, "note": "Slip'kik's Savvy"}
+  ]
+}

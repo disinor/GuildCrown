@@ -1,0 +1,68 @@
+"""Builds GuildCrown/data/*.lua from the WoW Forever client tables.
+
+Usage (from the addon folder):
+  python3 dev/datagen/build.py                 # latest wowf build on wago.tools
+  python3 dev/datagen/build.py 1.60.1.71542    # a given build
+  python3 dev/datagen/build.py --check         # build and validate, write nothing
+
+Downloads are cached in dev/datagen/cache/<build>/ (not committed).
+Exit code 1 when validation finds errors; nothing is written then.
+"""
+import datetime
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import gcdata  # noqa: E402
+
+ADDON = os.path.dirname(os.path.dirname(HERE))
+DATA = os.path.join(ADDON, "data")
+FILES = [
+    ("Enchants", "enchants from Enchanting and items, \"name|slots|temporary|minSkill|spellIDs|itemIDs|"
+                 "effect:points:arg;...\""),
+    ("Consumables", "raid consumables, \"name|kind|requiredLevel|buffSpellIDs\""),
+    ("Buffs", "buff spellID -> name"),
+    ("Raids", "raid maps, { name, size, liveInForever, {{encounterID, name}} }"),
+]
+
+
+def main(argv):
+    check = "--check" in argv
+    args = [a for a in argv if not a.startswith("--")]
+    build = args[0] if args else gcdata.latest_build()
+    print("WoW Forever build", build)
+    folder = gcdata.fetch(build, os.path.join(HERE, "cache"))
+    live = gcdata.load_json(os.path.join(HERE, "live.json"), {})
+    profiles = gcdata.load_json(os.path.join(HERE, "profiles.json"), {})
+    data, errors, warnings = gcdata.build_all(folder, live, profiles)
+    print("enchants %d, consumables %d, buffs %d, raids %d (%d live)" % (
+        len(data["enchants"]), len(data["consumables"]), len(data["buffs"]), len(data["raids"]),
+        sum(1 for r in data["raids"].values() if r["live"])))
+    for w in warnings[:20]:
+        print("warning:", w)
+    if len(warnings) > 20:
+        print("warning: ... and %d more" % (len(warnings) - 20))
+    for e in errors:
+        print("ERROR:", e)
+    if errors:
+        return 1
+    if check:
+        return 0
+    meta = {"build": build, "date": datetime.date.today().isoformat(),
+            "source": "wago.tools DB2 export, product wowf, locale " + gcdata.LOCALE}
+    os.makedirs(DATA, exist_ok=True)
+    rows = gcdata.compact(data)
+    total = 0
+    for name, comment in FILES:
+        total += gcdata.emit(os.path.join(DATA, name + ".lua"), name, meta, rows[name], comment)
+    curated = {"profiles": profiles.get("profiles", {}), "worldBuffs": live.get("worldBuffs", [])}
+    total += gcdata.emit(os.path.join(DATA, "Profiles.lua"), "Profiles", meta,
+                         {"profiles": curated["profiles"], "worldBuffs": curated["worldBuffs"]},
+                         "recommendations (hand-written in dev/datagen/profiles.json and live.json)")
+    print("wrote data/*.lua, %d KB" % (total // 1024))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

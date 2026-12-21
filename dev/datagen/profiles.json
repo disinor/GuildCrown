@@ -1,0 +1,1 @@
+{"_comment": "Recommended enchants and consumables per class/role. Hand-written; IDs are checked by build.py. Keys: profiles.<class>_<role>.enchants.<slot>.best|ok = [enchantID], consumables.<kind> = [itemID].", "profiles": {}}

@@ -1,0 +1,46 @@
+# Rebuilds data/*.lua from the latest WoW Forever client tables (wago.tools, product wowf)
+# and opens a pull request when the data changed. Files whose data did not change are left
+# alone (their date too), so a run with nothing new opens nothing.
+name: Update game data
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+    inputs:
+      build:
+        description: "Client build (empty = latest wowf build)"
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Generator tests
+        run: python dev/datagen/test_gcdata.py
+      - name: Build data
+        run: python dev/datagen/build.py ${{ github.event.inputs.build }}
+      - name: Install Lua
+        run: sudo apt-get update && sudo apt-get install -y lua5.4 lua5.1 && sudo ln -sf "$(command -v lua5.4)" /usr/local/bin/lua
+      - name: Addon syntax is Lua 5.1 (the game's Lua)
+        run: find . -name "*.lua" -not -path "./dev/*" -print0 | xargs -0 -n1 luac5.1 -p
+      - name: Addon tests with the new data
+        run: sh dev/run_tests.sh
+      - name: Open pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: data/auto-update
+          commit-message: "data: update from WoW Forever client tables"
+          title: "Обновление игровых данных из клиента WoW Forever"
+          body: |
+            Автоматическое обновление `data/*.lua` генератором `dev/datagen/build.py`.
+            Сборка клиента и дата — в шапке каждого файла. Проверьте список изменений перед слиянием.
+          add-paths: data/*.lua
