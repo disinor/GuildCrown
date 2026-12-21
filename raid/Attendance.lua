@@ -37,6 +37,11 @@ ns.Sync.Register(A.CFG, {
             if not ns.EPGP or not ns.EPGP.CanEPGP(author) then return false end
             return data == nil or ns.EPGP.ValidConfig(data)
         end
+        if id == "prep" then
+            -- Raid requirements: see raid/Prep.lua.
+            if not ns.Prep or not ns.Prep.CanEdit(author) then return false end
+            return data == nil or ns.Prep.ValidConfig(data)
+        end
         if id == "loot" then
             -- Loot settings: see raid/LootPrice.lua.
             if not ns.EPGP or not ns.EPGP.CanEPGP(author) then return false end

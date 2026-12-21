@@ -1,0 +1,375 @@
+-- GuildCrown: the "Подготовка" tab of the Рейды page — who is ready for the raid.
+
+local _, ns = ...
+local UI = ns.UI
+local C = UI.C
+local Text = UI.Text
+local Prep = ns.Prep
+
+ns.RaidTabs = ns.RaidTabs or {}
+
+local v = {}
+
+local function Colored(text, color)
+    return ("|c%s%s|r"):format(UI.Hex(color), text)
+end
+
+local function Status(text, good)
+    v.status:SetText(text or "")
+    v.status:SetTextColor(UI.Unpack(good and C.green or C.red))
+end
+
+local STATE = {
+    ok = Colored("есть", C.green), missing = Colored("нет", C.red), unknown = Colored("?", C.faint),
+}
+
+-- A requirement cell; when not required, just what is seen.
+local function Cell(state, have)
+    if state then return STATE[state] end
+    if have == nil then return Colored("-", C.faint) end
+    return have and Colored("есть", C.dim) or Colored("-", C.faint)
+end
+
+local function CanStart()
+    return Prep.CanEdit() or (UnitIsGroupLeader and UnitIsGroupLeader("player"))
+        or (UnitIsGroupAssistant and UnitIsGroupAssistant("player"))
+end
+
+---------------------------------------------------------------------------
+-- Table
+---------------------------------------------------------------------------
+
+local COLS = {
+    { key = "name", text = "Игрок", x = 8, w = 170 },
+    { key = "ench", text = "Чары", x = 180, w = 60, help = "ENCH" },
+    { key = "flask", text = "Фласка", x = 244, w = 60, help = "FLASK" },
+    { key = "elixirs", text = "Эликсиры", x = 306, w = 70, help = "ELIXIR" },
+    { key = "food", text = "Еда", x = 380, w = 46, help = "FOOD" },
+    { key = "world", text = "Мир. бафы", x = 430, w = 70, help = "WORLD" },
+    { key = "bags", text = "В сумках", x = 504, w = 120, help = "BAGS" },
+    { key = "from", text = "Данные", x = 628, w = 110, help = "SOURCE" },
+}
+
+local function FillRow(row, item)
+    row.item = item
+    local r = item.r
+    local m = ns.Roster.Get(item.name)
+    local c = row.cells
+    c.name:SetText(item.name)
+    c.name:SetTextColor(UI.Unpack(m and UI.ClassColor(m.classFile) or C.text))
+    local e = r.ench
+    if e.need == 0 then
+        c.ench:SetText(Colored("-", C.faint))
+    elseif e.unknown == e.need then
+        c.ench:SetText(STATE.unknown)
+    else
+        local color = e.ok == e.need and C.green or (e.ok + e.unknown == e.need and C.faint or C.red)
+        c.ench:SetText(Colored(("%d/%d"):format(e.ok, e.need), color) .. (e.unknown > 0 and Colored(" ?", C.faint) or ""))
+    end
+    local k = r.kinds
+    c.flask:SetText(Cell(r.flask, k and k.flask ~= nil))
+    c.elixirs:SetText(r.elixirs and STATE[r.elixirs] .. (k and #k.elixirs > 0 and Colored(" " .. #k.elixirs, C.dim) or "")
+        or (k and (#k.elixirs > 0 and Colored(tostring(#k.elixirs), C.dim) or Colored("-", C.faint)) or STATE.unknown))
+    c.food:SetText(Cell(r.food, k and k.food ~= nil))
+    c.world:SetText(k and (#k.world > 0 and tostring(#k.world) or Colored("-", C.faint)) or STATE.unknown)
+    local b = r.bags
+    c.bags:SetText(b and ("ф%d э%d з%d е%d"):format(b.flask, b.elixir, b.potion, b.food) or Colored("?", C.faint))
+    local f = Prep.facts[item.name]
+    local from
+    if f and f.inspect and f.inspect.err and not f.gear then
+        from = Colored(f.inspect.err, C.red)
+    elseif r.from == "inspect" then
+        from = "осмотр " .. date("%H:%M", f.gearAt)
+    elseif r.from == "self" then
+        from = Colored("аддон ", C.dim) .. date("%H:%M", f.gearAt)
+    elseif item.queued then
+        from = Colored("в очереди", C.dim)
+    else
+        from = Colored("нет данных", C.faint)
+    end
+    c.from:SetText(from)
+end
+
+local ENCH_STATE = {
+    ok = function(e) return Colored(e.name or "есть", C.green) end,
+    missing = function() return Colored("нет чары", C.red) end,
+    unknown = function() return Colored("не известно", C.faint) end,
+    empty = function() return Colored("слот пуст", C.dim) end,
+    na = function() return Colored("не зачаровывается", C.dim) end,
+}
+
+local function RowTip(self)
+    local item = self.item
+    if not item then return nil end
+    local r = item.r
+    local lines = {}
+    for _, e in ipairs(r.enchants) do
+        lines[#lines + 1] = Prep.SLOT_NAME[e.slot] .. ": " .. ENCH_STATE[e.state](e)
+    end
+    local k = r.kinds
+    if k then
+        lines[#lines + 1] = " "
+        lines[#lines + 1] = "Фласка: " .. (k.flask or "нет")
+        lines[#lines + 1] = "Эликсиры: " .. (#k.elixirs > 0 and table.concat(k.elixirs, ", ") or "нет")
+        lines[#lines + 1] = "Еда: " .. (k.food or "нет")
+        if #k.scrolls > 0 then lines[#lines + 1] = "Свитки: " .. table.concat(k.scrolls, ", ") end
+        if #k.world > 0 then lines[#lines + 1] = "Мировые бафы: " .. table.concat(k.world, ", ") end
+    else
+        lines[#lines + 1] = "Бафы не видно: игрок далеко или не в сети."
+    end
+    local b = r.bags
+    if b then
+        lines[#lines + 1] = ("В сумках: фласок %d, эликсиров %d, зелий %d, еды %d, свитков %d"):format(
+            b.flask, b.elixir, b.potion, b.food, b.scroll)
+    end
+    if r.from == "self" then lines[#lines + 1] = Colored("Чары со слов аддона игрока. Правый клик: осмотреть самому.", C.dim) end
+    return table.concat(lines, "\n")
+end
+
+function v.Refresh()
+    if not v.list then return end
+    local q = Prep.QueueState()
+    local items = {}
+    local ready, unknown = 0, 0
+    for name in pairs(ns.Loot.GroupNames()) do
+        local r = Prep.Check(name)
+        items[#items + 1] = { name = name, r = r, queued = Prep.IsQueued(name) }
+        if r.ready then ready = ready + 1 end
+        if r.ench.unknown > 0 or r.flask == "unknown" or r.food == "unknown" or r.elixirs == "unknown" then
+            unknown = unknown + 1
+        end
+    end
+    table.sort(items, function(a, b)
+        if a.r.problems ~= b.r.problems then return a.r.problems > b.r.problems end
+        return a.name < b.name
+    end)
+    v.list:SetItems(items)
+    v.empty:SetShown(#items <= 1 and not IsInGroup())
+    local queueText = ""
+    if q.paused and (q.queued > 0 or q.pending) then
+        queueText = ("  Осмотр на паузе: %s."):format(q.paused)
+    elseif q.pending or q.queued > 0 then
+        queueText = ("  Осматриваю: %s, в очереди %d."):format(q.pending or "-", q.queued)
+    end
+    v.summary:SetText(("Готовы %d из %d. Есть неизвестное: %d.%s"):format(ready, #items, unknown, queueText))
+    v.start:SetShown(CanStart())
+    v.report:SetShown(CanStart() and IsInGroup())
+    v.reqBtn:SetShown(true)
+    local c = Prep.Config()
+    local slots = {}
+    for _, s in ipairs(c.slots) do slots[#slots + 1] = ns.Lower(Prep.SLOT_NAME[s]) end
+    local req = { "чары: " .. (#slots > 0 and table.concat(slots, ", ") or "не нужны") }
+    if c.flask then req[#req + 1] = "фласка" end
+    if c.elixirs > 0 then req[#req + 1] = "эликсиров " .. c.elixirs end
+    if c.food then req[#req + 1] = "еда" end
+    v.req:SetText("Требования: " .. table.concat(req, "; ") .. ".")
+end
+
+---------------------------------------------------------------------------
+-- Requirements
+---------------------------------------------------------------------------
+
+local function BuildReq(parent)
+    local f = UI.Panel(parent, 460, 380)
+    f:SetPoint("TOP", 0, -50)
+    f:SetFrameLevel(parent:GetFrameLevel() + 40)
+    f:EnableMouse(true)
+    UI.PanelHeader(f, "gear", "Требования к рейду")
+    local c = {}
+    local checks = {}
+    local hint = Text(f, 12, C.dim)
+    hint:SetPoint("TOPLEFT", 16, -46)
+    hint:SetText("Какие вещи должны быть зачарованы:")
+    for i, s in ipairs(Prep.SLOTS) do
+        local col, rowN = (i - 1) % 3, math.floor((i - 1) / 3)
+        local ch = UI.Check(f, 20)
+        ch:SetPoint("TOPLEFT", 16 + col * 145, -70 - rowN * 28)
+        local t = Text(f, 13, C.text)
+        t:SetPoint("LEFT", ch, "RIGHT", 6, 0)
+        t:SetText(s.name)
+        checks[s.id] = ch
+    end
+    local y = -70 - 4 * 28 - 10
+    local flask = UI.Check(f, 20, function(on) c.flask = on end)
+    flask:SetPoint("TOPLEFT", 16, y)
+    local ft = Text(f, 13, C.text)
+    ft:SetPoint("LEFT", flask, "RIGHT", 6, 0)
+    ft:SetText("Фласка")
+    local food = UI.Check(f, 20, function(on) c.food = on end)
+    food:SetPoint("TOPLEFT", 161, y)
+    local fdt = Text(f, 13, C.text)
+    fdt:SetPoint("LEFT", food, "RIGHT", 6, 0)
+    fdt:SetText("Еда (сытость)")
+    local et = Text(f, 13, C.text)
+    et:SetPoint("TOPLEFT", 16, y - 38)
+    et:SetText("Эликсиров не меньше")
+    local elix = UI.Dropdown(f, 80, 24, function(val) c.elixirs = val end)
+    elix:SetPoint("LEFT", et, "RIGHT", 10, 0)
+    elix:SetItems({ { value = 0, text = "0" }, { value = 1, text = "1" }, { value = 2, text = "2" } })
+    local note = Text(f, 11, C.dim)
+    note:SetPoint("TOPLEFT", 16, y - 70)
+    note:SetPoint("RIGHT", -16, 0)
+    note:SetJustifyH("LEFT")
+    note:SetWordWrap(true)
+    note:SetText("Фласка засчитывается вместо эликсиров. Мировые бафы показываются, но не требуются.")
+    f.status = Text(f, 12, C.red)
+    f.status:SetPoint("BOTTOMLEFT", 16, 50)
+    local save = UI.Button(f, 150, 28, "Сохранить", "green", "check")
+    save:SetPoint("BOTTOMLEFT", 16, 14)
+    save:SetScript("OnClick", function()
+        c.slots = {}
+        for _, s in ipairs(Prep.SLOTS) do
+            if checks[s.id].checked then c.slots[#c.slots + 1] = s.id end
+        end
+        local ok, err = Prep.SaveConfig(c)
+        if not ok then f.status:SetText(err or "Не получилось.") return end
+        f:Hide()
+        Status("Требования сохранены и разосланы гильдии.", true)
+        v.Refresh()
+    end)
+    local close = UI.Button(f, 120, 28, "Закрыть", "dark", "close")
+    close:SetPoint("BOTTOMRIGHT", -16, 14)
+    close:SetScript("OnClick", function() f:Hide() end)
+    function f:Open()
+        c = Prep.Config()
+        local set = {}
+        for _, s in ipairs(c.slots) do set[s] = true end
+        local can = Prep.CanEdit()
+        for id, ch in pairs(checks) do
+            ch:SetChecked(set[id])
+            ch:SetLocked(not can)
+        end
+        flask:SetChecked(c.flask)
+        flask:SetLocked(not can)
+        food:SetChecked(c.food)
+        food:SetLocked(not can)
+        elix:SetValue(c.elixirs)
+        save:SetShown(can)
+        f.status:SetText(can and "" or "Менять требования могут глава и те, кто проводит рейды.")
+        f:Show()
+    end
+    f:Hide()
+    return f
+end
+
+---------------------------------------------------------------------------
+-- Build
+---------------------------------------------------------------------------
+
+ns.RaidTabs.prep = {
+    Build = function(page)
+        local w, h = page:GetWidth(), page:GetHeight()
+        local panel = UI.Panel(page, w, h - 38)
+        panel:SetPoint("TOPLEFT", 0, -38)
+        v.start = UI.Button(panel, 170, 26, "Проверить рейд", "gold", "search", C.gold)
+        v.start:SetPoint("TOPLEFT", 10, -8)
+        v.start:SetScript("OnClick", function()
+            if not IsInGroup() then
+                Prep.ReadSelf()
+                Prep.UpdateBuffs()
+                Status("Вы не в группе: проверены только вы.", true)
+            else
+                Prep.Start()
+                Status("Спросил аддоны игроков, остальных осмотрю по очереди. Держитесь рядом с рейдом.", true)
+            end
+            v.Refresh()
+        end)
+        UI.Tooltip(v.start, "Проверить рейд", "Игроки с аддоном сами пришлют свои чары и запасы. "
+            .. "Остальных аддон осмотрит по одному (нужно быть рядом, не в бою). Бафы видно у всех, кто рядом.")
+        v.reqBtn = UI.Button(panel, 130, 26, "Требования", "dark", "gear")
+        v.reqBtn:SetPoint("LEFT", v.start, "RIGHT", 6, 0)
+        v.reqBtn:SetScript("OnClick", function() v.reqFrame:Open() end)
+        v.report = UI.Button(panel, 140, 26, "В чат рейда", "dark", "megaphone")
+        v.report:SetPoint("TOPRIGHT", -10, -8)
+        v.report:SetScript("OnClick", function()
+            local lines = Prep.ReportLines()
+            if #lines == 0 then
+                Status("Писать нечего: у всех всё есть (или не известно).", true)
+                return
+            end
+            UI.Confirm(("Написать в чат рейда, чего не хватает (%d строк)?"):format(#lines), "Написать", function()
+                local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+                local chan = IsInRaid() and "RAID" or "PARTY"
+                pcall(send, "[GuildCrown] Подготовка к рейду, чего не хватает:", chan)
+                for i = 1, math.min(#lines, 15) do pcall(send, lines[i], chan) end
+                Status("Написал в чат.", true)
+            end)
+        end)
+        v.summary = Text(panel, 12, C.text)
+        v.summary:SetPoint("TOPLEFT", 12, -42)
+        v.summary:SetPoint("RIGHT", -12, 0)
+        v.summary:SetJustifyH("LEFT")
+        v.req = Text(panel, 11, C.dim)
+        v.req:SetPoint("TOPLEFT", 12, -60)
+        v.req:SetPoint("RIGHT", -12, 0)
+        v.req:SetJustifyH("LEFT")
+        v.req:SetWordWrap(false)
+
+        for _, col in ipairs(COLS) do
+            local t = Text(panel, 11, C.gold)
+            t:SetPoint("TOPLEFT", col.x, -84)
+            t:SetText(col.text)
+            if col.help then UI.HelpText(t, col.help) end
+        end
+        local rows = math.max(5, math.floor((h - 38 - 140) / 22))
+        v.list = UI.ScrollList(panel, rows, 22, function(row)
+            row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            row.cells = {}
+            for _, col in ipairs(COLS) do
+                local t = Text(row, col.key == "name" and 13 or 12, C.text)
+                t:SetPoint("LEFT", col.x - 4, 0)
+                t:SetWidth(col.w)
+                t:SetJustifyH("LEFT")
+                t:SetWordWrap(false)
+                row.cells[col.key] = t
+            end
+            row:SetScript("OnClick", function(self, button)
+                if button ~= "RightButton" or not self.item then return end
+                local name = self.item.name
+                UI.ContextMenu(name, { { text = "Осмотреть снова", func = function()
+                    Prep.Enqueue(name, true)
+                    Status("Поставил в очередь на осмотр: " .. name .. ".", true)
+                    v.Refresh()
+                end } })
+            end)
+            UI.Tooltip(row, function(self) return self.item and self.item.name end, RowTip)
+        end, FillRow)
+        v.list:SetPoint("TOPLEFT", 4, -102)
+        v.list:SetPoint("RIGHT", -4, 0)
+        v.empty = UI.EmptyText(panel, "Соберите группу или рейд и нажмите «Проверить рейд».", -140)
+        v.status = Text(panel, 12, C.green)
+        v.status:SetPoint("BOTTOMLEFT", 12, 10)
+        v.status:SetPoint("RIGHT", -12, 0)
+        v.status:SetJustifyH("LEFT")
+        v.reqFrame = BuildReq(page)
+        -- Buffs change all the time: look again every few seconds.
+        local elapsed = 0
+        panel:SetScript("OnUpdate", function(_, delta)
+            elapsed = elapsed + delta
+            if elapsed >= 5 then
+                elapsed = 0
+                Prep.UpdateBuffs()
+            end
+        end)
+    end,
+    Refresh = function()
+        Status("")
+        Prep.UpdateBuffs()
+        v.Refresh()
+    end,
+}
+
+local pendingRefresh = false
+ns.Listen("PREP_CHANGED", function()
+    if pendingRefresh or not (v.list and v.list:IsVisible()) then return end
+    pendingRefresh = true
+    C_Timer.After(0.3, function()
+        pendingRefresh = false
+        v.Refresh()
+    end)
+end)
+ns.Listen("SYNC_CHANGED", function(coll)
+    if coll == ns.Attendance.CFG and v.list and v.list:IsVisible() then v.Refresh() end
+end)
+
+ns.RaidPrepView = v -- for debugging

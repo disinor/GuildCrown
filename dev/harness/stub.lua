@@ -182,6 +182,7 @@ _G.IsInRaid = function() return IN_RAID end
 _G.UnitIsGroupLeader = function() return true end
 _G.UnitInParty = function() return false end
 _G.UnitInRaid = function() return false end
+_G.UnitExists = _G.UnitExists or function(u) return u == "player" end
 _G.C_PartyInfo.ConvertToRaid = function() IN_RAID = true; table.insert(ACTIONS, "convert") end
 _G.GetCursorPosition = function() return 100, 100 end
 -- gear: epic ilvl 76 items (rarity 4) in main slots
