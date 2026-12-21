@@ -1,5 +1,5 @@
--- Composition: roles (leader > static > game > class), counts, template warnings, moving between
--- groups, templates sync rights. Notes: task parsing, save, rights, show to raid, receive, boss auto-open, UI.
+-- Composition: roles (leader > static > game > class), counts, what the static lacks, moving between
+-- groups. Notes: task parsing, save, rights, show to raid, receive, boss auto-open, UI.
 local ns = dofile((arg[0]:match("^(.*/)") or "./") .. "run2.lua")
 local Ser = LibStub("AceSerializer-3.0")
 FireEvent("ADDON_LOADED", "GuildCrown"); FireEvent("PLAYER_LOGIN"); FireEvent("GUILD_ROSTER_UPDATE")
@@ -30,17 +30,17 @@ Comp.SetRole(OF, "H")
 check(Comp.RoleOf(OF) == "H", "leader's role wins")
 local c = Comp.Counts(Comp.Members())
 check(c.roles.T == 1 and c.roles.H == 1 and c.roles.D == 1 and c.classes.MAGE == 1, "counts")
--- template
-local ok, err, tid = Comp.SaveTemplate(nil, { n = "Обитель 10", size = 10, need = { T = 2, H = 3 }, cls = { PRIEST = 2, MAGE = 1 } })
-check(ok, "template saved " .. tostring(err))
-check(not Comp.SaveTemplate(nil, { n = "", size = 10, need = { T = 0, H = 0 }, cls = {} }), "empty name refused")
-local w = Comp.Warnings(Comp.Members(), ns.Sync.Get(Comp.COLL, tid))
+-- static: GM in slot 1 (tank), Рядовой in slot 2 (not in the raid); need 2 tanks, 2 heals
+local St = ns.Statics
+local _, _, sid = St.Create({ name = "Основа", size = 10, raid = "", schedule = "", note = "", leader = "", need = { T = 2, H = 2 } })
+St.Place(sid, GM, 1); St.Place(sid, "Рядовой", 2); St.SetRole(sid, GM, "T")
+local st = St.Get(sid)
+check(Comp.RoleOf(GM, "raid1", st) == "T", "static role")
+local w, extra, absent = Comp.Warnings(Comp.Members(st), st)
 for _, l in ipairs(w) do print("  warn:", l) end
-check(#w == 4, "players, tanks, heals, priest missing")
--- forged template from a plain member
-FireEvent("CHAT_MSG_ADDON", "GuildCrown1", Ser:Serialize({ t = "PUT", c = "rcomp", i = "x", r = { v = ns.Now() * 1000 + 5, a = "Рядовой",
-  d = { n = "Ложный", size = 10, need = { T = 0, H = 0 }, cls = {} } } }), "GUILD", "Рядовой")
-check(ns.Sync.Get(Comp.COLL, "x") == nil, "member cannot write templates")
+print("  extra:", table.concat(extra, ", "), "absent:", table.concat(absent, ", "))
+check(#w == 2 and w[2] == "Лекарей 1 из 2.", "players 3/10, heals (tanks: static GM + game tank)")
+check(#extra == 2 and absent[1] == "Рядовой", "extra and absent")
 -- moving: group 2 has room -> set
 ACTIONS = {}
 check(Comp.Move(1, 2), "move")
@@ -91,24 +91,18 @@ _G.UnitIsGroupLeader = function() return true end
 ns.OpenMain("raids")
 ns.RaidsView.ShowTab("comp")
 local cv = ns.RaidCompView
-cv.tplDrop:SetValue(tid); cv.template = tid; cv.Refresh()
-print("roles:", cv.roles:GetText()); print("warn:", cv.warn:GetText())
+cv.static, cv.picked = sid, true; cv.Refresh()
+print("roles:", cv.roles:GetText()); print("warn:", cv.warn:GetText()); print("note:", cv.note:GetText())
+check(cv.note:GetText():find("Рядовой") and cv.arrange:IsShown(), "static compare shown")
 check(cv.groups[1].slots[1].m ~= nil and cv.groups[2].slots[1].m.name == "Чужак", "groups grid")
--- click Чужак, then click group 1 header -> moved
 ACTIONS = {}
 cv.groups[2].slots[1]:GetScript("OnClick")(cv.groups[2].slots[1], "LeftButton")
 check(cv.selected and cv.selected.name == "Чужак", "selected")
-cv.groups[3].slots[1]:GetScript("OnClick")(cv.groups[3].slots[1], "LeftButton") -- empty slot: nothing
 local head = cv.groups[1].head
 head:GetScript("OnClick")(head)
 check(RAID[3].g == 1 and ACTIONS[1] == "set Чужак 1", "moved by clicking the group header")
-local total = 0
-for _, b in pairs(ns.RaidsView.tabButtons) do total = total + b:GetWidth() + 3 end
-print("tabs width", total)
-ns.RaidsView.ShowTab("comp")
-cv.tplFrame:Open(tid); check(cv.tplFrame.name:GetText() == "Обитель 10" and cv.tplFrame.cls.PRIEST:GetText() == "2", "template editor loads")
-cv.tplFrame.tanks:SetText("1"); cv.tplFrame.save:GetScript("OnClick")(cv.tplFrame.save)
-check(ns.Sync.Get(Comp.COLL, tid).need.T == 1, "template edited")
+cv.staticDrop:SetValue(""); cv.static, cv.picked = nil, true; cv.Refresh()
+check(cv.warn:GetText():find("Выберите статик") and not cv.arrange:IsShown(), "no static")
 ns.RaidsView.ShowTab("notes")
 local nv = ns.RaidNotesView
 check(#nv.list.items == 1, "notes list")

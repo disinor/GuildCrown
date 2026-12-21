@@ -1,17 +1,15 @@
 -- GuildCrown raid composition: who is in the group, their roles and classes,
--- what a composition template asks for and what is missing, moving players
--- between raid groups.
+-- what the chosen static asks for and what is missing, moving players
+-- between raid groups. There are no separate templates: the static is the plan.
 --
--- A player's role: the one the leader set here, else the role in the raid's
--- static, else the role chosen in the game (group roles), else by class.
--- Templates ("rcomp" collection): { n, size, need = { T, H }, cls = { [CLASS] = min }, note }.
+-- A player's role: the one the leader set here, else the role in the static,
+-- else the role chosen in the game (group roles), else by class.
 
 local _, ns = ...
 
 local Comp = {}
 ns.Comp = Comp
 
-Comp.COLL = "rcomp"
 Comp.ROLE_TEXT = { T = "Танк", H = "Лекарь", D = "Боец" }
 
 -- Classes of the game client (class file -> localized name).
@@ -21,53 +19,21 @@ function Comp.ClassName(file)
 end
 Comp.CLASSES = { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID" }
 
-local function CanEdit(name)
-    name = name or ns.PlayerName()
-    return ns.Roster.RankIndex(name) == 0 or ns.Perms.Can(name, "raids")
-end
-Comp.CanEdit = CanEdit
-
-function Comp.ValidTemplate(d)
-    if type(d) ~= "table" or type(d.n) ~= "string" or #d.n == 0 or #d.n > 50 then return false end
-    if type(d.size) ~= "number" or d.size < 5 or d.size > 40 then return false end
-    if type(d.need) ~= "table" then return false end
-    for _, k in ipairs({ "T", "H" }) do
-        local v = d.need[k]
-        if type(v) ~= "number" or v < 0 or v > 40 then return false end
-    end
-    if type(d.cls) ~= "table" then return false end
-    for k, v in pairs(d.cls) do
-        if type(k) ~= "string" or #k > 20 or type(v) ~= "number" or v < 0 or v > 40 then return false end
-    end
-    return d.note == nil or (type(d.note) == "string" and #d.note <= 300)
+-- The static of the raid that is going on now, if any.
+function Comp.ActiveStatic()
+    local id = ns.Raids.MyActive()
+    local s = id and ns.Raids.Get(id)
+    return s and s.s and ns.Statics.Get(s.s) and s.s or nil
 end
 
-ns.Sync.Register(Comp.COLL, {
-    canWrite = function(author, data)
-        if not CanEdit(author) then return false end
-        return data == nil or Comp.ValidTemplate(data)
-    end,
-})
-
-function Comp.Templates()
-    local list = {}
-    for id, d in ns.Sync.Each(Comp.COLL) do list[#list + 1] = { id = id, d = d } end
-    table.sort(list, function(a, b) return a.d.n < b.d.n end)
-    return list
+-- Slot or bench entry of `name` in static `st` (a bare first name matches too).
+local function StaticEntry(st, name)
+    if not st then return nil end
+    for _, e in pairs(st.slots) do if ns.Loot.SameName(e.n, name) then return e end end
+    for _, e in ipairs(st.bench) do if ns.Loot.SameName(e.n, name) then return e end end
+    return nil
 end
-
-function Comp.SaveTemplate(id, d)
-    if not CanEdit() then return false, "Шаблоны меняют глава и те, кто проводит рейды." end
-    if not Comp.ValidTemplate(d) then return false, "Проверьте шаблон: название, размер 5-40, числа ролей." end
-    id = id or ns.Sync.NewId()
-    local ok, err = ns.Sync.Put(Comp.COLL, id, d)
-    return ok, err, id
-end
-
-function Comp.DeleteTemplate(id)
-    if not CanEdit() then return false, "Шаблоны меняют глава и те, кто проводит рейды." end
-    return ns.Sync.Delete(Comp.COLL, id)
-end
+Comp.StaticEntry = StaticEntry
 
 ---------------------------------------------------------------------------
 -- Roles
@@ -82,22 +48,12 @@ function Comp.SetRole(name, role)
     ns.Fire("COMP_CHANGED")
 end
 
-local function StaticRole(name)
-    local id = ns.Raids.MyActive()
-    local s = id and ns.Raids.Get(id)
-    local st = s and s.s and ns.Statics.Get(s.s)
-    if not st then return nil end
-    for _, e in pairs(st.slots) do if e.n == name then return e.r end end
-    for _, e in ipairs(st.bench) do if e.n == name then return e.r end end
-    return nil
-end
-
--- role, source ("лидер" | "статик" | "игра" | "класс")
-function Comp.RoleOf(name, unit)
+-- role, source ("лидер" | "статик" | "игра" | "класс"). `st` is the static data or nil.
+function Comp.RoleOf(name, unit, st)
     local own = GuildCrownDB.roles and GuildCrownDB.roles[name]
     if own then return own, "лидер" end
-    local st = StaticRole(name)
-    if st then return st, "статик" end
+    local e = StaticEntry(st, name)
+    if e then return e.r, "статик" end
     local game = unit and UnitGroupRolesAssigned and GAME_ROLE[UnitGroupRolesAssigned(unit)]
     if game then return game, "игра" end
     return ns.Statics.DefaultRole(name), "класс"
@@ -108,7 +64,7 @@ end
 ---------------------------------------------------------------------------
 
 -- { { name, unit, index, group, class, role, roleFrom, online } }
-function Comp.Members()
+function Comp.Members(st)
     local list = {}
     if IsInRaid() then
         for i = 1, GetNumGroupMembers() do
@@ -117,7 +73,7 @@ function Comp.Members()
                 local unit = "raid" .. i
                 local m = ns.Roster.FindUnit(unit)
                 local name = m and m.name or ns.ShortName(raw)
-                local role, from = Comp.RoleOf(name, unit)
+                local role, from = Comp.RoleOf(name, unit, st)
                 list[#list + 1] = { name = name, unit = unit, index = i, group = group or 1,
                     class = classFile or (m and m.classFile), role = role, roleFrom = from, online = online ~= false }
             end
@@ -125,7 +81,7 @@ function Comp.Members()
     else
         for name, unit in pairs(ns.Loot.GroupNames()) do
             local _, classFile = UnitClass(unit)
-            local role, from = Comp.RoleOf(name, unit)
+            local role, from = Comp.RoleOf(name, unit, st)
             list[#list + 1] = { name = name, unit = unit, group = 1, class = classFile, role = role, roleFrom = from,
                 online = UnitIsConnected(unit) ~= false }
         end
@@ -147,23 +103,31 @@ function Comp.Counts(members)
     return c
 end
 
--- What the template asks for and the group lacks: { text } lines.
-function Comp.Warnings(members, t)
-    local out = {}
-    if not t then return out end
+-- What static `st` asks for and the group lacks.
+-- Returns lines, extra (in the group, not in the static), absent (in the static's slots, not in the group).
+function Comp.Warnings(members, st)
+    local out, extra, absent = {}, {}, {}
+    if not st then return out, extra, absent end
     local c = Comp.Counts(members)
-    if c.total < t.size then out[#out + 1] = ("Игроков %d из %d."):format(c.total, t.size) end
-    if c.total > t.size then out[#out + 1] = ("Игроков %d, в шаблоне %d."):format(c.total, t.size) end
-    if c.roles.T < t.need.T then out[#out + 1] = ("Танков %d из %d."):format(c.roles.T, t.need.T) end
-    if c.roles.H < t.need.H then out[#out + 1] = ("Лекарей %d из %d."):format(c.roles.H, t.need.H) end
-    local cls = {}
-    for k in pairs(t.cls) do cls[#cls + 1] = k end
-    table.sort(cls)
-    for _, k in ipairs(cls) do
-        local have = c.classes[k] or 0
-        if have < t.cls[k] then out[#out + 1] = ("%s: %d из %d."):format(Comp.ClassName(k), have, t.cls[k]) end
+    if c.total < st.size then out[#out + 1] = ("Игроков %d из %d."):format(c.total, st.size) end
+    if st.need then
+        if c.roles.T < (st.need.T or 0) then out[#out + 1] = ("Танков %d из %d."):format(c.roles.T, st.need.T) end
+        if c.roles.H < (st.need.H or 0) then out[#out + 1] = ("Лекарей %d из %d."):format(c.roles.H, st.need.H) end
     end
-    return out
+    for _, m in ipairs(members) do
+        if not StaticEntry(st, m.name) then extra[#extra + 1] = m.name end
+    end
+    for i = 1, st.size do
+        local e = st.slots[i]
+        if e then
+            local here = false
+            for _, m in ipairs(members) do if ns.Loot.SameName(m.name, e.n) then here = true end end
+            if not here then absent[#absent + 1] = e.n end
+        end
+    end
+    table.sort(extra)
+    table.sort(absent)
+    return out, extra, absent
 end
 
 ---------------------------------------------------------------------------

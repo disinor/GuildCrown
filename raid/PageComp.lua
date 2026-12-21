@@ -1,5 +1,5 @@
--- GuildCrown: the "Состав" tab of the Рейды page — roles, classes, what is
--- missing against a template, the eight raid groups.
+-- GuildCrown: the "Состав" tab of the Рейды page — the raid as it is now:
+-- roles, classes, what is missing against a static, the eight raid groups.
 
 local _, ns = ...
 local UI = ns.UI
@@ -9,7 +9,7 @@ local Comp = ns.Comp
 
 ns.RaidTabs = ns.RaidTabs or {}
 
-local v = { template = "" }
+local v = { static = nil, picked = false }
 
 local function Colored(text, color)
     return ("|c%s%s|r"):format(UI.Hex(color), text)
@@ -152,21 +152,22 @@ end
 
 function v.Refresh()
     if not v.groups then return end
-    v.members = Comp.Members()
     if v.selected then
         local still
         for _, m in ipairs(v.members) do if m.name == v.selected.name then still = m end end
         v.selected = still
     end
-    local items = { { value = "", text = "Без шаблона" } }
-    local t
-    for _, it in ipairs(Comp.Templates()) do
-        items[#items + 1] = { value = it.id, text = it.d.n }
-        if it.id == v.template then t = it.d end
+    -- The static: the one picked here, else the static of the raid going on.
+    if not v.picked or (v.static and not ns.Statics.Get(v.static)) then
+        v.static = Comp.ActiveStatic()
+        v.picked = false
     end
-    if not t then v.template = "" end
-    v.tplDrop:SetItems(items)
-    v.tplDrop:SetValue(v.template)
+    local items = { { value = "", text = "Без статика" } }
+    for _, it in ipairs(ns.Statics.List()) do items[#items + 1] = { value = it.id, text = it.d.name } end
+    v.staticDrop:SetItems(items)
+    v.staticDrop:SetValue(v.static or "")
+    local st = v.static and ns.Statics.Get(v.static)
+    v.members = Comp.Members(st)
     local c = Comp.Counts(v.members)
     v.roles:SetText(("%s %d   %s %d   %s %d   Всего %d"):format(
         Colored("Танки", ROLE_COLOR.T), c.roles.T, Colored("Лекари", ROLE_COLOR.H), c.roles.H,
@@ -178,140 +179,22 @@ function v.Refresh()
         end
     end
     v.classes:SetText(#cls > 0 and table.concat(cls, "   ") or "")
-    local warn = Comp.Warnings(v.members, t)
-    if t and #warn == 0 then
-        v.warn:SetText(Colored("Состав соответствует шаблону «" .. t.n .. "».", C.green))
-    elseif #warn > 0 then
-        v.warn:SetText(Colored("Не хватает: " .. table.concat(warn, " "), C.red))
+    local warn, extra, absent = Comp.Warnings(v.members, st)
+    if not st then
+        v.warn:SetText(Colored("Выберите статик, чтобы сравнить рейд с его составом.", C.dim))
+    elseif #warn == 0 then
+        v.warn:SetText(Colored("Состав статика «" .. st.name .. "» собран.", C.green))
     else
-        v.warn:SetText(Colored("Выберите шаблон, чтобы увидеть, кого не хватает.", C.dim))
+        v.warn:SetText(Colored("Не хватает: " .. table.concat(warn, " "), C.red))
     end
-    v.note:SetText(t and t.note or "")
-    local id = ns.Raids.MyActive()
-    local s = id and ns.Raids.Get(id)
-    v.arrange:SetShown(IsInRaid() and s ~= nil and s.s ~= nil and ns.Statics.Get(s.s) ~= nil)
-    v.tplBtn:SetShown(true)
+    local lines = {}
+    if #absent > 0 then lines[#lines + 1] = "Из статика нет в рейде: " .. table.concat(absent, ", ") .. "." end
+    if #extra > 0 then lines[#lines + 1] = "В рейде, но не в статике: " .. table.concat(extra, ", ") .. "." end
+    v.note:SetText(table.concat(lines, "  "))
+    v.arrange:SetShown(IsInRaid() and st ~= nil)
     v.hint:SetText(v.selected and ("Выбран: " .. v.selected.name .. ". Нажмите на игрока в другой группе или на заголовок группы.")
         or (IsInRaid() and "Клик по игроку - выбрать, затем клик по другой группе. Правый клик - роль." or "Группы появятся, когда вы в рейде."))
     FillGroups()
-end
-
----------------------------------------------------------------------------
--- Template editor
----------------------------------------------------------------------------
-
-local function BuildTemplates(parent)
-    local f = UI.Panel(parent, 560, 440)
-    f:SetPoint("TOP", 0, -40)
-    f:SetFrameLevel(parent:GetFrameLevel() + 40)
-    f:EnableMouse(true)
-    UI.PanelHeader(f, "swords", "Шаблоны состава")
-    local cur
-    f.pick = UI.Dropdown(f, 240, 24, function(val)
-        cur = val ~= "" and val or nil
-        f:Load()
-    end)
-    f.pick:SetPoint("TOPLEFT", 16, -46)
-    local function Label(x, y, text)
-        local t = Text(f, 13, C.dim)
-        t:SetPoint("TOPLEFT", x, y - 4)
-        t:SetText(text)
-        return t
-    end
-    Label(16, -82, "Название")
-    f.name = UI.EditBox(f, 240, 24, "например, «Обитель 10»")
-    f.name:SetPoint("TOPLEFT", 110, -82)
-    f.name:SetMaxLetters(50)
-    local function Num(x, y, label)
-        Label(x, y, label)
-        local b = UI.EditBox(f, 44, 24, "0")
-        b:SetPoint("TOPLEFT", x + 70, y)
-        b:SetNumeric(true)
-        b:SetMaxLetters(2)
-        return b
-    end
-    f.size = Num(16, -114, "Игроков")
-    f.tanks = Num(150, -114, "Танков")
-    f.heals = Num(284, -114, "Лекарей")
-    Label(16, -150, "Классов не меньше:")
-    f.cls = {}
-    for i, file in ipairs(Comp.CLASSES) do
-        local col, row = (i - 1) % 3, math.floor((i - 1) / 3)
-        local x, y = 16 + col * 176, -174 - row * 30
-        local t = Text(f, 12, UI.ClassColor(file))
-        t:SetPoint("TOPLEFT", x, y - 4)
-        t:SetText(Comp.ClassName(file))
-        local b = UI.EditBox(f, 40, 22, "0")
-        b:SetPoint("TOPLEFT", x + 100, y)
-        b:SetNumeric(true)
-        b:SetMaxLetters(2)
-        f.cls[file] = b
-    end
-    Label(16, -272, "Заметка")
-    f.note = UI.EditBox(f, 420, 24, "кто за что отвечает, что взять с собой")
-    f.note:SetPoint("TOPLEFT", 110, -272)
-    f.note:SetMaxLetters(300)
-    f.status = Text(f, 12, C.red)
-    f.status:SetPoint("BOTTOMLEFT", 16, 50)
-    f.status:SetPoint("RIGHT", -16, 0)
-    f.status:SetJustifyH("LEFT")
-    f.save = UI.Button(f, 140, 28, "Сохранить", "green", "check")
-    f.save:SetPoint("BOTTOMLEFT", 16, 14)
-    f.save:SetScript("OnClick", function()
-        local d = { n = f.name:GetText():gsub("^%s+", ""):gsub("%s+$", ""), size = tonumber(f.size:GetText()) or 0,
-            need = { T = tonumber(f.tanks:GetText()) or 0, H = tonumber(f.heals:GetText()) or 0 }, cls = {},
-            note = f.note:GetText() ~= "" and f.note:GetText() or nil }
-        for file, b in pairs(f.cls) do
-            local n = tonumber(b:GetText()) or 0
-            if n > 0 then d.cls[file] = n end
-        end
-        local ok, err, id = Comp.SaveTemplate(cur, d)
-        if not ok then f.status:SetText(err or "Не получилось.") return end
-        cur = id
-        v.template = id
-        f.status:SetText("")
-        f:Hide()
-        Status("Шаблон сохранён.", true)
-        v.Refresh()
-    end)
-    f.del = UI.Button(f, 110, 28, "Удалить", "danger", "trash")
-    f.del:SetPoint("LEFT", f.save, "RIGHT", 6, 0)
-    f.del:SetScript("OnClick", function()
-        if not cur then return end
-        UI.Confirm("Удалить шаблон у всех?", "Удалить", function()
-            Comp.DeleteTemplate(cur)
-            cur = nil
-            f:Hide()
-            v.Refresh()
-        end)
-    end)
-    local close = UI.Button(f, 110, 28, "Закрыть", "dark", "close")
-    close:SetPoint("BOTTOMRIGHT", -16, 14)
-    close:SetScript("OnClick", function() f:Hide() end)
-    function f:Load()
-        local d = cur and ns.Sync.Get(Comp.COLL, cur)
-        f.name:SetText(d and d.n or "")
-        f.size:SetText(tostring(d and d.size or 20))
-        f.tanks:SetText(tostring(d and d.need.T or 2))
-        f.heals:SetText(tostring(d and d.need.H or 4))
-        for file, b in pairs(f.cls) do b:SetText(d and d.cls[file] and tostring(d.cls[file]) or "") end
-        f.note:SetText(d and d.note or "")
-        f.del:SetShown(d ~= nil and Comp.CanEdit())
-        f.status:SetText("")
-    end
-    function f:Open(id)
-        cur = id ~= "" and id or nil
-        local items = { { value = "", text = "Новый шаблон" } }
-        for _, it in ipairs(Comp.Templates()) do items[#items + 1] = { value = it.id, text = it.d.n } end
-        f.pick:SetItems(items)
-        f.pick:SetValue(cur or "")
-        f.save:SetShown(Comp.CanEdit())
-        f:Load()
-        if not Comp.CanEdit() then f.status:SetText("Шаблоны меняют глава и те, кто проводит рейды.") end
-        f:Show()
-    end
-    f:Hide()
-    return f
 end
 
 ---------------------------------------------------------------------------
@@ -323,23 +206,24 @@ ns.RaidTabs.comp = {
         local w, h = page:GetWidth(), page:GetHeight()
         local panel = UI.Panel(page, w, h - 38)
         panel:SetPoint("TOPLEFT", 0, -38)
-        v.tplDrop = UI.Dropdown(panel, 220, 26, function(val)
-            v.template = val
+        local sl = Text(panel, 12, C.dim)
+        sl:SetPoint("TOPLEFT", 12, -14)
+        sl:SetText("Сравнить со статиком")
+        v.staticDrop = UI.Dropdown(panel, 220, 26, function(val)
+            v.static = val ~= "" and val or nil
+            v.picked = true
             v.Refresh()
         end)
-        v.tplDrop:SetPoint("TOPLEFT", 10, -8)
-        v.tplBtn = UI.Button(panel, 120, 26, "Шаблоны", "dark", "pencil")
-        v.tplBtn:SetPoint("LEFT", v.tplDrop, "RIGHT", 6, 0)
-        v.tplBtn:SetScript("OnClick", function() v.tplFrame:Open(v.template) end)
+        v.staticDrop:SetPoint("LEFT", sl, "RIGHT", 10, 0)
+        UI.Tooltip(v.staticDrop, "Статик", "Сколько нужно игроков, танков и лекарей и кто в составе - берётся из статика. "
+            .. "По умолчанию - статик идущего рейда.")
         v.arrange = UI.Button(panel, 200, 26, "Расставить по статику", "gold", "swords", C.gold)
         v.arrange:SetPoint("TOPRIGHT", -10, -8)
         v.arrange:SetScript("OnClick", function()
-            local id = ns.Raids.MyActive()
-            local s = id and ns.Raids.Get(id)
-            local ok, err = ns.Statics.ArrangeRaid(s and s.s)
+            local ok, err = ns.Statics.ArrangeRaid(v.static)
             if ok then Status("Расставляю игроков по группам статика.", true) else Status(err) end
         end)
-        UI.Tooltip(v.arrange, "Расставить по статику", "Переносит игроков по группам так, как они стоят в статике идущего рейда.")
+        UI.Tooltip(v.arrange, "Расставить по статику", "Переносит игроков по группам так, как они стоят в выбранном статике.")
         v.roles = Text(panel, 13, C.text)
         v.roles:SetPoint("TOPLEFT", 12, -44)
         v.classes = Text(panel, 12, C.text)
@@ -356,13 +240,14 @@ ns.RaidTabs.comp = {
         v.note:SetPoint("TOPLEFT", 12, -116)
         v.note:SetPoint("RIGHT", -12, 0)
         v.note:SetJustifyH("LEFT")
-        v.note:SetWordWrap(false)
+        v.note:SetWordWrap(true)
+        v.note:SetMaxLines(2)
         v.groups = {}
         local gap = math.floor((w - 8 - 4 * GROUP_W) / 3)
         for g = 1, 8 do
             local col, row = (g - 1) % 4, math.floor((g - 1) / 4)
             local box = BuildGroup(panel, g)
-            box:SetPoint("TOPLEFT", 4 + col * (GROUP_W + gap), -136 - row * (GROUP_H + 8))
+            box:SetPoint("TOPLEFT", 4 + col * (GROUP_W + gap), -150 - row * (GROUP_H + 8))
             v.groups[g] = box
         end
         v.hint = Text(panel, 11, C.dim)
@@ -373,7 +258,6 @@ ns.RaidTabs.comp = {
         v.status:SetPoint("BOTTOMLEFT", 12, 10)
         v.status:SetPoint("RIGHT", -12, 0)
         v.status:SetJustifyH("LEFT")
-        v.tplFrame = BuildTemplates(page)
     end,
     Refresh = function()
         Status("")
@@ -391,6 +275,6 @@ local function Later()
     end)
 end
 ns.Listen("COMP_CHANGED", Later)
-ns.Listen("SYNC_CHANGED", function(coll) if coll == Comp.COLL then Later() end end)
+ns.Listen("SYNC_CHANGED", function(coll) if coll == ns.Statics.COLL or coll == ns.Raids.COLL then Later() end end)
 
 ns.RaidCompView = v -- for debugging
