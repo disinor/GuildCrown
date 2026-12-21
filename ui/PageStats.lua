@@ -243,17 +243,62 @@ local function BuildComposition(parent, w, h)
         b.sel:SetPoint("BOTTOMRIGHT", -2, 2)
     end
 
+    -- Level filter: works on both panels
+    local filter = UI.Panel(comp, w, 30)
+    filter:SetPoint("TOPLEFT", 0, -36)
+    local function Label(text, anchor, gap)
+        local t = Text(filter, 13, C.dim)
+        if anchor then t:SetPoint("LEFT", anchor, "RIGHT", gap, 0) else t:SetPoint("LEFT", 10, 0) end
+        t:SetText(text)
+        return t
+    end
+    local function LevelBox(anchor)
+        local box = UI.EditBox(filter, 44, 22)
+        box:SetPoint("LEFT", anchor, "RIGHT", 8, 0)
+        box:SetNumeric(true)
+        box:SetMaxLetters(2)
+        box:HookScript("OnTextChanged", function() view.UpdateComposition() end)
+        return box
+    end
+    view.levelFrom = LevelBox(Label("Уровень от"))
+    view.levelTo = LevelBox(Label("до", view.levelFrom, 8))
+    local function SetLevels(from, to)
+        view.levelFrom:SetText(from)
+        view.levelTo:SetText(to)
+        view.levelFrom:ClearFocus()
+        view.levelTo:ClearFocus()
+        view.UpdateComposition()
+    end
+    view.levelTop = UI.Button(filter, 90, 22, "Только 60", "dark")
+    view.levelTop:SetPoint("LEFT", view.levelTo, "RIGHT", 12, 0)
+    view.levelTop:SetScript("OnClick", function() SetLevels("60", "60") end)
+    view.levelAll = UI.Button(filter, 100, 22, "Все уровни", "dark")
+    view.levelAll:SetPoint("LEFT", view.levelTop, "RIGHT", 6, 0)
+    view.levelAll:SetScript("OnClick", function() SetLevels("", "") end)
+
     local pw = math.floor((w - 8) / 2)
-    local ph = h - 38 - 38
+    local ph = h - 38 - 74
     local lp = UI.Panel(comp, pw, ph)
-    lp:SetPoint("TOPLEFT", 0, -38)
+    lp:SetPoint("TOPLEFT", 0, -74)
     UI.PanelHeader(lp, "chart", "Уровни")
     local rp = UI.Panel(comp, w - pw - 8, ph)
-    rp:SetPoint("TOPLEFT", pw + 8, -38)
+    rp:SetPoint("TOPLEFT", pw + 8, -74)
     UI.PanelHeader(rp, "person", "Классы")
+    view.classSort = "most"
+    view.classSortPick = UI.Dropdown(rp, 160, 22, function(v)
+        view.classSort = v
+        view.UpdateComposition()
+    end)
+    view.classSortPick:SetPoint("TOPRIGHT", -10, -8)
+    view.classSortPick:SetItems({
+        { value = "most", text = "Сначала больше" },
+        { value = "least", text = "Сначала меньше" },
+        { value = "name", text = "По алфавиту" },
+    })
+    view.classSortPick:SetValue(view.classSort)
 
     local step = math.min(46, math.floor((ph - 50) / (#CLASSES + 1)))
-    view.levelRows, view.classRows = {}, {}
+    view.levelRows, view.classRows, view.classStep = {}, {}, step
     for i, r in ipairs(LEVELS) do
         local label = r[1] == r[2] and (r[1] .. " уровень") or ("%d-%d"):format(r[1], r[2])
         view.levelRows[i] = BarRow(lp, -44 - (i - 1) * step, pw, label, { 0.30, 0.72, 0.58 })
@@ -265,14 +310,46 @@ local function BuildComposition(parent, w, h)
     comp:Hide()
 end
 
+-- The level range typed in the filter; an empty box means no limit.
+local function LevelRange()
+    local from = tonumber(view.levelFrom:GetText()) or 0
+    local to = tonumber(view.levelTo:GetText()) or math.huge
+    if from > to then from, to = to, from end
+    return from, to
+end
+
+-- Puts the class rows in the chosen order; equal counts go by the alphabet.
+local function SortClasses(byClass)
+    local order = {}
+    for i, cf in ipairs(CLASSES) do order[i] = cf end
+    local function Name(cf) return ns.Lower(view.classRows[cf].label:GetText()) end
+    table.sort(order, function(a, b)
+        local na, nb = #byClass[a], #byClass[b]
+        if view.classSort ~= "name" and na ~= nb then
+            if view.classSort == "least" then return na < nb end
+            return na > nb
+        end
+        local la, lb = Name(a), Name(b)
+        if la ~= lb then return la < lb end
+        return a < b
+    end)
+    for i, cf in ipairs(order) do
+        local row = view.classRows[cf]
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", 12, -44 - (i - 1) * view.classStep)
+    end
+    view.classOrder = order
+end
+
 function view.UpdateComposition()
-    if not view.comp then return end
+    if not view.comp or not view.classStep then return end
+    local from, to = LevelRange()
     local R = ns.Roster
     local byLevel, byClass, total = {}, {}, 0
     for i = 1, #LEVELS do byLevel[i] = {} end
     for _, cf in ipairs(CLASSES) do byClass[cf] = {} end
     for _, m in ipairs(R.list or {}) do
-        if m.online or not view.compOnline then
+        if (m.online or not view.compOnline) and m.level >= from and m.level <= to then
             total = total + 1
             for i, r in ipairs(LEVELS) do
                 if m.level >= r[1] and m.level <= r[2] then
@@ -285,6 +362,7 @@ function view.UpdateComposition()
     end
     for i, row in ipairs(view.levelRows) do FillBar(row, byLevel[i], total) end
     for cf, row in pairs(view.classRows) do FillBar(row, byClass[cf], total) end
+    SortClasses(byClass)
     view.compSummary:SetText(IsInGuild() and (("Участников: %d   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   В игре: %d   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   |cffa39780В таблицах: %d|r")
         :format(R.total or 0, R.online or 0, total)) or "Персонаж не в гильдии.")
     view.compAll.sel:SetShown(not view.compOnline)

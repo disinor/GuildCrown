@@ -57,6 +57,28 @@ for i, r in ipairs(v.levelRows) do print("  ", r.label:GetText(), r.value:GetTex
 print("  class WARRIOR", v.classRows.WARRIOR.value:GetText(), v.classRows.WARRIOR.names)
 v.compOnlineBtn:GetScript("OnClick")(v.compOnlineBtn)
 print("online:", v.compSummary:GetText(), v.classRows.PRIEST.value:GetText())
+do -- level filter and class order
+  local function check(label, cond) if cond then print("ok   " .. label) else print("FAIL " .. label) ERRORS = (ERRORS or 0) + 1 end end
+  local function click(b) b:GetScript("OnClick")(b) end
+  local function n(cf) return tonumber(v.classRows[cf].value:GetText():match("^%d+")) end
+  local function sort(key) v.classSort = key; v.UpdateComposition() end
+  click(v.compAll)
+  check("all levels", n("PRIEST") == 1 and n("MAGE") == 1)
+  R[4] = {"Второй Маг-Realm","Рядовой",4,30,"Маг","","","",true,0,"MAGE",0,0,false,false,0,"Player-1-M2"}
+  FireEvent("GUILD_ROSTER_UPDATE"); RunTimers(); v.UpdateComposition()
+  check("most first", v.classOrder[1] == "MAGE" and n("MAGE") == 2)
+  sort("least"); check("least first", v.classOrder[#v.classOrder] == "MAGE")
+  sort("name"); check("by name keeps all", #v.classOrder == 9)
+  sort("most")
+  click(v.levelTop); check("only 60", n("MAGE") == 1 and n("WARRIOR") == 1 and n("PRIEST") == 0)
+  v.levelFrom:SetText("20"); v.levelTo:SetText("30"); v.UpdateComposition()
+  check("20 to 30", n("MAGE") == 1 and n("PRIEST") == 1 and n("WARRIOR") == 0)
+  v.levelFrom:SetText("30"); v.levelTo:SetText("20"); v.UpdateComposition()
+  check("reversed range", n("MAGE") == 1 and n("PRIEST") == 1)
+  v.levelFrom:SetText("30"); v.levelTo:SetText(""); v.UpdateComposition()
+  check("from only", n("MAGE") == 2 and n("PRIEST") == 0)
+  click(v.levelAll); check("filter cleared", n("MAGE") == 2 and n("PRIEST") == 1)
+end
 v.tabButtons.activity:GetScript("OnClick")(v.tabButtons.activity)
 print("activity shown", v.content:IsShown(), v.comp:IsShown())
 ns.OpenMain("home")

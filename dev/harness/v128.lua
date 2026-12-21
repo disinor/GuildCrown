@@ -86,6 +86,47 @@ P.Close(pid); pass(700)
 check("ended poll reopens", P.Repeat(pid) and P.IsOpen(P.Get(pid)))
 ns.OpenMain("polls"); ns.PollsView.selected = pid; ns.PollsView.Refresh()
 check("silent listed", #ns.PollsView.voters.items == 5 and ns.PollsView.again:IsShown())
+do -- the voter list takes the place left under the options, and shows the gear score
+  local V = ns.PollsView
+  recv({ t = "PUT", c = "gs", i = OF, r = { v = NOW * 1000, a = OF, d = { s = 1234, i = 60 } } }, OF)
+  V.Refresh()
+  local shown
+  for _, row in ipairs(V.voters.rows) do
+    if row.item and row.item.name == OF then shown = row.gs:GetText() end
+  end
+  check("gear score in the list", shown and shown:find("1234", 1, true))
+  local function order()
+    local o = {} for i, e in ipairs(V.voters.items) do o[i] = e.name end
+    return table.concat(o, ",")
+  end
+  local function click(key)
+    for _, h in ipairs(V.heads) do if h.key == key then h:GetScript("OnClick")(h) end end
+    return order()
+  end
+  -- RY answered 1, NEW answered 2; GM and OF are online and silent, SP is offline.
+  print("by answer", order())
+  check("by answer, silent last, offline last", order() == table.concat({ RY, NEW, OF, GM, SP }, ","))
+  check("answers reversed", click("answer") == table.concat({ OF, GM, SP, NEW, RY }, ","))
+  recv({ t = "PUT", c = "gs", i = RY, r = { v = NOW * 1000, a = RY, d = { s = 900, i = 50 } } }, RY)
+  check("gs, best first", click("gs") == table.concat({ OF, GM, RY, NEW, SP }, ","))
+  check("gs, lowest first, unknown last", click("gs") == table.concat({ RY, GM, OF, NEW, SP }, ","))
+  check("by name", click("name"):find("^" .. GM))
+  check("by answer again", click("answer") == table.concat({ RY, NEW, OF, GM, SP }, ","))
+  local function rows(n)
+    local o = {} for i = 1, n do o[i] = "в" .. i end
+    local _, _, id = P.Create({ q = "Высота " .. n, o = o, aud = { k = "all" }, dur = 3600 })
+    V.selected = id; V.Refresh()
+    local h = V.voters:GetHeight()
+    check("list fits, options " .. n, h <= V.detailH - 96 - n * 36 - 54)
+    P.Delete(id)
+    return h / 22
+  end
+  local two, six = rows(2), rows(6)
+  print("rows", two, six)
+  check("fewer options, longer list", two >= six + 5)
+  check("grows back", rows(2) == two)
+  V.selected = pid; V.Refresh()
+end
 pass(700); ns.PollsView.again:GetScript("OnClick")(ns.PollsView.again)
 print(ns.UI.ConfirmFrame().text:GetText())
 

@@ -9,8 +9,11 @@ local P = ns.Polls
 local LIST_W = 290
 local LIST_ROW_H = 50
 local OPT_H = 36
+local VOTER_H = 22
 
-local view = { draft = {} }
+local HEAD_H = 24
+
+local view = { draft = {}, sort = "answer", desc = false }
 local form = {}
 
 local function Status(text, good)
@@ -97,6 +100,41 @@ local function OnOption(i)
     end
 end
 
+-- Players in the voter list. By answer: in the order of the options, a better gear
+-- score first, then those who have not answered (online and recently seen first).
+-- Players with an unknown gear score are always last when sorting by it.
+local function SortVoters(items)
+    local key, desc = view.sort, view.desc
+    for _, e in ipairs(items) do
+        e.gs = ns.GS.Get(e.name) or 0
+        e.lower = ns.Lower(e.name)
+    end
+    table.sort(items, function(a, b)
+        if key == "answer" then
+            if a.order ~= b.order then
+                if desc then return a.order > b.order end
+                return a.order < b.order
+            end
+            if a.silent and a.away ~= b.away then return a.away < b.away end
+            if a.gs ~= b.gs then return a.gs > b.gs end
+        elseif key == "gs" and a.gs ~= b.gs then
+            if a.gs <= 0 or b.gs <= 0 then return b.gs <= 0 end
+            if desc then return a.gs > b.gs end
+            return a.gs < b.gs
+        elseif key == "name" and desc and a.lower ~= b.lower then
+            return a.lower > b.lower
+        end
+        if a.lower ~= b.lower then return a.lower < b.lower end
+        return a.name < b.name
+    end)
+    for _, h in ipairs(view.heads) do
+        local active = h.key == key
+        h.text:SetTextColor(UI.Unpack(active and C.text or C.gold))
+        h.arrow:SetShown(active)
+        if desc then h.arrow:SetTexCoord(0, 1, 0, 1) else h.arrow:SetTexCoord(0, 1, 1, 0) end
+    end
+end
+
 function view.UpdateDetail()
     local d = Selected()
     view.detail:SetShown(d ~= nil)
@@ -157,7 +195,15 @@ function view.UpdateDetail()
     view.again:SetShown(manage and #silent > 0)
 
     -- Who answered what
-    local listTop = y - (canVote and d.multi and 62 or 30)
+    -- The hint may wrap to two lines; the list takes all the place left below it.
+    local hintH = math.max(14, view.hint:GetStringHeight() or 0)
+    local listTop = y - (canVote and d.multi and 38 or 6) - math.ceil(hintH) - 10
+    for _, h in ipairs(view.heads) do
+        h:ClearAllPoints()
+        h:SetPoint("TOPLEFT", h.x, listTop)
+    end
+    listTop = listTop - HEAD_H
+    view.voters:SetRowCount(math.max(3, (view.detailH + listTop - 8) / VOTER_H))
     view.voters:ClearAllPoints()
     view.voters:SetPoint("TOPLEFT", 8, listTop)
     view.voters:SetPoint("RIGHT", -8, 0)
@@ -169,15 +215,21 @@ function view.UpdateDetail()
         for _, v in ipairs(voters) do
             local parts = {}
             for _, i in ipairs(v.c) do parts[#parts + 1] = d.o[i] or "?" end
-            items[#items + 1] = { name = v.name, text = table.concat(parts, ", ") }
+            -- Several answers: by the first one, then by the second, and so on.
+            local order = 0
+            for k = 1, P.MAX_OPTIONS do order = order * 10 + (v.c[k] or 0) end
+            items[#items + 1] = { name = v.name, text = table.concat(parts, ", "), order = order }
         end
         for _, m in ipairs(silent) do
-            items[#items + 1] = { name = m.name, silent = true,
+            items[#items + 1] = { name = m.name, silent = true, order = math.huge,
+                away = m.online and -1 or (m.lastOnlineDays or math.huge),
                 text = "не ответил" .. (m.online and ", в сети" or (m.lastOnlineText and (", был " .. m.lastOnlineText) or "")) }
         end
+        SortVoters(items)
         view.voters:SetItems(items)
         view.votersNote:SetText(#items == 0 and "Ответов пока нет." or "")
     end
+    for _, h in ipairs(view.heads) do h:SetShown(#view.voters.items > 0) end
     view.votersNote:ClearAllPoints()
     view.votersNote:SetPoint("TOPLEFT", 14, listTop - 4)
 end
@@ -200,7 +252,7 @@ end
 function form.UpdateAudience()
     form.levelBox:SetShown(form.levelValue == "lo" or form.levelValue == "hi")
     local aud = form.Audience()
-    form.audCount:SetText(aud and ("подходит игроков: %d"):format(#ns.Audience.Members(aud)) or "")
+    form.audCount:SetText(aud and ("игроков: %d"):format(#ns.Audience.Members(aud)) or "")
 end
 
 local function BuildForm(parent)
@@ -241,7 +293,7 @@ local function BuildForm(parent)
     form.aud:SetPoint("TOPLEFT", x, -190)
 
     Label(-226, "Уровень")
-    form.level = UI.Dropdown(f, 200, 26, function(v)
+    form.level = UI.Dropdown(f, 180, 26, function(v)
         form.levelValue = v
         form.UpdateAudience()
         if v ~= "" then form.levelBox:SetFocus() end
@@ -252,13 +304,16 @@ local function BuildForm(parent)
         { value = "lo", text = "Этот уровень и выше" },
         { value = "hi", text = "Этот уровень и ниже" },
     })
-    form.levelBox = UI.EditBox(f, 60, 26, "ур.")
+    form.levelBox = UI.EditBox(f, 44, 26, "ур.")
     form.levelBox:SetPoint("LEFT", form.level, "RIGHT", 6, 0)
     form.levelBox:SetNumeric(true)
     form.levelBox:SetMaxLetters(2)
     form.levelBox:HookScript("OnTextChanged", function() form.UpdateAudience() end)
     form.audCount = Text(f, 11, C.dim)
     form.audCount:SetPoint("LEFT", form.levelBox, "RIGHT", 10, 0)
+    form.audCount:SetPoint("RIGHT", f, "RIGHT", -8, 0)
+    form.audCount:SetJustifyH("LEFT")
+    form.audCount:SetWordWrap(false)
 
     Label(-262, "Срок")
     form.dur = UI.Dropdown(f, 160, 26, function(v) form.durValue = v end)
@@ -380,6 +435,7 @@ ns.Pages.polls = {
         local d = CreateFrame("Frame", nil, right)
         d:SetAllPoints()
         view.detail = d
+        view.detailH = h - 38
 
         view.q = Text(d, 16, C.gold, UI.TITLE_FONT)
         view.q:SetPoint("TOPLEFT", 12, -12)
@@ -479,15 +535,20 @@ ns.Pages.polls = {
         view.hint:SetWordWrap(true)
         view.hint:SetJustifyH("LEFT")
 
-        local vrows = math.max(3, math.floor((h - 38 - 96 - P.MAX_OPTIONS * OPT_H - 70) / 22))
-        view.voters = UI.ScrollList(d, vrows, 22, function(row)
+        -- The number of rows is set in UpdateDetail: it depends on the options shown.
+        view.voters = UI.ScrollList(d, 3, VOTER_H, function(row)
             row.name = Text(row, 12, C.text)
             row.name:SetPoint("LEFT", 6, 0)
             row.name:SetWidth(180)
             row.name:SetWordWrap(false)
+            row.gs = Text(row, 12, C.dim)
+            row.gs:SetPoint("RIGHT", -8, 0)
+            row.gs:SetWidth(64)
+            row.gs:SetJustifyH("RIGHT")
+            row.gs:SetWordWrap(false)
             row.answer = Text(row, 12, C.dim)
             row.answer:SetPoint("LEFT", 190, 0)
-            row.answer:SetPoint("RIGHT", -4, 0)
+            row.answer:SetPoint("RIGHT", row.gs, "LEFT", -6, 0)
             row.answer:SetWordWrap(false)
         end, function(row, item)
             local m = ns.Roster.Get(item.name)
@@ -495,7 +556,36 @@ ns.Pages.polls = {
             row.name:SetTextColor(UI.Unpack(m and UI.ClassColor(m.classFile) or C.text))
             row.name:SetAlpha(item.silent and 0.6 or 1)
             row.answer:SetText(item.text)
+            row.gs:SetText(ns.GS.Text(item.name))
         end)
+        -- Column headers: a click sorts, another click turns the order around.
+        view.heads = {}
+        for _, col in ipairs({
+            { key = "name", label = "Игрок", x = 10, w = 170 },
+            { key = "answer", label = "Ответ", x = 194, w = 120 },
+            { key = "gs", label = "ГС", x = rw - 84, w = 56 },
+        }) do
+            local b = CreateFrame("Button", nil, d)
+            b:SetSize(col.w, HEAD_H - 2)
+            b.key, b.x = col.key, col.x
+            b.text = Text(b, 12, C.dim)
+            b.text:SetText(col.label)
+            b.arrow = UI.Glyph(b, "arrow_down", 12, C.text)
+            if col.key == "gs" then
+                b.text:SetPoint("RIGHT", 0, 0)
+                b.arrow:SetPoint("RIGHT", b.text, "LEFT", -2, 0)
+            else
+                b.text:SetPoint("LEFT", 4, 0)
+                b.arrow:SetPoint("LEFT", b.text, "RIGHT", 2, 0)
+            end
+            b:SetScript("OnClick", function()
+                if view.sort == col.key then view.desc = not view.desc
+                else view.sort, view.desc = col.key, col.key == "gs" end
+                view.voters.offset = 0
+                view.UpdateDetail()
+            end)
+            view.heads[#view.heads + 1] = b
+        end
         view.votersNote = Text(d, 12, C.dim)
 
         BuildForm(right)
@@ -508,11 +598,12 @@ ns.Pages.polls = {
 }
 
 local function Changed(coll)
-    if coll and coll ~= P.COLL and coll ~= P.VOTES then return end
+    if coll and coll ~= P.COLL and coll ~= P.VOTES and coll ~= ns.GS.COLL then return end
     if ns.IsPageShown("polls") then view.Refresh() end
 end
 ns.Listen("SYNC_CHANGED", Changed)
 ns.Listen("ROSTER", function() Changed() end)
+ns.Listen("GS_CHANGED", function() Changed() end)
 C_Timer.NewTicker(60, function() Changed() end)
 
 ns.PollsView = view -- for debugging

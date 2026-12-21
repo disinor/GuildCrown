@@ -396,13 +396,14 @@ end
 --   list = UI.ScrollList(parent, rowCount, rowHeight, makeRow, fillRow)
 --   makeRow(rowFrame, index); fillRow(rowFrame, item)
 --   list:SetItems(items)
+--   list:SetRowCount(n): change how many rows are shown (for lists whose place varies)
 ---------------------------------------------------------------------------
 
 function UI.ScrollList(parent, rowCount, rowHeight, makeRow, fillRow)
     local list = CreateFrame("Frame", nil, parent)
     list:SetHeight(rowCount * rowHeight)
     list.items, list.offset, list.rows = {}, 0, {}
-    for i = 1, rowCount do
+    local function AddRow(i)
         local row = CreateFrame("Button", nil, list)
         row:SetHeight(rowHeight)
         row:SetPoint("TOPLEFT", 0, -(i - 1) * rowHeight)
@@ -416,6 +417,7 @@ function UI.ScrollList(parent, rowCount, rowHeight, makeRow, fillRow)
         makeRow(row, i)
         list.rows[i] = row
     end
+    for i = 1, rowCount do AddRow(i) end
 
     -- Scroll bar
     local track = CreateFrame("Slider", nil, list)
@@ -437,7 +439,7 @@ function UI.ScrollList(parent, rowCount, rowHeight, makeRow, fillRow)
         local maxOffset = math.max(0, #self.items - rowCount)
         self.offset = math.max(0, math.min(self.offset, maxOffset))
         for i, row in ipairs(self.rows) do
-            local item = self.items[self.offset + i]
+            local item = i <= rowCount and self.items[self.offset + i] or nil
             row.item = item
             row:SetShown(item ~= nil)
             if item then fillRow(row, item) end
@@ -451,6 +453,14 @@ function UI.ScrollList(parent, rowCount, rowHeight, makeRow, fillRow)
     end
     function list:SetItems(items)
         self.items = items or {}
+        self:Update()
+    end
+    function list:SetRowCount(n)
+        n = math.max(1, math.floor(n))
+        if n == rowCount then return end
+        rowCount = n
+        for i = #self.rows + 1, n do AddRow(i) end
+        self:SetHeight(n * rowHeight)
         self:Update()
     end
     track:SetScript("OnValueChanged", function(_, value)
