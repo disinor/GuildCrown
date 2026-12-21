@@ -756,8 +756,9 @@ local function BuildCallForm(parent)
         local when = callForm.when:GetText()
         local ok, err = St.StartCall(view.selected, when)
         if ok and callForm.chat.checked then
-            SendChatMessage(("[Статик «%s»] Сбор%s! Отметьтесь в GuildCrown или напишите %s: буду / опоздаю / не смогу.")
-                :format(d.name, when ~= "" and (" " .. when) or "", ns.PlayerName() or "мне"), "GUILD")
+            local text = ("[Статик «%s»] Сбор%s! Отметьтесь в GuildCrown или напишите %s: буду / опоздаю / не смогу.")
+                :format(d.name, when ~= "" and (" " .. when) or "", ns.PlayerName() or "мне")
+            for _, line in ipairs(ns.SplitChat(text, 2)) do SendChatMessage(line, "GUILD") end
         end
         f:Hide()
         Result(ok, err, "Сбор объявлен.")

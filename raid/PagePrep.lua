@@ -313,7 +313,7 @@ ns.RaidTabs.prep = {
                 local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
                 local chan = IsInRaid() and "RAID" or "PARTY"
                 pcall(send, "[GuildCrown] Подготовка к рейду, чего не хватает:", chan)
-                for i = 1, math.min(#lines, 15) do pcall(send, lines[i], chan) end
+                for i = 1, math.min(#lines, 15) do pcall(send, ns.FitChat(lines[i]), chan) end
                 Status("Написал в чат.", true)
             end)
         end)

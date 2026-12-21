@@ -74,6 +74,58 @@ function ns.Lower(text)
     return (text:gsub("\208\129", "\209\145"))                   -- Ё -> ё
 end
 
+-- Chat lines: the game takes at most 255 bytes and silently drops a line with
+-- a broken UTF-8 letter or a cut item link. Where a line of `text` may end
+-- (at most `limit` bytes), never inside a letter or a |H...|h...|h link.
+local CHAT_LIMIT = 255
+
+local function CutPoint(text, limit)
+    if #text <= limit then return #text end
+    local cut = limit
+    while cut > 0 do
+        local b = text:byte(cut + 1)
+        if not b or b < 128 or b >= 192 then break end
+        cut = cut - 1
+    end
+    local from = 1
+    while true do
+        local a, b = text:find("|H.-|h.-|h", from)
+        if not a or a > cut then break end
+        -- the colour code before the link and |r after it belong to it
+        local s = text:sub(a - 10, a - 1):match("^|c%x%x%x%x%x%x%x%x$") and a - 10 or a
+        local e = text:sub(b + 1, b + 2) == "|r" and b + 2 or b
+        if e > cut then cut = s - 1 break end
+        from = e + 1
+    end
+    return cut
+end
+
+function ns.FitChat(text, limit)
+    text = tostring(text or "")
+    local cut = CutPoint(text, limit or CHAT_LIMIT)
+    if cut >= #text then return text end
+    return (text:sub(1, cut):gsub("%s+$", ""))
+end
+
+-- Splits text into chat lines of at most `limit` bytes, at spaces where it can;
+-- at most `maxLines` lines (the rest is dropped).
+function ns.SplitChat(text, maxLines, limit)
+    limit = limit or CHAT_LIMIT
+    local lines, rest = {}, tostring(text or ""):gsub("^%s+", "")
+    while rest ~= "" and #lines < (maxLines or 10) do
+        local cut = CutPoint(rest, limit)
+        if cut < #rest then
+            local space = rest:sub(1, cut + 1):match("^.*()%s")
+            if space and space > limit / 2 then cut = space - 1 end
+        end
+        if cut <= 0 then break end
+        local line = rest:sub(1, cut):gsub("%s+$", "")
+        if line ~= "" then lines[#lines + 1] = line end
+        rest = rest:sub(cut + 1):gsub("^%s+", "")
+    end
+    return lines
+end
+
 function ns.ShortName(name)
     if type(name) ~= "string" then return nil end
     local short = name:match("^([^%-]+)")

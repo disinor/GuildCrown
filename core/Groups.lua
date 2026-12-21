@@ -417,8 +417,7 @@ function G.ChatText()
     if p.x ~= "" then where = where ~= "" and (where .. ", " .. p.x) or p.x end
     local text = ("[Группа] Собираю: %s. Нужны: %s (%d/%d). Хотите — напишите мне «+» в шёпот.")
         :format(where, G.RolesText(p.r), p.n or 1, G.Size(p))
-    if #text > 255 then text = text:sub(1, 252):gsub("[\192-\255][\128-\191]*$", "") end
-    return text
+    return ns.FitChat(text)
 end
 
 function G.AnnounceToGuild()

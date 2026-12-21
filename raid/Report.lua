@@ -233,9 +233,7 @@ function Rep.ChatLines(id)
         if ep > 0 then parts[#parts + 1] = ("EP начислены %d игрокам"):format(epN) end
         out[#out + 1] = table.concat(parts, ", ") .. "."
     end
-    for i, l in ipairs(out) do
-        if #l > 255 then out[i] = l:sub(1, 252):gsub("[\128-\191]*$", ""):gsub("[\192-\255]$", "") end
-    end
+    for i, l in ipairs(out) do out[i] = ns.FitChat(l) end
     return out
 end
 

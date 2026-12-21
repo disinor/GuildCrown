@@ -67,10 +67,10 @@ function N.Send(text, aud, toChat)
         { text = text, aud = ns.Audience.Copy(aud), by = ns.PlayerName(), t = now, e = now + N.TTL })
     if not ok then return false, err end
     if toChat then
-        local line = "[Объявление] " .. text
-        if #line > 255 then line = line:sub(1, 252):gsub("[\192-\255][\128-\191]*$", "") end
         local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
-        if not pcall(send, line, "GUILD") then return true, "Объявление отправлено, но в чат гильдии написать не вышло." end
+        for _, line in ipairs(ns.SplitChat("[Объявление] " .. text, 3)) do
+            if not pcall(send, line, "GUILD") then return true, "Объявление отправлено, но в чат гильдии написать не вышло." end
+        end
     end
     return true
 end

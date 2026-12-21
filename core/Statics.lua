@@ -533,8 +533,7 @@ function St.VacancyText(d)
     local text = ("Статик «%s»%s ищет: %s. Пишите %s!"):format(d.name,
         #where > 0 and (" (" .. table.concat(where, ", ") .. ")") or "",
         table.concat(parts, ", "), d.leader or ns.PlayerName() or "мне")
-    if #text > 255 then text = text:sub(1, 252):gsub("[\128-\191]*$", "") end
-    return text
+    return ns.FitChat(text)
 end
 
 ---------------------------------------------------------------------------

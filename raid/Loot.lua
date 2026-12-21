@@ -168,12 +168,12 @@ end
 
 local function Say(text)
     local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
-    pcall(send, text, IsInRaid() and "RAID" or "PARTY")
+    pcall(send, ns.FitChat(text), IsInRaid() and "RAID" or "PARTY")
 end
 
 local function Whisper(text, to)
     local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
-    pcall(send, text, "WHISPER", nil, to)
+    pcall(send, ns.FitChat(text), "WHISPER", nil, to)
 end
 
 ---------------------------------------------------------------------------
@@ -245,8 +245,8 @@ function L.Start(link, slot, gp)
     L.Send({ t = "S", id = id, lk = link, gp = price, c = roll.costs, to = c.timer })
     if c.announce then
         local cost = price and ("%d GP"):format(price) or "цена не задана"
-        Say(("[GuildCrown] Разыгрывается %s (%s). Шепните мне цифру: 1 BiS, 2 MS, 3 небольшое улучшение, 4 OS, 0 пас. Или /roll. %d сек.")
-            :format(link, cost, c.timer))
+        Say(("[GuildCrown] Разыгрывается %s (%s), %d сек."):format(link, cost, c.timer))
+        Say("Шепните мне цифру: 1 BiS, 2 MS, 3 небольшое улучшение, 4 OS, 0 пас. Или /roll.")
     end
     ns.Fire("LOOT_CHANGED")
     return true, nil, id
