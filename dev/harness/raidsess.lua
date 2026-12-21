@@ -94,3 +94,11 @@ for _, r in ipairs(v.people.rows) do if r:IsShown() then print("  ", r.name:GetT
 v.OpenForm(nil); local f = ns.RaidsView
 v.create:GetScript("OnClick")(v.create)
 print("ERRORS2", ERRORS or 0)
+-- Started before the guild roster loaded: the raid gives bare first names.
+local R2 = ns.Raids
+check(R2.MergeSpans("0-100,300-", "50-200") == "0-200,300-", "merge spans " .. R2.MergeSpans("0-100,300-", "50-200"))
+check(R2.MergeSpans("0-100", "") == "0-100" and R2.MergeSpans(nil, "5-") == "5-", "merge with empty")
+local fx = { p = { ["Офицер"] = "0-100", ["Офицер Второй"] = "50-", ["Чужак"] = "0-" }, bench = { "Рядовой" }, ex = {} }
+check(R2.FixNames(fx), "fix names changed")
+check(fx.p["Офицер"] == nil and fx.p["Офицер Второй"] == "0-" and fx.p["Чужак"] == "0-", "first name merged " .. tostring(fx.p["Офицер Второй"]))
+print("ERRORS3", bad + (ERRORS or 0))

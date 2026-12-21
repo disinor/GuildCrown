@@ -116,6 +116,37 @@ function R.JoinSpans(list)
     return table.concat(parts, ",")
 end
 
+-- Union of two span strings (an open span reaches to "now").
+function R.MergeSpans(a, b)
+    local list = R.ParseSpans(a)
+    for _, sp in ipairs(R.ParseSpans(b)) do list[#list + 1] = sp end
+    table.sort(list, function(x, y) return x[1] < y[1] end)
+    local out = {}
+    for _, sp in ipairs(list) do
+        local last = out[#out]
+        if last and (last[2] == nil or sp[1] <= last[2]) then
+            if last[2] ~= nil and (sp[2] == nil or sp[2] > last[2]) then last[2] = sp[2] end
+        else
+            out[#out + 1] = { sp[1], sp[2] }
+        end
+    end
+    return R.JoinSpans(out)
+end
+
+-- The guild member a bare first name stands for ("Иван" -> "Иван Петров"),
+-- when exactly one member has it. Nil when unknown or ambiguous.
+function R.FullName(short)
+    if type(short) ~= "string" or short:find(" ") then return nil end
+    local found
+    for _, m in ipairs(ns.Roster.list or {}) do
+        if m.name:sub(1, #short + 1) == short .. " " then
+            if found then return nil end
+            found = m.name
+        end
+    end
+    return found
+end
+
 local function IsOpen(text)
     return text ~= nil and text:sub(-1) == "-"
 end
@@ -432,15 +463,49 @@ local function Beat()
 end
 
 -- Opens spans for players who came, closes them for players who left.
+-- Names caught before the guild roster loaded are bare first names: the
+-- raid roster on this server has no surnames. Join them with the full name
+-- once it is known, so one player is not listed twice.
+local function FixNames(d)
+    local changed = false
+    local renames = {}
+    for name in pairs(d.p) do
+        local full = not ns.Roster.IsMember(name) and R.FullName(name)
+        if full then renames[name] = full end
+    end
+    for name, full in pairs(renames) do
+        d.p[full] = R.MergeSpans(d.p[full], d.p[name])
+        d.p[name] = nil
+        changed = true
+    end
+    for _, list in ipairs({ d.bench, d.ex or {} }) do
+        for i = #list, 1, -1 do
+            local full = not ns.Roster.IsMember(list[i]) and R.FullName(list[i])
+            if full then
+                local dup = false
+                for _, n in ipairs(list) do if n == full then dup = true end end
+                if dup then table.remove(list, i) else list[i] = full end
+                changed = true
+            end
+        end
+    end
+    return changed
+end
+R.FixNames = FixNames
+
 local function Track(force)
     if not active then return end
     local d = active.d
     if d.st ~= "live" then return end
+    if ns.Roster.loaded and FixNames(d) then active.dirty = true end
     local at = Offset(d)
     local now = GroupNow()
     for name, spans in pairs(d.p) do
         if IsOpen(spans) and not now[name] then
-            d.p[name] = CloseSpan(spans, at)
+            -- A span that closes in the second it opened leaves nothing: drop the
+            -- name, or it would show up as "did not come".
+            local closed = CloseSpan(spans, at)
+            d.p[name] = closed ~= "" and closed or nil
             active.dirty = true
             force = true -- leaving is worth saving at once
         end
