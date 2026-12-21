@@ -25,6 +25,11 @@ local function Result(ok, err, okText)
     v.Refresh()
 end
 
+-- Done("Готово.", Action(...)): the action's error text reaches the status line.
+local function Done(okText, ok, err)
+    Result(ok, err, okText)
+end
+
 -- A guild member from typed text: full name, or a first name that matches
 -- exactly one member.
 local function Resolve(text)
@@ -149,7 +154,7 @@ local function OpMenu(row)
     UI.ContextMenu("Операция", {
         { text = "Отменить операцию", color = C.red, func = function()
             UI.Confirm(("Отменить: %s? В журнале появится обратная запись."):format(E.OpText(op.d)), "Отменить",
-                function() Result(E.Undo(op.id, "отменил " .. ns.PlayerName()), nil, "Операция отменена.") end)
+                function() Done("Операция отменена.", E.Undo(op.id, "отменил " .. ns.PlayerName())) end)
         end },
     })
 end

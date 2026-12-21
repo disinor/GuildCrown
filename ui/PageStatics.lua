@@ -35,6 +35,11 @@ local function Result(ok, err, success)
     if ok then Status(success, true) else Status(err or "Не получилось.", false) end
 end
 
+-- Done("Готово.", Action(...)): the action's error text reaches the status line.
+local function Done(okText, ok, err)
+    Result(ok, err, okText)
+end
+
 ---------------------------------------------------------------------------
 -- List of statics (left)
 ---------------------------------------------------------------------------
@@ -90,7 +95,7 @@ local function SlotMenu(d, entry, editable)
         { text = online and "Написать в ЛС" or "Написать в ЛС (не в сети)", disabled = me or not online,
             func = function() ns.GuildActions.Whisper({ fullName = entry.n }) end },
         { text = "Пригласить в группу", disabled = me or not online,
-            func = function() Result(ns.GuildActions.InviteToGroup({ fullName = entry.n }), nil, "Приглашение отправлено.") end },
+            func = function() Done("Приглашение отправлено.", ns.GuildActions.InviteToGroup({ fullName = entry.n })) end },
     }
     if not editable then
         UI.ContextMenu(entry.n, items)
@@ -110,7 +115,7 @@ local function SlotMenu(d, entry, editable)
             func = function() Result(St.Place(id, entry.n, "bench")) end }
     end
     items[#items + 1] = { text = "Убрать из статика", color = C.red,
-        func = function() Result(St.Remove(id, entry.n), nil, entry.n .. " убран из статика.") end }
+        func = function() Done(entry.n .. " убран из статика.", St.Remove(id, entry.n)) end }
     if St.ActiveCall(d) then
         items[#items + 1] = { separator = true }
         local current = St.Answer(id, d, entry.n)
@@ -953,7 +958,7 @@ ns.Pages.statics = {
             if St.ActiveCall(s2) then
                 local id = view.selected
                 UI.Confirm("Завершить сбор? Ответы перестанут показываться.", "Завершить", function()
-                    Result(St.EndCall(id), nil, "Сбор завершён.")
+                    Done("Сбор завершён.", St.EndCall(id))
                 end)
             else
                 view.OpenCallForm()
@@ -970,7 +975,7 @@ ns.Pages.statics = {
             b.sel:SetPoint("TOPLEFT", 2, -2)
             b.sel:SetPoint("BOTTOMRIGHT", -2, 2)
             b:SetScript("OnClick", function()
-                Result(St.Respond(view.selected, ns.PlayerName(), a), nil, "Ваш ответ: " .. St.ANSWER_NAMES[a] .. ".")
+                Done("Ваш ответ: " .. St.ANSWER_NAMES[a] .. ".", St.Respond(view.selected, ns.PlayerName(), a))
             end)
             view.answerButtons[a] = b
             prev = b
@@ -1033,7 +1038,7 @@ ns.Pages.statics = {
         UI.Tooltip(view.arrange, "Расставить рейд по группам",
             "Переставить игроков рейда в те группы, где они стоят в статике. Нужно быть лидером или помощником рейда.")
         view.arrange:SetScript("OnClick", function()
-            Result(St.ArrangeRaid(view.selected), nil, "Расставляю рейд по группам...")
+            Done("Расставляю рейд по группам...", St.ArrangeRaid(view.selected))
         end)
         view.invite = UI.Button(d, 32, 28, nil, "dark", "person_add", C.green)
         view.invite:SetPoint("RIGHT", view.arrange, "LEFT", -6, 0)

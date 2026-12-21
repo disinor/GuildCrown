@@ -77,6 +77,12 @@ check(ns.Sync.Count(E.LEDGER) == n, "count")
 local h = E.History({ name = PR, pool = "" })
 for _, op in ipairs(h) do print("  ", date("%H:%M:%S", op.d.t), E.OpText(op.d, PR), E.Undone(op.id) and "(отменено)" or "") end
 print(E.StandingsText(""))
+-- long Cyrillic ids (real session ids are "Имя Фамилия-hex-hex", over 40 bytes)
+local longId = "Ахалай Махалаев-6767e1a2-1f3c"
+ns.Sync.Put("rsess", longId, { n = "1", m = 3052, z = "Обитель", s = "Ахалай Махалаев-6767e000-0001", lead = GM, by = GM, t = t0, ps = t0, pe = t0 + 600,
+  st = "done", t0 = t0, t1 = t0 + 600, p = { [GM] = "0-600" }, bench = {}, k = {} })
+c.pools = "static"; E.SaveConfig(c)
+NOW = NOW + 1; local okL, errL = E.AwardRaid(longId); check(okL, "award with long ids " .. tostring(errL))
 -- UI
 c.pools = "guild"; E.SaveConfig(c)
 ns.OpenMain("raids")

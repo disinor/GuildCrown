@@ -55,9 +55,9 @@ function E.ICan() return CanEPGP(ns.PlayerName()) end
 
 function E.ValidOp(d)
     if type(d) ~= "table" or not IsName(d.by) or type(d.t) ~= "number" then return false end
-    if type(d.pool) ~= "string" or #d.pool > 40 then return false end
+    if type(d.pool) ~= "string" or #d.pool > 64 then return false end
     if d.r ~= nil and (type(d.r) ~= "string" or #d.r > 120) then return false end
-    if d.s ~= nil and (type(d.s) ~= "string" or #d.s > 40) then return false end
+    if d.s ~= nil and (type(d.s) ~= "string" or #d.s > 64) then return false end
     if d.it ~= nil and type(d.it) ~= "number" then return false end
     if d.ty == "ep" or d.ty == "gp" then
         if type(d.pts) ~= "table" or not KINDS[d.kind] then return false end
@@ -70,7 +70,7 @@ function E.ValidOp(d)
     elseif d.ty == "decay" then
         return type(d.pct) == "number" and d.pct > 0 and d.pct <= 50 and type(d.per) == "string" and #d.per <= 10
     elseif d.ty == "undo" then
-        return type(d.u) == "string" and #d.u <= 40
+        return type(d.u) == "string" and #d.u <= 64
     end
     return false
 end

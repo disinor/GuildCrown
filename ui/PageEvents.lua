@@ -25,6 +25,11 @@ local function Result(ok, err, okText)
     view.Refresh()
 end
 
+-- Done("Готово.", Action(...)): the action's error text reaches the status line.
+local function Done(okText, ok, err)
+    Result(ok, err, okText)
+end
+
 local function Colored(r)
     return ("|c%s%s|r"):format(UI.Hex(ANSWER_COLORS[r]), E.ANSWER_NAMES[r])
 end
@@ -460,7 +465,7 @@ ns.Pages.events = {
             b.sel:SetPoint("TOPLEFT", 2, -2)
             b.sel:SetPoint("BOTTOMRIGHT", -2, 2)
             b:SetScript("OnClick", function()
-                Result(E.Answer(view.selected, ns.PlayerName(), r), nil, "Ваш ответ: " .. E.ANSWER_NAMES[r] .. ".")
+                Done("Ваш ответ: " .. E.ANSWER_NAMES[r] .. ".", E.Answer(view.selected, ns.PlayerName(), r))
             end)
             view.answerButtons[r] = b
             x = x + 116

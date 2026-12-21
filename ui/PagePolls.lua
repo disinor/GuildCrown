@@ -23,6 +23,11 @@ local function Result(ok, err, okText)
     view.Refresh()
 end
 
+-- Done("Готово.", Action(...)): the action's error text reaches the status line.
+local function Done(okText, ok, err)
+    Result(ok, err, okText)
+end
+
 local function EndText(d)
     if d.closed then return "завершён" end
     local left = d.e - ns.Now()
@@ -88,7 +93,7 @@ local function OnOption(i)
         view.draft[i] = not view.draft[i]
         view.UpdateDetail()
     else
-        Result(P.Vote(view.selected, ns.PlayerName(), { i }), nil, "Ваш ответ: " .. d.o[i] .. ".")
+        Done("Ваш ответ: " .. d.o[i] .. ".", P.Vote(view.selected, ns.PlayerName(), { i }))
     end
 end
 
@@ -348,7 +353,7 @@ ns.Pages.polls = {
         view.close:SetScript("OnClick", function()
             local id = view.selected
             UI.Confirm("Завершить опрос сейчас?", "Завершить", function()
-                Result(P.Close(id), nil, "Опрос завершён.")
+                Done("Опрос завершён.", P.Close(id))
             end)
         end)
 
@@ -396,7 +401,7 @@ ns.Pages.polls = {
             local choices = {}
             for i = 1, #dd.o do if view.draft[i] then choices[#choices + 1] = i end end
             view.draft = {}
-            Result(P.Vote(view.selected, ns.PlayerName(), choices), nil, "Ответ принят.")
+            Done("Ответ принят.", P.Vote(view.selected, ns.PlayerName(), choices))
         end)
         view.hint = Text(d, 12, C.dim)
         view.hint:SetWordWrap(true)

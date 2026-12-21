@@ -31,6 +31,11 @@ local function Result(ok, err, okText)
     view.Refresh()
 end
 
+-- Done("Готово.", Action(...)): the action's error text reaches the status line.
+local function Done(okText, ok, err)
+    Result(ok, err, okText)
+end
+
 local function LeftText(p)
     local left = math.max(0, p.e - ns.Now())
     return ("ещё %d мин"):format(math.ceil(left / 60))
@@ -44,14 +49,14 @@ local function RowAction(row)
     local e = row.item
     if not e then return end
     if e.p.m == "S" then
-        Result(G.Call(e.name), nil, "Приглашение отправлено: " .. e.name .. ".")
+        Done("Приглашение отправлено: " .. e.name .. ".", G.Call(e.name))
         return
     end
     local items = {}
     for _, r in ipairs(G.ROLES) do
         if e.p.r:find(r, 1, true) then
             items[#items + 1] = { text = G.ROLE_NAMES[r], func = function()
-                Result(G.Want(e.name, r), nil, "Запрос отправлен: " .. e.name .. ".")
+                Done("Запрос отправлен: " .. e.name .. ".", G.Want(e.name, r))
             end }
         end
     end
@@ -176,7 +181,7 @@ local function MakeReqRow(row)
     row.yes = UI.Button(row, 54, 22, nil, "green", "check")
     row.yes:SetPoint("RIGHT", -34, 0)
     row.yes:SetScript("OnClick", function()
-        if row.item then Result(G.Accept(row.item.name), nil, "Приглашение отправлено: " .. row.item.name .. ".") end
+        if row.item then Done("Приглашение отправлено: " .. row.item.name .. ".", G.Accept(row.item.name)) end
     end)
     UI.Tooltip(row.yes, "Пригласить в группу")
     row.no = UI.Button(row, 26, 22, nil, "dark", "close")
@@ -309,21 +314,21 @@ local function BuildMine(page, x, w, h)
     view.post:SetScript("OnClick", function()
         view.note:ClearFocus()
         local f = view.form
-        Result(G.Post({ m = f.m, d = f.d, r = FormRoles(), x = view.note:GetText() }), nil, "Объявление размещено.")
+        Done("Объявление размещено.", G.Post({ m = f.m, d = f.d, r = FormRoles(), x = view.note:GetText() }))
     end)
     view.remove = UI.Button(p, bw, 26, "Снять", "dark", "trash")
     view.remove:SetPoint("LEFT", view.post, "RIGHT", 8, 0)
-    view.remove:SetScript("OnClick", function() Result(G.Remove(), nil, "Объявление снято.") end)
+    view.remove:SetScript("OnClick", function() Done("Объявление снято.", G.Remove()) end)
     view.chat = UI.Button(p, bw, 26, "В чат гильдии", "dark", "megaphone", C.gold)
     view.chat:SetPoint("TOPLEFT", 12, -230)
-    view.chat:SetScript("OnClick", function() Result(G.AnnounceToGuild(), nil, "Написал в чат гильдии.") end)
+    view.chat:SetScript("OnClick", function() Done("Написал в чат гильдии.", G.AnnounceToGuild()) end)
     UI.Tooltip(view.chat, "В чат гильдии", function()
         return (G.ChatText() or "Сначала разместите объявление «Собираю группу».")
             .. "\n\nИгроки без аддона ответят «+» в шёпот — запрос появится ниже."
     end)
     view.extend = UI.Button(p, bw, 26, "Продлить на час", "dark", "refresh")
     view.extend:SetPoint("LEFT", view.chat, "RIGHT", 8, 0)
-    view.extend:SetScript("OnClick", function() Result(G.Extend(), nil, "Объявление продлено на час.") end)
+    view.extend:SetScript("OnClick", function() Done("Объявление продлено на час.", G.Extend()) end)
 
     view.status = Text(p, 12, C.dim)
     view.status:SetPoint("TOPLEFT", 12, -264)

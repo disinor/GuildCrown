@@ -41,6 +41,11 @@ local function Result(ok, err, okText)
     view.Refresh()
 end
 
+-- Done("Готово.", Action(...)): the action's error text reaches the status line.
+local function Done(okText, ok, err)
+    Result(ok, err, okText)
+end
+
 ---------------------------------------------------------------------------
 -- List of raids
 ---------------------------------------------------------------------------
@@ -143,26 +148,26 @@ local function PersonMenu(row)
     local items = {}
     if R.IsBench(d, name) then
         items[#items + 1] = { text = "Убрать из резерва", func = function()
-            Result(R.SetBench(id, name, false), nil, name .. " убран из резерва.")
+            Done(name .. " убран из резерва.", R.SetBench(id, name, false))
         end }
     else
         items[#items + 1] = { text = "В резерв", func = function()
-            Result(R.SetBench(id, name, true), nil, name .. " в резерве.")
+            Done(name .. " в резерве.", R.SetBench(id, name, true))
         end }
     end
     if R.IsExcused(d, name) then
         items[#items + 1] = { text = "Снять уважительную причину", func = function()
-            Result(R.SetExcused(id, name, false), nil, "Отметка снята: " .. name .. ".")
+            Done("Отметка снята: " .. name .. ".", R.SetExcused(id, name, false))
         end }
     elseif R.Presence(d, name) == 0 then
         items[#items + 1] = { text = "Отсутствует по уважительной причине", func = function()
-            Result(R.SetExcused(id, name, true), nil, name .. ": уважительная причина.")
+            Done(name .. ": уважительная причина.", R.SetExcused(id, name, true))
         end }
     end
     if name ~= d.lead and ns.Perms.Can(name, "raids") then
         items[#items + 1] = { text = "Передать рейд этому игроку", func = function()
             UI.Confirm(("Передать рейд «%s» игроку %s? Вести учёт будет его клиент."):format(d.n, name),
-                "Передать", function() Result(R.SetLead(id, name), nil, "Рейд передан: " .. name .. ".") end)
+                "Передать", function() Done("Рейд передан: " .. name .. ".", R.SetLead(id, name)) end)
         end }
     end
     UI.ContextMenu(name, items)
@@ -507,23 +512,23 @@ local function BuildSessions(page)
 
         view.buttons = {}
         ActionButton("start", 110, "Начать", "green", "check", function()
-            Result(R.Start(view.selected), nil, "Рейд начат: учёт присутствия идёт.")
+            Done("Рейд начат: учёт присутствия идёт.", R.Start(view.selected))
         end)
         ActionButton("pause", 100, "Пауза", "dark", nil, function()
-            Result(R.Pause(view.selected), nil, "Рейд на паузе: время не считается.")
+            Done("Рейд на паузе: время не считается.", R.Pause(view.selected))
         end)
         ActionButton("resume", 130, "Продолжить", "green", "check", function()
-            Result(R.Resume(view.selected), nil, "Рейд продолжается.")
+            Done("Рейд продолжается.", R.Resume(view.selected))
         end)
         ActionButton("finish", 120, "Завершить", "gold", "check", function()
             local rd = R.Get(view.selected)
             UI.Confirm(("Завершить рейд «%s»? Учёт присутствия остановится."):format(rd and rd.n or ""), "Завершить",
-                function() Result(R.Finish(view.selected), nil, "Рейд завершён.") end)
+                function() Done("Рейд завершён.", R.Finish(view.selected)) end)
         end)
         ActionButton("edit", 110, "Изменить", "dark", "pencil", function() view.OpenForm(view.selected) end)
         ActionButton("cancel", 110, "Отменить", "danger", "close", function()
             UI.Confirm("Отменить запланированный рейд?", "Отменить рейд",
-                function() Result(R.Cancel(view.selected), nil, "Рейд отменён.") end)
+                function() Done("Рейд отменён.", R.Cancel(view.selected)) end)
         end)
         ActionButton("award", 140, "Начислить EP", "gold", "plus", function()
             local rd = R.Get(view.selected)
@@ -537,7 +542,7 @@ local function BuildSessions(page)
             end
             UI.Confirm(("Начислить EP за рейд «%s»: %d игрокам, всего %s EP? Подробности по игрокам - в подсказке у участников.")
                 :format(rd.n, n, ns.EPGP.Num(sum)), "Начислить",
-                function() Result(ns.EPGP.AwardRaid(view.selected), nil, "EP за рейд начислены.") end)
+                function() Done("EP за рейд начислены.", ns.EPGP.AwardRaid(view.selected)) end)
         end)
         ActionButton("export", 110, "Экспорт", "dark", nil, function()
             local rd = R.Get(view.selected)
@@ -545,7 +550,7 @@ local function BuildSessions(page)
         end)
         ActionButton("delete", 110, "Удалить", "danger", "trash", function()
             UI.Confirm("Удалить рейд из истории у всех? Это не отменить.", "Удалить",
-                function() Result(R.Delete(view.selected), nil, "Рейд удалён.") end)
+                function() Done("Рейд удалён.", R.Delete(view.selected)) end)
         end)
 
         view.bosses = Text(body, 12, C.text)
