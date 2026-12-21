@@ -168,6 +168,13 @@ local function BuildBanner()
     banner.ok = UI.Button(banner, 140, 26, "Понятно", "gold")
     banner.ok:SetPoint("BOTTOM", 0, 12)
     banner.ok:SetScript("OnClick", function() Notice.CloseBanner() end)
+    banner.act = UI.Button(banner, 140, 26, "", "dark")
+    banner.act:SetPoint("RIGHT", banner.ok, "LEFT", -8, 0)
+    banner.act:SetScript("OnClick", function(self)
+        local fn = self.func
+        Notice.CloseBanner()
+        if fn then fn() end
+    end)
     banner.more = Text(banner, 12, C.dim)
     banner.more:SetPoint("LEFT", banner.ok, "RIGHT", 12, 0)
     banner:SetScript("OnClick", function(self) if not self.sticky then self:Hide() end end)
@@ -189,6 +196,17 @@ local function ShowBanner(item)
     banner.title:SetText(item.title or "")
     banner.text:SetText(item.text or "")
     banner.ok:SetShown(item.sticky and true or false)
+    banner.act:SetShown(item.sticky and item.action ~= nil)
+    if item.action then
+        banner.act:SetLabel(item.action.label)
+        banner.act.func = item.action.func
+        banner.ok:ClearAllPoints()
+        banner.ok:SetPoint("BOTTOM", 74, 12)
+    else
+        banner.act.func = nil
+        banner.ok:ClearAllPoints()
+        banner.ok:SetPoint("BOTTOM", 0, 12)
+    end
     banner.more:SetText(item.sticky and #stickyQueue > 0 and ("Ещё объявлений: %d"):format(#stickyQueue) or "")
     banner:ClearAllPoints()
     if item.sticky then
@@ -212,9 +230,10 @@ end
 
 -- sticky: stays in the middle of the screen until "Понятно"; several wait
 -- in a queue. Otherwise: near the top, fades after a few seconds.
-function Notice.Banner(title, text, sticky)
+-- action = { label = "...", func = fn }: a second button (sticky only).
+function Notice.Banner(title, text, sticky, action)
     ns.Print(("|cffffcc44%s:|r %s"):format(title or "", text or ""))
-    local item = { title = title, text = text, sticky = sticky }
+    local item = { title = title, text = text, sticky = sticky, action = action }
     if banner and banner:IsShown() and banner.sticky then
         if sticky then
             stickyQueue[#stickyQueue + 1] = item

@@ -20,6 +20,7 @@ local FACTION_COLORS = {
 local MENU = {
     { key = "home", glyph = "home", label = "Главная" },
     { key = "guild", glyph = "shield", label = "Гильдия" },
+    { key = "messages", glyph = "mail", label = "Сообщения" },
     { key = "statics", glyph = "swords", label = "Статики" },
     { key = "raids", glyph = "crown", label = "Рейды" },
     { key = "groups", glyph = "search", label = "Группы" },
@@ -32,6 +33,7 @@ local MENU = {
 
 local main
 local pages, menuButtons = {}, {}
+local badges = {}
 local banner = {}
 local currentPage
 local guildTitle
@@ -164,6 +166,22 @@ local function MenuButton(parent, info)
     local text = Text(b, 15, C.text)
     text:SetPoint("LEFT", icon, "RIGHT", 12, 0)
     text:SetText(info.label)
+    -- Counter on the right (unread messages).
+    local badge = CreateFrame("Frame", nil, b)
+    badge:SetSize(24, 18)
+    badge:SetPoint("RIGHT", -10, 0)
+    local badgeBg = Solid(badge, "ARTWORK", 0.78, 0.12, 0.06, 1)
+    badgeBg:SetAllPoints()
+    UI.Border(badge, 1, 0.75, 0.35, 0.9, 0)
+    badge.text = Text(badge, 12, { 1, 0.95, 0.85 }, nil, "OUTLINE")
+    badge.text:SetPoint("CENTER", 0, 0)
+    badge:Hide()
+    function b:SetBadge(n)
+        n = tonumber(n) or 0
+        badge:SetShown(n > 0)
+        badge.text:SetText(n > 99 and "99+" or tostring(n))
+        badge:SetWidth(math.max(20, (badge.text:GetStringWidth() or 8) + 10))
+    end
     function b:SetSelected(on)
         sel:SetShown(on)
         bar:SetShown(on)
@@ -315,6 +333,7 @@ local function BuildMain()
         local b = MenuButton(sidebar, info)
         b:SetPoint("TOPLEFT", 6, -menuTop - (i - 1) * 38)
         menuButtons[info.key] = b
+        b:SetBadge(badges[info.key])
     end
 
     -- Page frames (content is built the first time a page opens)
@@ -353,6 +372,12 @@ local function Refreshed()
 end
 ns.Listen("ROSTER", Refreshed)
 ns.On("PLAYER_GUILD_UPDATE", Refreshed)
+
+-- A number on a menu item (0 hides it).
+function ns.SetMenuBadge(key, n)
+    badges[key] = n
+    if menuButtons[key] then menuButtons[key]:SetBadge(n) end
+end
 
 function ns.OpenMain(key)
     if not main then BuildMain() end

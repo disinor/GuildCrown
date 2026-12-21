@@ -141,6 +141,7 @@ function UpdateCard()
     local me = ns.IsMe(m.name)
     card.whisper:SetActive(not me and m.online)
     card.invite:SetActive(not me and m.online)
+    card.message:SetActive(not me)
 end
 
 local function BuildCard(panel)
@@ -200,8 +201,16 @@ local function BuildCard(panel)
         local m = Selected()
         if m then Feedback(A.InviteToGroup(m)) end
     end)
-    card.remove = UI.Button(card, CARD_W - 24, 28, "Окно гильдии игры", "dark", "shield", C.gold)
-    card.remove:SetPoint("TOPLEFT", 12, -302)
+    card.message = UI.Button(card, half, 28, "Сообщение", "dark", "mail", C.gold)
+    card.message:SetPoint("TOPLEFT", 12, -302)
+    card.message:SetScript("OnClick", function()
+        local m = Selected()
+        if m then ns.OpenMessages(m.name) end
+    end)
+    UI.Tooltip(card.message, "Сообщение",
+        "Дойдёт, даже если игрок не в сети: он прочитает его, когда зайдёт, и сможет ответить.")
+    card.remove = UI.Button(card, half, 28, "Окно гильдии", "dark", "shield", C.gold)
+    card.remove:SetPoint("LEFT", card.message, "RIGHT", 6, 0)
     card.remove:SetScript("OnClick", function() ns.GuildControl.OpenGameWindow() end)
     UI.Tooltip(card.remove, "Окно гильдии игры",
         "Сменить ранг, заметки или исключить из гильдии можно только там.")

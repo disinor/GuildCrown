@@ -963,9 +963,33 @@ local function CreateMinimapButton()
     border:SetSize(50, 50)
     border:SetPoint("TOPLEFT")
 
+    -- Unread messages: a red counter on the button.
+    local badge = CreateFrame("Frame", nil, button)
+    badge:SetSize(16, 14)
+    badge:SetPoint("TOPRIGHT", 4, 2)
+    badge:SetFrameLevel(button:GetFrameLevel() + 2)
+    local badgeBg = badge:CreateTexture(nil, "ARTWORK")
+    badgeBg:SetAllPoints()
+    badgeBg:SetTexture("Interface\\Buttons\\WHITE8X8")
+    badgeBg:SetVertexColor(0.78, 0.12, 0.06, 1)
+    local badgeText = badge:CreateFontString(nil, "OVERLAY")
+    badgeText:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+    badgeText:SetPoint("CENTER", 0, 0)
+    badge:Hide()
+    local unread = 0
+    function ns.SetMinimapBadge(n)
+        unread = tonumber(n) or 0
+        badge:SetShown(unread > 0)
+        badgeText:SetText(unread > 99 and "99+" or tostring(unread))
+        badge:SetWidth(math.max(14, (badgeText:GetStringWidth() or 6) + 6))
+    end
+    if ns.Messages then ns.SetMinimapBadge(ns.Messages.Unread()) end
+
     button:SetScript("OnClick", function(_, mouseButton)
         if mouseButton == "RightButton" then
             ns.OpenMain("recruit")
+        elseif unread > 0 and not (ns.IsPageShown and ns.IsPageShown("messages")) then
+            ns.OpenMessages()
         else
             ns.ToggleMain()
         end
@@ -975,7 +999,12 @@ local function CreateMinimapButton()
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:SetText("GuildCrown")
         GameTooltip:AddLine("Управление гильдией", 1, 1, 1)
-        GameTooltip:AddLine("Левый клик — главное окно")
+        if unread > 0 then
+            GameTooltip:AddLine(("Непрочитанных сообщений: %d"):format(unread), 1, 0.45, 0.3)
+            GameTooltip:AddLine("Левый клик — открыть сообщения")
+        else
+            GameTooltip:AddLine("Левый клик — главное окно")
+        end
         GameTooltip:AddLine("Правый клик — набор в гильдию")
         GameTooltip:AddLine("Перетащите, чтобы переместить кнопку")
         GameTooltip:Show()

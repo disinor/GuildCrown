@@ -44,7 +44,7 @@ FireEvent("PLAYER_LOGIN")
 FireEvent("PLAYER_ENTERING_WORLD", true, false)
 FireEvent("GUILD_ROSTER_UPDATE")
 RunTimers()
-for _, key in ipairs({ "home", "guild", "statics", "raids", "groups", "polls", "events", "recruit", "stats", "settings" }) do
+for _, key in ipairs({ "home", "guild", "messages", "statics", "raids", "groups", "polls", "events", "recruit", "stats", "settings" }) do
   try("page " .. key, function() ns.OpenMain(key) end)
   RunTimers()
 end

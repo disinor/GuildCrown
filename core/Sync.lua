@@ -109,6 +109,12 @@ function Sync.Get(coll, id)
     if rec and not rec.x then return rec.d, rec end
 end
 
+-- The stored record itself, a deleted one ({ v, a, x = true }) included.
+function Sync.Raw(coll, id)
+    local records = CollectionStore(coll)
+    return records and records[id]
+end
+
 -- Iterates live records: for id, data, rec in Sync.Each(coll)
 function Sync.Each(coll)
     local records = CollectionStore(coll) or {}

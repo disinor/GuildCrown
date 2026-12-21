@@ -3,7 +3,7 @@
 ## Notes-ruRU: Управление гильдией: состав, права по рангам, набор игроков. Команда /gcrown.
 ## Notes: Guild management: roster, rank rights, recruiting. Open with /gcrown.
 ## IconTexture: Interface\AddOns\GuildCrown\icon
-## Version: 1.25.2
+## Version: 1.26.0
 ## SavedVariables: GuildCrownSync
 ## SavedVariablesPerCharacter: GuildCrownDB
 
@@ -32,6 +32,7 @@ core\Audience.lua
 core\Polls.lua
 core\Events.lua
 core\Announce.lua
+core\Messages.lua
 core\Stats.lua
 core\GearScore.lua
 core\ApiProbe.lua
@@ -53,6 +54,7 @@ ui\Glossary.lua
 ui\MainWindow.lua
 ui\PageHome.lua
 ui\PageGuild.lua
+ui\PageMessages.lua
 ui\PageRecruit.lua
 ui\PageStatics.lua
 ui\PageGroups.lua
