@@ -84,16 +84,19 @@ local function People(id, d)
     local list = {}
     local seen = {}
     local total = R.Duration(d)
+    local facts = d.st == "done" and ns.Attendance.RaidFacts(d) or {}
     for _, name in ipairs(R.People(d)) do
         seen[name] = true
         local sec = R.Presence(d, name)
         local state
         if R.InRaidNow(d, name) then state = "in"
         elseif R.IsBench(d, name) and sec == 0 then state = "bench"
-        elseif sec > 0 then state = "left"
+        elseif sec > 0 then state = (d.st == "done") and "was" or "left"
         else state = "none" end
+        if state == "none" and R.IsExcused(d, name) then state = "excused" end
+        local f = facts[name] or {}
         list[#list + 1] = { name = name, sec = sec, share = total > 0 and sec / total or 0, state = state,
-            bench = R.IsBench(d, name) }
+            bench = R.IsBench(d, name), late = f.late and not f.bench, early = f.early and not f.bench }
     end
     local st = d.s and ns.Statics.Get(d.s)
     if st then
@@ -104,7 +107,7 @@ local function People(id, d)
             end
         end
     end
-    local order = { ["in"] = 0, left = 1, bench = 2, none = 3 }
+    local order = { ["in"] = 0, was = 1, left = 1, bench = 2, excused = 3, none = 4 }
     table.sort(list, function(a, b)
         if order[a.state] ~= order[b.state] then return order[a.state] < order[b.state] end
         if a.sec ~= b.sec then return a.sec > b.sec end
@@ -114,8 +117,9 @@ local function People(id, d)
 end
 
 local STATE_TEXT = {
-    ["in"] = Colored("в рейде", C.green), left = Colored("вышел", C.yellow),
+    ["in"] = Colored("в рейде", C.green), left = Colored("вышел", C.yellow), was = Colored("был", C.green),
     bench = Colored("резерв", C.text), none = Colored("не пришёл", C.red),
+    excused = Colored("уважительно", C.dim),
 }
 
 local function FillPerson(row, p)
@@ -125,7 +129,11 @@ local function FillPerson(row, p)
     row.name:SetTextColor(UI.Unpack(m and UI.ClassColor(m.classFile) or C.text))
     row.time:SetText((p.sec > 0 or p.state == "in") and DurText(p.sec) or "—")
     row.share:SetText(p.sec > 0 and (math.floor(p.share * 100 + 0.5) .. "%") or "")
-    row.state:SetText(STATE_TEXT[p.state] .. (p.bench and p.state ~= "bench" and Colored(", резерв", C.dim) or ""))
+    local tags = {}
+    if p.bench and p.state ~= "bench" then tags[#tags + 1] = "резерв" end
+    if p.late then tags[#tags + 1] = "опоздал" end
+    if p.early then tags[#tags + 1] = "ушёл раньше" end
+    row.state:SetText(STATE_TEXT[p.state] .. (#tags > 0 and Colored(", " .. table.concat(tags, ", "), C.dim) or ""))
 end
 
 local function PersonMenu(row)
@@ -140,6 +148,15 @@ local function PersonMenu(row)
     else
         items[#items + 1] = { text = "В резерв", func = function()
             Result(R.SetBench(id, name, true), nil, name .. " в резерве.")
+        end }
+    end
+    if R.IsExcused(d, name) then
+        items[#items + 1] = { text = "Снять уважительную причину", func = function()
+            Result(R.SetExcused(id, name, false), nil, "Отметка снята: " .. name .. ".")
+        end }
+    elseif R.Presence(d, name) == 0 then
+        items[#items + 1] = { text = "Отсутствует по уважительной причине", func = function()
+            Result(R.SetExcused(id, name, true), nil, name .. ": уважительная причина.")
         end }
     end
     if name ~= d.lead and ns.Perms.Can(name, "raids") then
@@ -180,9 +197,10 @@ local function UpdateButtons(id, d)
         finish = can and (st == "live" or st == "pause"), cancel = can and st == "plan",
         edit = can and (st == "plan" or st == "live" or st == "pause"),
         delete = can and (st == "done" or st == "cancel"),
+        export = st == "done",
     }
     local x = 0
-    for _, key in ipairs({ "start", "pause", "resume", "finish", "edit", "cancel", "delete" }) do
+    for _, key in ipairs({ "start", "pause", "resume", "finish", "edit", "cancel", "export", "delete" }) do
         local b = view.buttons[key]
         b:SetShown(show[key] and true or false)
         if show[key] then
@@ -221,7 +239,7 @@ local function UpdateDetail()
     end
     view.counts:SetText(("В рейде сейчас: %d   Было всего: %d   В резерве: %d"):format(inNow, ever, #d.bench))
     view.bosses:SetText(BossText(d))
-    view.note:SetText(d.note ~= "" and ("Заметка: " .. d.note) or "")
+    view.note:SetText((d.note or "") ~= "" and ("Заметка: " .. d.note) or "")
     view.people:SetItems(people)
     local live = d.st == "live" and d.lead == ns.PlayerName()
     view.hint:SetText(live and "Учёт ведёт ваш клиент: держите игру открытой до конца рейда."
@@ -414,9 +432,37 @@ local function ActionButton(key, w, label, style, glyph, fn)
     view.buttons[key] = b
 end
 
-ns.Pages.raids = {
-    Build = function(page)
-        UI.PageTitle(page, "Рейды")
+local TABS = {
+    { key = "sessions", label = "Рейды" },
+    { key = "attendance", label = "Посещаемость" },
+    { key = "history", label = "История" },
+}
+view.tabs = {}
+-- Other files add tabs: ns.RaidTabs[key] = { Build = fn(frame), Refresh = fn() }
+ns.RaidTabs = ns.RaidTabs or {}
+
+function view.ShowTab(key)
+    view.tab = key
+    for _, info in ipairs(TABS) do
+        view.subs[info.key]:SetShown(info.key == key)
+        local b = view.tabButtons[info.key]
+        b.sel:SetShown(info.key == key)
+        b.text:SetTextColor(UI.Unpack(info.key == key and C.gold or C.text))
+    end
+    if key == "sessions" then
+        view.Refresh()
+    elseif ns.RaidTabs[key] then
+        ns.RaidTabs[key].Refresh()
+    end
+end
+
+-- Opens a raid's card on the first tab.
+function view.OpenRaid(id)
+    view.selected = id
+    view.ShowTab("sessions")
+end
+
+local function BuildSessions(page)
         local w, h = page:GetWidth(), page:GetHeight()
         local top = 38
         local lw = 270
@@ -476,6 +522,10 @@ ns.Pages.raids = {
         ActionButton("cancel", 110, "Отменить", "danger", "close", function()
             UI.Confirm("Отменить запланированный рейд?", "Отменить рейд",
                 function() Result(R.Cancel(view.selected), nil, "Рейд отменён.") end)
+        end)
+        ActionButton("export", 110, "Экспорт", "dark", nil, function()
+            local rd = R.Get(view.selected)
+            if rd then UI.CopyWindow("Рейд: " .. rd.n, ns.RaidHistory.RaidText(rd)) end
         end)
         ActionButton("delete", 110, "Удалить", "danger", "trash", function()
             UI.Confirm("Удалить рейд из истории у всех? Это не отменить.", "Удалить",
@@ -545,17 +595,47 @@ ns.Pages.raids = {
                 UpdateDetail()
             end
         end)
-        view.Refresh()
+end
+
+ns.Pages.raids = {
+    Build = function(page)
+        UI.PageTitle(page, "Рейды")
+        view.subs, view.tabButtons = {}, {}
+        local x = 0
+        for i = #TABS, 1, -1 do
+            local info = TABS[i]
+            local sub = CreateFrame("Frame", nil, page)
+            sub:SetPoint("TOPLEFT")
+            sub:SetSize(page:GetWidth(), page:GetHeight())
+            sub:Hide()
+            view.subs[info.key] = sub
+            local b = UI.Button(page, 140, 26, info.label, "dark")
+            b:SetPoint("TOPRIGHT", -x, -2)
+            b.sel = UI.Solid(b, "BORDER", 1, 0.75, 0.3, 0.22)
+            b.sel:SetPoint("TOPLEFT", 2, -2)
+            b.sel:SetPoint("BOTTOMRIGHT", -2, 2)
+            b:SetScript("OnClick", function() view.ShowTab(info.key) end)
+            view.tabButtons[info.key] = b
+            x = x + 146
+        end
+        BuildSessions(view.subs.sessions)
+        for key, tab in pairs(ns.RaidTabs) do tab.Build(view.subs[key]) end
+        view.ShowTab("sessions")
     end,
     OnShow = function()
         Status("")
-        view.Refresh()
+        view.ShowTab(view.tab or "sessions")
     end,
 }
 
 local function Changed(coll)
-    if coll and coll ~= R.COLL and coll ~= ns.Statics.COLL then return end
-    if ns.IsPageShown("raids") then view.Refresh() end
+    if coll and coll ~= R.COLL and coll ~= ns.Statics.COLL and coll ~= ns.Attendance.CFG then return end
+    if not ns.IsPageShown("raids") or not view.subs then return end
+    if view.tab == "sessions" or not view.tab then
+        view.Refresh()
+    elseif ns.RaidTabs[view.tab] then
+        ns.RaidTabs[view.tab].Refresh()
+    end
 end
 ns.Listen("SYNC_CHANGED", Changed)
 ns.Listen("RAID_CHANGED", function() Changed() end)

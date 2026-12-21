@@ -11,6 +11,7 @@
 --   p      [name] = "a-b,c-d,e-"      presence in the raid group while online,
 --                                     seconds from t0; "e-" = still in the raid
 --   bench  { name, ... }              the reserve
+--   ex     { name, ... }              absent for a reason the lead accepted
 --   k      { { encounterID, seconds from t0, 1 = kill | 0 = wipe, boss name } }
 --
 -- Only the lead writes the record (the guild master may too, and can hand it
@@ -64,6 +65,10 @@ function R.Valid(d)
     end
     if #d.bench > 40 or #d.k > 60 then return false end
     for _, name in ipairs(d.bench) do if type(name) ~= "string" then return false end end
+    if d.ex ~= nil then
+        if type(d.ex) ~= "table" or #d.ex > 40 then return false end
+        for _, name in ipairs(d.ex) do if type(name) ~= "string" then return false end end
+    end
     for _, k in ipairs(d.k) do
         if type(k) ~= "table" or type(k[1]) ~= "number" or type(k[2]) ~= "number" then return false end
     end
@@ -192,6 +197,9 @@ function R.People(d)
     for _, name in ipairs(d.bench) do
         if not seen[name] then seen[name] = true list[#list + 1] = name end
     end
+    for _, name in ipairs(d.ex or {}) do
+        if not seen[name] then seen[name] = true list[#list + 1] = name end
+    end
     table.sort(list)
     return list
 end
@@ -255,6 +263,10 @@ local function Copy(d)
     for i, n in ipairs(d.bench) do c.bench[i] = n end
     c.k = {}
     for i, k in ipairs(d.k) do c.k[i] = { k[1], k[2], k[3], k[4] } end
+    if d.ex then
+        c.ex = {}
+        for i, n in ipairs(d.ex) do c.ex[i] = n end
+    end
     return c
 end
 
@@ -335,6 +347,25 @@ function R.SetBench(id, name, on)
     for i, n in ipairs(d.bench) do if n == name then found = i end end
     if on and not found then d.bench[#d.bench + 1] = name end
     if not on and found then table.remove(d.bench, found) end
+    return Store(id, d)
+end
+
+function R.IsExcused(d, name)
+    for _, n in ipairs(d.ex or {}) do if n == name then return true end end
+    return false
+end
+
+-- Marks an absence as excused (warned in advance, a reason the lead accepts).
+function R.SetExcused(id, name, on)
+    local d = R.Get(id)
+    if not d or not R.CanRun(d) then return false, "Только лидер рейда может отмечать уважительные причины." end
+    d = Editable(id, d)
+    d.ex = d.ex or {}
+    local found
+    for i, n in ipairs(d.ex) do if n == name then found = i end end
+    if on and not found then d.ex[#d.ex + 1] = name end
+    if not on and found then table.remove(d.ex, found) end
+    if #d.ex == 0 then d.ex = nil end
     return Store(id, d)
 end
 
