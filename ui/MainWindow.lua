@@ -21,6 +21,7 @@ local MENU = {
     { key = "home", glyph = "home", label = "Главная" },
     { key = "guild", glyph = "shield", label = "Гильдия" },
     { key = "statics", glyph = "swords", label = "Статики" },
+    { key = "raids", glyph = "crown", label = "Рейды" },
     { key = "groups", glyph = "search", label = "Группы" },
     { key = "polls", glyph = "poll", label = "Опросы" },
     { key = "events", glyph = "calendar", label = "События" },

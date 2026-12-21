@@ -94,6 +94,25 @@ function Roster.Get(name)
     return Roster.members[ns.ShortName(name) or ""]
 end
 
+-- The guild member behind a unit ("raid3", "party1"): by GUID, else by the
+-- name, else by a unique "first name + surname" match. Nil for non-members.
+function Roster.FindUnit(unit)
+    local guid = UnitGUID and UnitGUID(unit)
+    local name = GetUnitName and GetUnitName(unit, true) or UnitName(unit)
+    if type(name) ~= "string" then return nil end
+    local direct = Roster.Get(name)
+    if direct and (not guid or not direct.guid or direct.guid == guid) then return direct end
+    local first = ns.ShortName(name)
+    local found
+    for _, m in ipairs(Roster.list or {}) do
+        if guid and m.guid == guid then return m end
+        if first and m.name:sub(1, #first + 1) == first .. " " then
+            if found then found = false else found = found == nil and m or found end
+        end
+    end
+    return found or nil
+end
+
 function Roster.IsMember(name)
     return Roster.Get(name) ~= nil
 end
