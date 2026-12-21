@@ -152,7 +152,11 @@ for _, r in ipairs(v.list.rows) do if r:IsShown() and r.item then print("  ", r.
 check(#v.list.items == 3, "three records (two given, one pending)")
 L.Cancel(id3); v.Refresh()
 check(#v.list.items == 2, "cancelled failed hand-over leaves no record")
-v.itemBox:SetText(Link(1002)); v.gpBox:SetText("33"); v.setBtn:GetScript("OnClick")(v.setBtn)
+_G.GetCursorInfo = function() return "item", 1002, Link(1002) end
+local cleared = false; _G.ClearCursor = function() cleared = true end
+v.itemBox:GetScript("OnReceiveDrag")(v.itemBox)
+check(v.itemBox:GetText() == Link(1002) and cleared, "dragged item into the box")
+v.gpBox:SetText("33"); v.setBtn:GetScript("OnClick")(v.setBtn)
 check(P.Price(1002) == 33, "price from the tab")
 -- settings
 check(P.SaveConfig({ scale = 50, bis = 100, ms = 90, up = 50, os = 20, timer = 30, announce = false }), "loot settings")

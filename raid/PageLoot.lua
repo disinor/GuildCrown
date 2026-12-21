@@ -21,17 +21,42 @@ local function Status(text, good)
     v.status:SetTextColor(UI.Unpack(good and C.green or C.red))
 end
 
--- Shift-click on an item puts its link into the focused link box.
+-- Shift-click on an item puts its link into the focused link box. Clients
+-- route it through ChatEdit_InsertLink or ChatFrameUtil.InsertLink: both
+-- are hooked. Dragging an item onto the box works too.
 local linkBoxes = {}
-if hooksecurefunc and ChatEdit_InsertLink then
-    hooksecurefunc("ChatEdit_InsertLink", function(link)
-        for _, box in ipairs(linkBoxes) do
-            if box:IsVisible() and box:HasFocus() and type(link) == "string" and link:find("item:") then
-                box:SetText(link)
-                return
-            end
+
+local function InsertLink(link)
+    if type(link) ~= "string" or not link:find("item:") then return end
+    for _, box in ipairs(linkBoxes) do
+        if box:IsVisible() and box:HasFocus() then
+            box:SetText(link)
+            box:SetCursorPosition(0)
+            return
         end
-    end)
+    end
+end
+
+if hooksecurefunc then
+    if ChatEdit_InsertLink then hooksecurefunc("ChatEdit_InsertLink", InsertLink) end
+    if ChatFrameUtil and ChatFrameUtil.InsertLink then hooksecurefunc(ChatFrameUtil, "InsertLink", InsertLink) end
+end
+
+-- A link box: takes shift-clicked and dragged items.
+local function LinkBox(box)
+    linkBoxes[#linkBoxes + 1] = box
+    local function Drop(self)
+        if not GetCursorInfo then return end
+        local kind, _, link = GetCursorInfo()
+        if kind == "item" and type(link) == "string" then
+            self:SetText(link)
+            self:SetCursorPosition(0)
+            ClearCursor()
+        end
+    end
+    box:SetScript("OnReceiveDrag", Drop)
+    box:HookScript("OnMouseDown", Drop)
+    return box
 end
 
 local function ItemName(id, link)
@@ -299,9 +324,9 @@ ns.RaidTabs.loot = {
         local own = Text(right, 12, C.gold)
         own:SetPoint("TOPLEFT", 12, -88)
         own:SetText("Свои цены гильдии")
-        v.itemBox = UI.EditBox(right, rw - 130, 24, "ссылка (Shift+клик) или номер")
+        v.itemBox = UI.EditBox(right, rw - 130, 24, "Shift+клик или перетащите предмет")
         v.itemBox:SetPoint("TOPLEFT", 12, -108)
-        linkBoxes[#linkBoxes + 1] = v.itemBox
+        LinkBox(v.itemBox)
         v.gpBox = UI.EditBox(right, 56, 24, "GP")
         v.gpBox:SetPoint("LEFT", v.itemBox, "RIGHT", 6, 0)
         v.gpBox:SetMaxLetters(6)
