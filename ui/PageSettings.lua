@@ -211,6 +211,13 @@ local function BuildSyncPanel(page, y, w, h)
         ns.Sync.SendHello()
     end)
     UI.Tooltip(b, "Сверить сейчас", "Спросить у игроков с аддоном, нет ли у них более свежих данных.")
+    local auto = UI.Toggle(p, ns.AutoInspect.IsOn(), function(on) ns.AutoInspect.SetOn(on) end)
+    auto:SetPoint("BOTTOMRIGHT", -12, 14)
+    local autoLabel = Text(p, 13, C.text)
+    autoLabel:SetPoint("RIGHT", auto, "LEFT", -8, 0)
+    autoLabel:SetText("Автоосмотр согильдейцев")
+    UI.Tooltip(auto, "Автоосмотр", "Вне боя осматривать согильдейцев рядом, чтобы узнать ГС тех, у кого нет аддона: "
+        .. "цель, игрок под курсором, группа, рейд и видимые индикаторы здоровья. Каждого не чаще раза в 3 часа. Результат виден всей гильдии.")
 end
 
 local function BuildWindowPanel(page, x, y, w, h)

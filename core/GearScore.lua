@@ -4,8 +4,9 @@
 -- Where the scores come from:
 --   * every copy of GuildCrown scores its own character and shares it through
 --     the "gs" sync collection (one record per character, keyed by name);
---   * players without the addon are scored when they are inspected (another
---     GS addon inspects on mouse-over); those scores stay local.
+--   * players without the addon are scored when they are inspected (by
+--     core/AutoInspect.lua, by hand or by another addon); those are shared
+--     through "gsi" (id = the inspected player, data { s, i, t = when }).
 
 local _, ns = ...
 
@@ -13,6 +14,9 @@ local GS = {}
 ns.GS = GS
 
 GS.COLL = "gs"
+GS.INSPECTED = "gsi"
+GS.FRESH = 3 * 3600            -- an inspected score this old is taken again
+local SHARE_GAP = 60           -- at most one new score of the same player a minute
 local PUBLISH_DELAY = 5        -- seconds after a gear change
 local PUBLISH_MIN_GAP = 60     -- at most one broadcast a minute
 local floor = math.floor
@@ -130,6 +134,15 @@ ns.Sync.Register(GS.COLL, {
     end,
 })
 
+-- Anyone may report the inspected score of any other member.
+ns.Sync.Register(GS.INSPECTED, {
+    openRelay = true,
+    canWrite = function(author, data, _, id)
+        return ns.Roster.IsMember(author) and ns.Roster.IsMember(id) and ValidData(data)
+            and data.s > 0 and type(data.t) == "number" and data.t > 0 and data.t <= ns.Now() + 600
+    end,
+})
+
 local function SeenStore()
     local key = ns.GuildKey()
     if not key or type(GuildCrownSync) ~= "table" then return nil end
@@ -138,14 +151,28 @@ local function SeenStore()
     return GuildCrownSync.gsSeen[key]
 end
 
+-- The latest inspected score of a member, our own or a shared one:
+-- { s, i, t, partial } or nil. A partial one counts only when there is no other.
+function GS.Seen(name)
+    local seen = SeenStore()
+    local own, shared = seen and seen[name], (ns.Sync.Get(GS.INSPECTED, name))
+    if own and shared then return (own.partial or shared.t >= own.t) and shared or own end
+    return own or shared
+end
+
+-- Does the player's own copy of the addon tell their score? It is always
+-- current then: it is sent again whenever the gear changes.
+function GS.IsOwn(name)
+    return ns.Sync.Get(GS.COLL, name) ~= nil and ns.AddonUsers.Uses(name)
+end
+
 -- score, ilvl, source ("addon" | "inspect"), time — or nil.
 function GS.Get(name)
     if not name then return nil end
     local d, rec = ns.Sync.Get(GS.COLL, name)
-    local seen = SeenStore()
-    local s = seen and seen[name]
+    local s = GS.Seen(name)
     local addonTime = d and floor(rec.v / 1000) or 0
-    if s and s.t > addonTime then return s.s, s.i, "inspect", s.t end
+    if s and s.t > addonTime and not GS.IsOwn(name) then return s.s, s.i, "inspect", s.t end
     if d then return d.s, d.i, "addon", addonTime end
 end
 
@@ -162,6 +189,7 @@ local QUALITY = {
 local function Bracket()
     local best = 0
     for _, d in ns.Sync.Each(GS.COLL) do if d.s > best then best = d.s end end
+    for _, d in ns.Sync.Each(GS.INSPECTED) do if d.s > best then best = d.s end end
     local seen = SeenStore()
     if seen then for _, s in pairs(seen) do if s.s > best then best = s.s end end end
     local size = math.ceil(best / 5.5 / 25) * 25
@@ -243,6 +271,8 @@ end)
 local UNITS = { "target", "mouseover", "focus" }
 for i = 1, 4 do UNITS[#UNITS + 1] = "party" .. i end
 for i = 1, 40 do UNITS[#UNITS + 1] = "raid" .. i end
+for i = 1, 40 do UNITS[#UNITS + 1] = "nameplate" .. i end
+GS.UNITS = UNITS
 
 local function UnitByGuid(guid)
     for _, unit in ipairs(UNITS) do
@@ -273,7 +303,10 @@ local function Capture(guid, attempt)
     if score <= 0 then return end
     local seen = SeenStore()
     if not seen then return end
-    seen[m.name] = { s = score, i = ilvl, t = ns.Now() }
+    -- Some items never loaded: too low, so it does not replace a full score.
+    local old = seen[m.name]
+    if not complete and old and not old.partial then return end
+    seen[m.name] = { s = score, i = ilvl, t = ns.Now(), partial = not complete or nil }
     ns.Fire("GS_CHANGED", m.name)
 end
 
@@ -284,6 +317,41 @@ ns.On("INSPECT_READY", function(guid)
     Capture(guid, 0)
 end)
 
+-- Is our score of this member news for the guild: the first one, a changed one,
+-- or the same after the shared one went stale?
+local function IsNews(name, s)
+    if s.partial or not ns.Roster.IsMember(name) or GS.IsOwn(name) then return false end
+    local d, rec = ns.Sync.Get(GS.INSPECTED, name)
+    if not d then return true end
+    if s.t <= d.t then return false end
+    if s.t - d.t >= GS.FRESH then return true end
+    return (s.s ~= d.s or s.i ~= d.i) and ns.Now() - rec.v / 1000 >= SHARE_GAP
+end
+
+-- Tells the guild one inspected score at a time.
+function GS.ShareNext()
+    local seen = SeenStore()
+    if not seen or not ns.Roster.loaded then return end
+    for name, s in pairs(seen) do
+        if IsNews(name, s) then
+            ns.Sync.Put(GS.INSPECTED, name, { s = s.s, i = s.i, t = s.t })
+            return
+        end
+    end
+end
+
+-- Starts a minute after login, when the others have sent what they know.
+local sharing = false
+ns.Listen("ROSTER", function()
+    if sharing or not ns.Roster.loaded then return end
+    sharing = true
+    C_Timer.After(60, function() C_Timer.NewTicker(5, function() GS.ShareNext() end) end)
+end)
+
+ns.Listen("SYNC_CHANGED", function(coll, id)
+    if coll == GS.INSPECTED then ns.Fire("GS_CHANGED", id) end
+end)
+
 -- Forget inspected scores of players who left the guild.
 ns.Listen("ROSTER", function()
     local seen = SeenStore()
@@ -291,4 +359,5 @@ ns.Listen("ROSTER", function()
     for name in pairs(seen) do
         if not ns.Roster.IsMember(name) then seen[name] = nil end
     end
+    ns.Sync.Forget(GS.INSPECTED, function(name) return not ns.Roster.IsMember(name) end)
 end)
