@@ -12,8 +12,8 @@ local state = { onlineOnly = true, sortKey = "name", sortDesc = false, search = 
 local view = {}
 local UpdateCard -- defined with the member card below
 
--- x, w: the usual place; sx, sw: with the "Наиграно" column, which only players
--- with the right to see the statistics have.
+-- x, w: the usual place; sx, sw: with the "Наиграно" and "30 дней" columns, which
+-- only players with the right to see the statistics have.
 local COLUMNS = {
     { key = "name", label = "Имя", x = 30, w = 142, sx = 30, sw = 126 },
     { key = "level", label = "Ур.", x = 176, w = 30, sx = 160, sw = 26 },
@@ -21,8 +21,8 @@ local COLUMNS = {
     { key = "class", label = "Класс", x = 256, w = 84, sx = 232, sw = 74 },
     { key = "rank", label = "Ранг", x = 344, w = 94, sx = 310, sw = 70 },
     { key = "online", label = "Наиграно", sx = 384, sw = 74 },
-    { key = "visit", label = "Вход", x = 442, w = 62, sx = 462, sw = 58 },
-    { key = "zone", label = "Где / когда был", x = 508, w = 122, sx = 524, sw = 104 },
+    { key = "month", label = "30 дней", sx = 462, sw = 58 },
+    { key = "zone", label = "Где / когда был", x = 442, w = 188, sx = 524, sw = 104 },
     { key = "note", label = "Заметка", x = 634, w = 76, sx = 632, sw = 78 },
 }
 
@@ -30,7 +30,7 @@ local function SortValue(m, key)
     if key == "level" then return m.level end
     if key == "gs" then return ns.GS.Get(m.name) or -1 end
     if key == "online" then return ns.Playtime.Shown(m) or -1 end
-    if key == "visit" then return ns.Visits.SortValue(m) end
+    if key == "month" then return ns.Playtime.Minutes(m) end
     if key == "class" then return m.className:lower() end
     if key == "rank" then return m.rankIndex end
     if key == "zone" then
@@ -304,7 +304,7 @@ local function FillRow(row, m)
     cells.level:SetText(m.level)
     cells.gs:SetText(ns.GS.Text(m.name))
     cells.online:SetText(ns.Stats.CanSee() and ns.Playtime.ShownText(m) or "")
-    cells.visit:SetText(ns.Visits.Text(m))
+    cells.month:SetText(ns.Stats.CanSee() and ns.Playtime.Text(m) or "")
     cells.class:SetText(m.className)
     cells.class:SetTextColor(UI.Unpack(m.online and UI.ClassColor(m.classFile) or C.dim))
     cells.rank:SetText(m.rank)
@@ -316,14 +316,14 @@ local function FillRow(row, m)
     row.selected:SetShown(state.selected == m.name)
 end
 
--- Puts the columns in place, with or without "Наиграно".
+-- Puts the columns in place, with or without the time played.
 local function Layout()
     if not view.list then return end
     local wide = ns.Stats.CanSee()
     if view.wide == wide then return end
     view.wide = wide
     view.timeMode:SetShown(wide)
-    if not wide and state.sortKey == "online" then state.sortKey, state.sortDesc = "name", false end
+    if not wide and (state.sortKey == "online" or state.sortKey == "month") then state.sortKey, state.sortDesc = "name", false end
     for _, h in ipairs(view.headers) do
         local col = h.col
         local x, w = wide and col.sx or col.x, wide and col.sw or col.w
@@ -392,7 +392,7 @@ ns.Pages.guild = {
                 if state.sortKey == col.key then
                     state.sortDesc = not state.sortDesc
                 else
-                    state.sortKey, state.sortDesc = col.key, col.key == "level" or col.key == "gs" or col.key == "online" or col.key == "visit"
+                    state.sortKey, state.sortDesc = col.key, col.key == "level" or col.key == "gs" or col.key == "online" or col.key == "month"
                 end
                 Update()
             end)
@@ -402,9 +402,9 @@ ns.Pages.guild = {
                         .. " Что показывать, выбирают в списке над таблицей. Подробности — при наведении на игрока."
                 end)
             end
-            if col.key == "visit" then
-                UI.Tooltip(h, "Вход и выход", "«с 19:20» — в игре с этого времени, «до 18:05» — вышел в это время. "
-                    .. "Если не сегодня, показана дата. Время записывается, пока в игре есть кто-то с GuildCrown 1.40 или новее.")
+            if col.key == "month" then
+                UI.Tooltip(h, "30 дней", "Время в игре, записанное за последние 30 дней, как в «Статистика» > «Время». "
+                    .. "Последние входы и выходы — в карточке игрока и при наведении на него.")
             end
             view.headers[#view.headers + 1] = h
         end

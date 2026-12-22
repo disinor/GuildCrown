@@ -81,8 +81,7 @@ check("never had it", A.State(RY) == nil)
 
 -- pages
 ns.OpenMain("guild"); local g = ns.GuildView
-for _, h in ipairs(g.headers) do if h.key == "visit" then h:GetScript("OnClick")(h) check("column", h:IsShown()) end end
-check("sorted: online first", g.list.items[1].online)
+for _, h in ipairs(g.headers) do check("no login column", h.key ~= "visit") end
 g.Select(M(OF)); check("card: silent, visits", g.Card().addon:GetText():find("не отвечает", 1, true) and g.Card().visits:GetText() == V.Describe(M(OF)))
 g.Select(M(GM)); check("card: own login", g.Card().visits:GetText():find("Вошёл", 1, true) and g.Card().addon:GetText():find("включён", 1, true))
 ns.OpenMain("stats"); local v = ns.StatsView; v.tabButtons.addon:GetScript("OnClick")(v.tabButtons.addon)

@@ -158,6 +158,14 @@ ns.OpenMain("guild")
 check("guild starts with /played", header().text:GetText() == "Наиграно" and g.timeMode:IsShown())
 T.SetMode("rec"); ns.Fire("ROSTER")
 check("guild shows the recorded one", header().text:GetText() == "Записано" and g.list.rows[1].cells.online:GetText() == T.RecordedText(g.list.items[1]))
+for _ = 1, 6 do NOW = NOW + 60; T.Tick() end; T.Save(); T.SumUp(); ns.Fire("ROSTER") -- the clock went 45 days on above
+local month; for _, h in ipairs(g.headers) do if h.key == "month" then month = h end end
+month:GetScript("OnClick")(month)
+local top = g.list.items[1]
+check("30 days on the guild page", month:IsShown() and month.text:GetText() == "30 дней" and T.Minutes(top) > 0
+    and g.list.rows[1].cells.month:GetText() == T.Format(T.Get(top).month))
+for i = 2, #g.list.items do check("most time first " .. i, T.Minutes(g.list.items[i - 1]) >= T.Minutes(g.list.items[i])) end
 ns.Stats.CanSee = function() return false end; ns.Fire("PERMS"); check("no right, no switch", not g.timeMode:IsShown())
+check("no right, no 30 days", not month:IsShown() and not g.list.rows[1].cells.month:IsShown() and g.list.rows[1].cells.month:GetText() == "")
 ns.Stats.CanSee = can; ns.Fire("PERMS")
 print("ERRORS", ERRORS)
