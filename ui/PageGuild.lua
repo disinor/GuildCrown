@@ -44,11 +44,11 @@ end
 
 local function Filtered()
     local items = {}
-    local needle = state.search:lower()
+    local needle = ns.Lower(state.search)
     for _, m in ipairs(ns.Roster.list) do
         if (not state.onlineOnly or m.online)
-            and (needle == "" or m.name:lower():find(needle, 1, true)
-                or m.note:lower():find(needle, 1, true) or m.rank:lower():find(needle, 1, true)) then
+            and (needle == "" or ns.Lower(m.name):find(needle, 1, true)
+                or ns.Lower(m.note):find(needle, 1, true) or ns.Lower(m.rank):find(needle, 1, true)) then
             items[#items + 1] = m
         end
     end

@@ -126,7 +126,9 @@ function view.UpdateDetail()
         :format(n.Y, n.L, n.N, n.none))
     local wait = ns.Whisper.Waiting("event|" .. id)
     view.countsNote:SetText(wait > 0 and (Tr["спрошены шёпотом: "] .. wait) or "")
-    view.signups:SetItems(list)
+    local found = view.search:Filter(list)
+    view.signups:SetItems(found)
+    view.signupsEmpty:SetShown(#found == 0 and view.search:Active())
 end
 
 ---------------------------------------------------------------------------
@@ -587,15 +589,19 @@ ns.Pages.events = {
         view.countsNote = Text(d, 11, C.dim)
         view.countsNote:SetPoint("LEFT", view.counts, "RIGHT", 12, 0)
 
-        local srows = math.max(3, math.floor((h - 38 - 176 - 10) / 22))
+        local srows = math.max(3, math.floor((h - 38 - 200 - 10) / 22))
         view.signups = UI.ScrollList(d, srows, 22, function(row)
             row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
             row.name = Text(row, 12, C.text)
-            row.name:SetPoint("LEFT", 6, 0)
-            row.name:SetWidth(200)
+            row.name:SetPoint("LEFT", 28, 0)
+            row.name:SetWidth(178)
             row.name:SetWordWrap(false)
             row.answer = Text(row, 12, C.dim)
             row.answer:SetPoint("LEFT", 210, 0)
+            row.level = Text(row, 12, C.dim)
+            row.level:SetPoint("LEFT", 6, 0)
+            row.level:SetWidth(20)
+            row.level:SetWordWrap(false)
             row.info = Text(row, 11, C.dim)
             row.info:SetPoint("LEFT", 320, 0)
             row.info:SetPoint("RIGHT", -4, 0)
@@ -610,10 +616,17 @@ ns.Pages.events = {
             if m.online then row.name:SetTextColor(UI.Unpack(color))
             else row.name:SetTextColor(color[1] * 0.55, color[2] * 0.55, color[3] * 0.55) end
             row.answer:SetText(item.r and Colored(item.r) or "—")
-            row.info:SetText(("%d |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t %s"):format(m.level, ns.Sync.HasAddon(item.name) and Tr["с аддоном"]
-                or (m.online and Tr["в сети"] or (m.lastOnlineText or ""))))
+            row.level:SetText(m.level)
+            row.info:SetText(ns.Sync.HasAddon(item.name) and Tr["с аддоном"]
+                or (m.online and Tr["в сети"] or (m.lastOnlineText or "")))
         end)
-        view.signups:SetPoint("TOPLEFT", 8, -176)
+        view.search = UI.NameSearch(d, 200, 22, function()
+            view.signups.offset = 0
+            view.UpdateDetail()
+        end)
+        view.search:SetPoint("TOPLEFT", 12, -172)
+        view.signupsEmpty = UI.EmptyText(d, Tr["Никого не найдено."], -206)
+        view.signups:SetPoint("TOPLEFT", 8, -200)
         view.signups:SetPoint("RIGHT", -8, 0)
 
         BuildForm(right)

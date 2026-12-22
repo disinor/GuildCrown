@@ -130,9 +130,14 @@ local function People(id, d)
         p.upcoming = d.st == "plan"
     end
     local order = { ["in"] = 0, was = 1, left = 1, bench = 2, excused = 3, none = 4 }
+    -- Those who are coming first, then late, static members without an answer, no answer, refused.
+    local answer = { Y = 0, L = 1, S = 2, N = 4 }
     table.sort(list, function(a, b)
+        local pa, pb = answer[a.plan] or 3, answer[b.plan] or 3
+        if a.upcoming and pa ~= pb then return pa < pb end
         if order[a.state] ~= order[b.state] then return order[a.state] < order[b.state] end
         if a.sec ~= b.sec then return a.sec > b.sec end
+        if pa ~= pb then return pa < pb end
         return a.name < b.name
     end)
     return list
@@ -286,7 +291,8 @@ local function UpdateDetail()
     view.counts:SetText((Tr["В рейде сейчас: %d   Было всего: %d   В резерве: %d"]):format(inNow, ever, #d.bench))
     view.bosses:SetText(BossText(d))
     view.note:SetText((d.note or "") ~= "" and (Tr["Заметка: "] .. d.note) or "")
-    view.people:SetItems(people)
+    view.people:SetItems(view.search:Filter(people))
+    view.peopleEmpty:SetShown(#view.people.items == 0 and view.search:Active())
     local ev = d.ev and ns.Events.Get(d.ev)
     local planLine = d.st ~= "plan" and ns.RaidReport.PlanLine(d)
     if d.st == "plan" and ev then
@@ -359,10 +365,13 @@ local function FormEvent()
     return d and ns.Events.CanManage(d) and not ns.Events.IsPast(d) and d or nil
 end
 
+-- A new sign-up starts with "level 60 and above"; the leader may change it.
+local NEW_LIMITS = { lo = 60 }
+
 -- Level and gear score belong to the sign-up: without one there is nothing to limit.
 local function UpdateLimits(load)
     local d = FormEvent()
-    if load then form.level:Set(d and d.aud) else form.level:Update() end
+    if load then form.level:Set(d and d.aud or form.eventValue == "new" and NEW_LIMITS or nil) else form.level:Update() end
     local on = d ~= nil or form.eventValue == "new"
     form.level:SetShown(on)
     for _, t in ipairs(form.limitLabels) do t:SetShown(on) end
@@ -635,6 +644,12 @@ local function BuildSessions(page)
         view.state:SetPoint("TOPLEFT", 12, -56)
         view.counts = Text(body, 12, C.text)
         view.counts:SetPoint("TOPLEFT", 12, -76)
+        view.search = UI.NameSearch(body, 140, 20, function()
+            view.people.offset = 0
+            UpdateDetail()
+        end)
+        view.search:SetPoint("TOPRIGHT", -12, -72)
+        view.peopleEmpty = UI.EmptyText(body, Tr["Никого не найдено."], -200)
 
         view.buttons = {}
         ActionButton("start", 110, Tr["Начать"], "green", "check", function()

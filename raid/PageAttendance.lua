@@ -162,9 +162,12 @@ function att.Refresh()
     end
     SortRows(rows)
     att.rows, att.count, att.label = rows, count, label
-    att.list:SetItems(rows)
-    att.empty:SetShown(#rows == 0)
-    att.empty:SetText(count == 0 and Tr["За этот период завершённых рейдов нет."] or Tr["Нет игроков для показа."])
+    att.search:SetShown(all)
+    local found = all and att.search:Filter(rows) or rows
+    att.list:SetItems(found)
+    att.empty:SetShown(#found == 0)
+    att.empty:SetText(count == 0 and Tr["За этот период завершённых рейдов нет."]
+        or #rows > 0 and Tr["Никого не найдено."] or Tr["Нет игроков для показа."])
     local r = A.Rules()
     att.summary:SetText((Tr["Рейдов: %d.  Рейд засчитан, если игрок был в нём от %d%% времени; опоздание - позже %d мин; "]
         .. Tr["резерв %s."]):format(count, r.share, r.late, r.bench and Tr["засчитывается"] or Tr["не засчитывается"])
@@ -260,7 +263,12 @@ ns.RaidTabs.attendance = {
 
         att.summary = Text(panel, 11, C.dim)
         att.summary:SetPoint("TOPLEFT", 12, -44)
-        att.summary:SetPoint("RIGHT", -12, 0)
+        att.summary:SetPoint("RIGHT", -184, 0)
+        att.search = UI.NameSearch(panel, 160, 22, function()
+            att.list.offset = 0
+            att.Refresh()
+        end)
+        att.search:SetPoint("TOPRIGHT", -12, -44)
         att.summary:SetJustifyH("LEFT")
         att.summary:SetWordWrap(true)
 

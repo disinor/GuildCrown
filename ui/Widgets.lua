@@ -430,6 +430,29 @@ function UI.EditBox(parent, w, h, placeholder)
     return box
 end
 
+-- Search by player name over a list of { name = ... } items.
+--   s = UI.NameSearch(parent, w, h, onChange, hint)   hint: a shorter one for a narrow box
+--   items = s:Filter(items)   nothing typed: the same items
+--   s:Active()                something is typed
+function UI.NameSearch(parent, w, h, onChange, hint)
+    local box = UI.EditBox(parent, w, h, hint or Tr["Поиск по имени"])
+    local function Needle()
+        return (ns.Lower(box:GetText() or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+    function box:Active() return Needle() ~= "" end
+    function box:Filter(items)
+        local needle = Needle()
+        if needle == "" then return items end
+        local found = {}
+        for _, item in ipairs(items) do
+            if ns.Lower(item.name):find(needle, 1, true) then found[#found + 1] = item end
+        end
+        return found
+    end
+    box:HookScript("OnTextChanged", onChange)
+    return box
+end
+
 function UI.ClassIcon(parent, classFile, size)
     local tex = parent:CreateTexture(nil, "ARTWORK")
     tex:SetSize(size, size)

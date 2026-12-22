@@ -33,6 +33,17 @@ ns.OpenMain("raids"); ns.RaidsView.ShowTab("sessions"); ns.RaidsView.OpenRaid(id
 local v = ns.RaidsView
 print("plan line:", v.plan:GetText())
 for _, row in ipairs(v.people.rows) do if row:IsShown() and row.p then print("  ", row.name:GetText(), row.state:GetText()) end end
+-- order of a planned raid: coming, late, no answer, refused
+local function Order()
+    v.OpenRaid(id)
+    local out = {}
+    for _, p in ipairs(v.people.items) do out[#out + 1] = p.name end
+    return table.concat(out, ",")
+end
+check(Order() == table.concat({ OF, GM, "Рядовой" }, ","), "refused last: " .. Order())
+E.Answer(ev, "Рядовой", "Y")
+check(Order() == table.concat({ "Рядовой", OF, GM }, ","), "coming first: " .. Order())
+E.Answer(ev, "Рядовой", "N")
 -- start, raid, finish
 check(R.Start(id), "start")
 check(R.Get(id).pl[OF] == "L", "plan saved at start")

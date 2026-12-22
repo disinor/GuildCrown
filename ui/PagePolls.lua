@@ -8,7 +8,7 @@ local Text = UI.Text
 local P = ns.Polls
 
 local LIST_W = 290
-local LIST_ROW_H = 50
+local LIST_ROW_H = 64
 local OPT_H = 36
 local VOTER_H = 22
 
@@ -59,6 +59,10 @@ local function MakeListRow(row)
     row.sub:SetPoint("TOPLEFT", 10, -28)
     row.sub:SetPoint("RIGHT", -8, 0)
     row.sub:SetWordWrap(false)
+    row.by = Text(row, 11, C.dim) -- a line of its own: names are long
+    row.by:SetPoint("TOPLEFT", 10, -44)
+    row.by:SetPoint("RIGHT", -8, 0)
+    row.by:SetWordWrap(false)
     row:SetScript("OnClick", function(self)
         if not self.item then return end
         view.selected = self.item.id
@@ -75,7 +79,8 @@ local function FillListRow(row, item)
     row.q:SetText(d.q)
     row.q:SetTextColor(UI.Unpack(item.open and C.gold or C.dim))
     local _, _, total, audience = P.Results(item.id, d)
-    row.sub:SetText((Tr["%s |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t ответили %d из %d |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t %s"]):format(EndText(d), total, audience, d.by))
+    row.sub:SetText((Tr["%s |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t ответили %d из %d"]):format(EndText(d), total, audience))
+    row.by:SetText(Tr["автор "] .. d.by)
 end
 
 ---------------------------------------------------------------------------
@@ -99,6 +104,45 @@ local function OnOption(i)
     else
         Done(Tr["Ваш ответ: "] .. d.o[i] .. ".", P.Vote(view.selected, ns.PlayerName(), { i }))
     end
+end
+
+-- Right click on a player of the voter list: a whisper, and for the author of the poll
+-- or the guild master the answer of this player.
+local function VoterMenu(name, inPlace)
+    local id, d = view.selected, Selected()
+    if not d then return end
+    local items = {}
+    local m = ns.Roster.Get(name)
+    if m and m.online and not ns.IsMe(name) then
+        items[#items + 1] = { text = Tr["Написать в ЛС"], func = function() ns.GuildActions.Whisper(m) end }
+    end
+    if P.CanManage(d) then
+        if #items > 0 then items[#items + 1] = { separator = true } end
+        local chosen = {}
+        for _, i in ipairs(P.VoteOf(id, name) or {}) do chosen[i] = true end
+        for i, label in ipairs(d.o) do
+            items[#items + 1] = {
+                text = Tr["Ответ: "] .. label, checked = chosen[i], color = C.gold, keepOpen = d.multi,
+                func = function()
+                    local choices = { i }
+                    if d.multi then
+                        chosen[i] = not chosen[i] or nil
+                        choices = {}
+                        for k = 1, #d.o do if chosen[k] then choices[#choices + 1] = k end end
+                    end
+                    Done(name .. ": " .. (#choices > 0 and Tr["ответ записан."] or Tr["ответ убран."]), P.VoteFor(id, name, choices))
+                    if d.multi then VoterMenu(name, true) end
+                end,
+            }
+        end
+        if next(chosen) then
+            items[#items + 1] = { separator = true }
+            items[#items + 1] = { text = Tr["Убрать ответ"], color = C.red, func = function()
+                Done(name .. ": " .. Tr["ответ убран."], P.VoteFor(id, name, {}))
+            end }
+        end
+    end
+    if #items > 0 then UI.ContextMenu(name, items, inPlace) end
 end
 
 -- Players in the voter list. By answer: in the order of the options, a better gear
@@ -144,11 +188,14 @@ function view.UpdateDetail()
     local id = view.selected
     local me = ns.PlayerName()
     view.q:SetText(d.q)
-    local meta = { Tr["автор "] .. d.by, Tr["для: "] .. ns.Audience.Text(d.aud) }
-    meta[#meta + 1] = P.IsOpen(d) and (Tr["до "] .. ns.Events.WhenText(d.e)) or Tr["завершён"]
+    local dot = "  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  "
+    local meta = { Tr["для: "] .. ns.Audience.Text(d.aud) }
     if d.multi then meta[#meta + 1] = Tr["можно несколько ответов"] end
     if d.anon then meta[#meta + 1] = Tr["анонимный"] end
-    view.meta:SetText(table.concat(meta, "  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  "))
+    view.meta:SetText(Tr["автор "] .. d.by .. dot .. (P.IsOpen(d) and (Tr["до "] .. ns.Events.WhenText(d.e)) or Tr["завершён"])
+        .. "\n" .. table.concat(meta, dot))
+    -- Two lines fit above the options; longer details push the options down.
+    local shift = math.max(0, math.ceil((view.meta:GetStringHeight() or 0) - 26))
 
     local counts, voters, total, audience = P.Results(id, d)
     local mine = {}
@@ -159,6 +206,7 @@ function view.UpdateDetail()
     for i, row in ipairs(view.options) do
         local label = d.o[i]
         row:SetShown(label ~= nil)
+        row:SetPoint("TOPLEFT", 8, -80 - shift - (i - 1) * OPT_H)
         if label then
             local chosen = (d.multi and canVote and next(view.draft)) and view.draft[i] or mine[i]
             row.mark:SetShown(chosen and true or false)
@@ -170,7 +218,7 @@ function view.UpdateDetail()
             row:EnableMouse(canVote)
         end
     end
-    local y = -96 - #d.o * OPT_H
+    local y = -96 - shift - #d.o * OPT_H
     view.vote:ClearAllPoints()
     view.vote:SetPoint("TOPLEFT", 12, y - 4)
     view.vote:SetShown(canVote and d.multi and true or false)
@@ -203,12 +251,15 @@ function view.UpdateDetail()
         h:ClearAllPoints()
         h:SetPoint("TOPLEFT", h.x, listTop)
     end
+    view.search:ClearAllPoints()
+    view.search:SetPoint("TOPLEFT", view.search.x, listTop)
     listTop = listTop - HEAD_H
     view.voters:SetRowCount(math.max(3, (view.detailH + listTop - 8) / VOTER_H))
     view.voters:ClearAllPoints()
     view.voters:SetPoint("TOPLEFT", 8, listTop)
     view.voters:SetPoint("RIGHT", -8, 0)
     if d.anon then
+        view.search:Hide()
         view.voters:SetItems({})
         view.votersNote:SetText(Tr["Анонимный опрос: видно только число ответов."])
     else
@@ -227,8 +278,10 @@ function view.UpdateDetail()
                 text = Tr["не ответил"] .. (m.online and Tr[", в сети"] or (m.lastOnlineText and (Tr[", был "] .. m.lastOnlineText) or "")) }
         end
         SortVoters(items)
-        view.voters:SetItems(items)
-        view.votersNote:SetText(#items == 0 and Tr["Ответов пока нет."] or "")
+        local found = view.search:Filter(items)
+        view.search:SetShown(#items > 0)
+        view.voters:SetItems(found)
+        view.votersNote:SetText(#items == 0 and Tr["Ответов пока нет."] or #found == 0 and Tr["Никого не найдено."] or "")
     end
     for _, h in ipairs(view.heads) do h:SetShown(#view.voters.items > 0) end
     view.votersNote:ClearAllPoints()
@@ -405,7 +458,7 @@ ns.Pages.polls = {
         view.q:SetHeight(40)
         view.q:SetJustifyV("TOP")
         view.meta = Text(d, 11, C.dim)
-        view.meta:SetPoint("TOPLEFT", 12, -58)
+        view.meta:SetPoint("TOPLEFT", 12, -52)
         view.meta:SetPoint("RIGHT", -190, 0)
         view.again = UI.Button(d, 170, 24, Tr["Спросить ещё раз"], "gold", "refresh", C.gold)
         view.again:SetPoint("TOPRIGHT", -10, -48)
@@ -423,7 +476,8 @@ ns.Pages.polls = {
             end
             UI.Confirm(text, Tr["Спросить"], function() Done(Tr["Спрашиваем ещё раз."], P.Repeat(id)) end)
         end)
-        view.meta:SetWordWrap(false)
+        view.meta:SetWordWrap(true)
+        view.meta:SetJustifyH("LEFT")
 
         view.delete = UI.Button(d, 32, 28, nil, "danger", "trash")
         view.delete:SetPoint("TOPRIGHT", -10, -10)
@@ -499,31 +553,45 @@ ns.Pages.polls = {
         -- The number of rows is set in UpdateDetail: it depends on the options shown.
         view.voters = UI.ScrollList(d, 3, VOTER_H, function(row)
             row.name = Text(row, 12, C.text)
-            row.name:SetPoint("LEFT", 6, 0)
-            row.name:SetWidth(180)
+            row.name:SetPoint("LEFT", 28, 0)
+            row.name:SetWidth(174)
             row.name:SetWordWrap(false)
             row.gs = Text(row, 12, C.dim)
             row.gs:SetPoint("RIGHT", -8, 0)
             row.gs:SetWidth(64)
             row.gs:SetJustifyH("RIGHT")
             row.gs:SetWordWrap(false)
+            row.level = Text(row, 12, C.dim)
+            row.level:SetPoint("LEFT", 6, 0)
+            row.level:SetWidth(20)
+            row.level:SetWordWrap(false)
             row.answer = Text(row, 12, C.dim)
-            row.answer:SetPoint("LEFT", 190, 0)
+            row.answer:SetPoint("LEFT", 208, 0)
             row.answer:SetPoint("RIGHT", row.gs, "LEFT", -6, 0)
             row.answer:SetWordWrap(false)
+            row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            row:SetScript("OnClick", function(self, button)
+                if button == "RightButton" and self.item then VoterMenu(self.item.name) end
+            end)
+            UI.Tooltip(row, function(self) return self.item and self.item.name end, function(self)
+                if not self.item then return nil end
+                return self.item.text .. (P.CanManage(Selected()) and Tr["\nПравый клик: ответить за игрока."] or "")
+            end)
         end, function(row, item)
             local m = ns.Roster.Get(item.name)
             row.name:SetText(item.name)
             row.name:SetTextColor(UI.Unpack(m and UI.ClassColor(m.classFile) or C.text))
             row.name:SetAlpha(item.silent and 0.6 or 1)
             row.answer:SetText(item.text)
+            row.level:SetText(m and m.level or "")
+            row.level:SetAlpha(item.silent and 0.6 or 1)
             row.gs:SetText(ns.GS.Text(item.name))
         end)
         -- Column headers: a click sorts, another click turns the order around.
         view.heads = {}
         for _, col in ipairs({
-            { key = "name", label = Tr["Игрок"], x = 10, w = 170 },
-            { key = "answer", label = Tr["Ответ"], x = 194, w = 120 },
+            { key = "name", label = Tr["Игрок"], x = 32, w = 170 },
+            { key = "answer", label = Tr["Ответ"], x = 212, w = 58 },
             { key = "gs", label = Tr["ГС"], x = rw - 84, w = 56 },
         }) do
             local b = CreateFrame("Button", nil, d)
@@ -547,6 +615,11 @@ ns.Pages.polls = {
             end)
             view.heads[#view.heads + 1] = b
         end
+        view.search = UI.NameSearch(d, rw - 84 - 6 - 274, HEAD_H - 3, function()
+            view.voters.offset = 0
+            view.UpdateDetail()
+        end, Tr["поиск"])
+        view.search.x = 274 -- between the headers
         view.votersNote = Text(d, 12, C.dim)
 
         BuildForm(right)

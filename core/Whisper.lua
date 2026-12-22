@@ -446,7 +446,30 @@ local function Resolve(sender, guid)
     return found
 end
 
--- Handles a whisper; true when it was an answer to our question.
+-- The option in a reply: the digit alone, or a digit among other words ("1, sir").
+-- Returns digit, plain (nothing but the digit), several (different options named).
+-- Not taken for an option: numbers of two digits and more, time ("20:00"), item
+-- links, "T2", digits above `n`. "0" stops the whispers, so among words it counts
+-- only at the start.
+local function ReadDigit(msg, n)
+    local alone = tonumber(msg:match("^(%d)[%.!%)]?$") or "")
+    if alone then return alone, true end
+    local s = msg:gsub("|c.-|r", " "):gsub("|H.-|h.-|h", " "):gsub("{.-}", " "):gsub("%d+[:%.]%d+", " ")
+    local found
+    for at, num in s:gmatch("()(%d+)") do
+        local digit = tonumber(num)
+        local before = s:sub(math.max(1, at - 2), at - 1)
+        local letter = before:find("%a$") or before:find("^[\208\209][\128-\191]$")
+        if #num == 1 and not letter and digit <= n and (digit > 0 or at == 1) then
+            if found and found ~= digit then return nil, false, true end
+            found = digit
+        end
+    end
+    return found, false
+end
+
+-- Handles a whisper; true when it was an answer to our question. The second value:
+-- the whisper had other words too, so it must stay in the chat.
 local function Process(text, sender, guid)
     if type(text) ~= "string" then return false end
     local name = Resolve(sender, guid)
@@ -470,7 +493,11 @@ local function Process(text, sender, guid)
     end
 
     if last and not log.open then return false end
-    local digit = tonumber(msg:match("^(%d)[%.!%)]?$") or "")
+    local digit, plain, several = ReadDigit(msg, q.n or 9)
+    if several then
+        Reply(name, W.REPLIES.range:format(q.n or 9))
+        return true, true
+    end
     if not digit then return false end
     local d = CopyLog(log)
     if digit == 0 then
@@ -481,7 +508,7 @@ local function Process(text, sender, guid)
             ns.Print((Tr["%s отказался от автошёпота."]):format(name))
             ns.Fire("WHISPER")
         end
-        return true
+        return true, not plain
     end
     if digit > (q.n or 9) then
         Reply(name, W.REPLIES.range:format(q.n or 9))
@@ -502,18 +529,20 @@ local function Process(text, sender, guid)
     end
     SaveLog(name, d)
     ns.Fire("WHISPER")
-    return true
+    return true, not plain
 end
 
 -- The event and the chat filters both ask; the first one handles the line.
 local handled = {} -- [lineID] = true / false
+local worded = {}  -- [lineID] = true: an answer with other words, shown in the chat
 local function Check(text, sender, lineID, guid)
-    if lineID and handled[lineID] ~= nil then return handled[lineID] end
-    local ok, result = pcall(Process, text, sender, guid)
+    if lineID and handled[lineID] ~= nil then return handled[lineID], worded[lineID] end
+    local ok, result, words = pcall(Process, text, sender, guid)
     result = ok and result or false
     if not ok then geterrorhandler()(result) end
-    if lineID then handled[lineID] = result end
-    return result
+    words = ok and words or nil
+    if lineID then handled[lineID], worded[lineID] = result, words end
+    return result, words
 end
 
 W.Check = Check
@@ -527,7 +556,8 @@ local AddFilter = (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter) or Cha
 if AddFilter then
     -- Answers we handled and our own questions are shown as one short line instead.
     AddFilter("CHAT_MSG_WHISPER", function(_, _, text, sender, _, _, _, _, _, _, _, _, lineID, guid)
-        return Check(text, sender, lineID, guid)
+        local answer, words = Check(text, sender, lineID, guid)
+        return answer and not words
     end)
     AddFilter("CHAT_MSG_WHISPER_INFORM", function(_, _, text)
         local at = sentTexts[text]

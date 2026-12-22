@@ -7,8 +7,8 @@
 --   e    — ends at,  closed — ended early by its author,
 --   r    — asked again at: those who have not voted get the question once more
 -- Votes are records of "votes", id "<poll>|<name>": { c = { option, ... }, at }
--- written by the player, or by the auto-whisper sender or the poll's author for a player without
--- the addon (who answers with one digit).
+-- written by the player; by the auto-whisper sender for a player without the addon (who
+-- answers with one digit); or by the poll's author or the guild master (P.VoteFor).
 -- Create: the "polls" right. Close / delete: the author or the guild master.
 -- "Anonymous" only hides names in the window: every copy keeps the votes,
 -- since each copy has to count them.
@@ -244,6 +244,18 @@ function P.Vote(id, name, choices)
     local d = P.Get(id)
     if not P.IsOpen(d) then return false, Tr["Опрос уже завершён."] end
     if not ns.Audience.Includes(d.aud, name) then return false, Tr["Этот опрос не для вас."] end
+    if not ValidChoice(choices, d) then return false, Tr["Выберите вариант ответа."] end
+    return ns.Sync.Put(P.VOTES, id .. "|" .. name, { c = choices, at = ns.Now() })
+end
+
+-- The author or the guild master answers for `name`, also when the poll has ended.
+-- No choices: the answer is taken away.
+function P.VoteFor(id, name, choices)
+    local d = P.Get(id)
+    if not d then return false, Tr["Опрос не найден."] end
+    if not P.CanManage(d) then return false, Tr["Ответить за игрока может автор опроса или глава гильдии."] end
+    if #choices == 0 then return ns.Sync.Delete(P.VOTES, id .. "|" .. name) end
+    if not ns.Audience.Includes(d.aud, name) then return false, Tr["Этот опрос не для этого игрока."] end
     if not ValidChoice(choices, d) then return false, Tr["Выберите вариант ответа."] end
     return ns.Sync.Put(P.VOTES, id .. "|" .. name, { c = choices, at = ns.Now() })
 end

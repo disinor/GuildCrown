@@ -789,10 +789,10 @@ local function PickerItems()
     local d = Selected()
     local items = {}
     if not d then return items end
-    local q = picker.search:lower()
+    local q = ns.Lower(picker.search)
     for _, m in ipairs(ns.Roster.list) do
         if not St.Find(d, m.name) and (not picker.onlineOnly or m.online)
-            and (q == "" or m.name:lower():find(q, 1, true) or m.className:lower():find(q, 1, true)) then
+            and (q == "" or ns.Lower(m.name):find(q, 1, true) or ns.Lower(m.className):find(q, 1, true)) then
             items[#items + 1] = m
         end
     end

@@ -90,6 +90,7 @@ ns.OpenMain("raids"); local v = ns.RaidsView; local f = v.form
 check(v.create:IsShown(), "raid right")
 v.OpenForm(nil)
 check(f.eventValue == "new" and f.level.pick:IsShown(), "limits shown with a sign-up")
+check(f.level.value == "lo" and f.level.box:GetText() == "60" and f.level.gs:GetText() == "", "level 60 by default")
 f.name:SetText("Обитель"); f.day = 1; f.level.value = "lo"; f.level.box:SetText("60"); f.level.gs:SetText("300")
 f.save:GetScript("OnClick")(f.save)
 local d = ns.Raids.Get(v.selected); local e = d and d.ev and E.Get(d.ev)

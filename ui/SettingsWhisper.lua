@@ -111,8 +111,10 @@ function S.Update()
     end
     local journal, totals = W.Journal()
     for _, e in ipairs(journal) do items[#items + 1] = e end
+    items = V.search:Filter(items)
     V.list:SetItems(items)
     V.empty:SetShown(#items == 0)
+    V.empty:SetText(V.search:Active() and Tr["Никого не найдено."] or Tr["Пока никому ничего не отправляли."])
     V.totals:SetText((Tr["Спрошено %d  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  ответили %d  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  ждём %d  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  отказались %d"])
         :format(totals.asked, totals.answered, totals.open, totals.out))
 end
@@ -142,6 +144,7 @@ local function HelpText()
         "",
         Head(Tr["Что он может ответить"]),
         Quote("1, 2, 3...") .. Tr[" — номер варианта. Ответ сразу попадает в опрос, событие или сбор. Игроку придёт: "] .. Quote(R.saved:format(Tr["буду"])),
+        Tr["Цифра вместе с текстом, например «1, буду вовремя»: засчитается цифра, а само сообщение останется в чате."],
         Quote("0") .. Tr[" — больше не писать, никто из отправителей его не побеспокоит. Придёт: "] .. Quote(R.out),
         Quote("+") .. Tr[" — после «0» снова получать вопросы. Придёт: "] .. Quote(R.back),
         Tr["Цифра, которой нет среди вариантов. Придёт: "] .. Quote(R.range:format(3)),
@@ -241,6 +244,8 @@ function S.Build(frame)
     V.totals = Text(j, 11, C.dim)
     V.totals:SetPoint("TOPRIGHT", -12, -14)
     V.totals:SetJustifyH("RIGHT")
+    V.search = UI.NameSearch(j, 150, 22, function() V.list.offset = 0 S.Update() end)
+    V.search:SetPoint("TOPLEFT", 130, -8)
 
     local cols = { { Tr["Игрок"], 12 }, { Tr["Вопрос"], 200 }, { Tr["Статус"], 420 }, { Tr["Когда |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t кто спросил"], 600 } }
     for _, c in ipairs(cols) do

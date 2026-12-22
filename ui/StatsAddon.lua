@@ -70,7 +70,7 @@ function V.Update()
         local state, ver, at = A.State(m.name)
         if (V.filter == "all" or (V.filter == "with") == (state ~= nil))
             and (m.online or not V.online.checked) then
-            items[#items + 1] = { m = m, state = state, ver = ver, at = at }
+            items[#items + 1] = { name = m.name, m = m, state = state, ver = ver, at = at }
         end
     end
     table.sort(items, function(a, b)
@@ -78,6 +78,7 @@ function V.Update()
         if (a.state ~= nil) ~= (b.state ~= nil) then return a.state ~= nil end
         return a.m.name < b.m.name
     end)
+    items = V.search:Filter(items)
     V.list:SetItems(items)
     V.empty:SetShown(#items == 0)
     V.shown:SetText((Tr["Показано: %d"]):format(#items))
@@ -150,6 +151,8 @@ function V.Build(parent, w, h)
     local ol = Text(lp, 13, C.text)
     ol:SetPoint("LEFT", V.online, "RIGHT", 8, 0)
     ol:SetText(Tr["Только в сети"])
+    V.search = UI.NameSearch(lp, 150, 22, function() V.list.offset = 0 V.Update() end)
+    V.search:SetPoint("TOPRIGHT", -120, -8)
     V.shown = Text(lp, 11, C.dim)
     V.shown:SetPoint("TOPRIGHT", -12, -14)
     for _, c in ipairs(COLS) do

@@ -432,8 +432,10 @@ function v.Refresh()
         end
     end
     v.rows = rows
-    v.list:SetItems(rows)
-    v.empty:SetShown(#rows == 0)
+    local found = v.search:Filter(rows) -- the places are counted over all players
+    v.list:SetItems(found)
+    v.empty:SetShown(#found == 0)
+    v.empty:SetText(#rows > 0 and Tr["Никого не найдено."] or Tr["Очков пока ни у кого нет."])
     local can = E.ICan()
     v.awardBtn:SetShown(can)
     v.decayBtn:SetShown(can)
@@ -501,6 +503,11 @@ ns.RaidTabs.epgp = {
         v.list:SetPoint("TOPLEFT", 4, -92)
         v.list:SetPoint("RIGHT", -4, 0)
         v.empty = UI.EmptyText(left, Tr["Очков пока ни у кого нет."], -120)
+        v.search = UI.NameSearch(left, 140, 22, function()
+            v.list.offset = 0
+            v.Refresh()
+        end)
+        v.search:SetPoint("BOTTOMRIGHT", -10, 10)
         v.pickedText = Text(left, 12, C.text)
         v.pickedText:SetPoint("BOTTOMLEFT", 12, 12)
         v.clear = UI.Button(left, 100, 22, Tr["Снять все"], "dark")
