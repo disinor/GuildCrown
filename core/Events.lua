@@ -2,7 +2,8 @@
 --
 -- An event is a record of the "events" collection (id = Sync.NewId()):
 --   title, kind ("raid" | "dungeon" | "pvp" | "other"), at — start time,
---   note, aud — audience (core/Audience.lua), by — author, t — created
+--   note, aud — audience (core/Audience.lua), by — author, t — created,
+--   c — last asked again (E.AskAgain), nil if never
 -- Sign-ups are records of "signup", id "<event>|<name>": { r = "Y" | "L" | "N", at }
 -- written by the player, the event's author, or the auto-whisper sender.
 -- Create: the "events" right. Edit / delete: the author or the guild master.
@@ -29,6 +30,7 @@ for _, k in ipairs(E.KINDS) do E.KIND_NAMES[k.key] = k.text end
 E.ANSWER_NAMES = { Y = Tr["Буду"], L = Tr["Опоздаю"], N = Tr["Не смогу"] }
 E.REMINDERS = { 3600, 900 }
 local KEEP_DAYS = 7
+local ANNOUNCE_GAP = 5 * 60 -- at least this long between two repeated questions about an event
 local ASK_DAYS = 7 -- whisper players without the addon about events this close
 
 local WEEKDAYS = { Tr["Вс"], Tr["Пн"], Tr["Вт"], Tr["Ср"], Tr["Чт"], Tr["Пт"], Tr["Сб"] }
@@ -67,6 +69,7 @@ end
 function E.Valid(d)
     if type(d) ~= "table" or not Str(d.title, 60) or not E.KIND_NAMES[d.kind] then return false end
     if d.note ~= nil and not Str(d.note, 200, true) then return false end
+    if d.c ~= nil and type(d.c) ~= "number" then return false end
     if not ns.Audience.Valid(d.aud) or type(d.by) ~= "string" then return false end
     return type(d.at) == "number" and type(d.t) == "number"
 end
@@ -193,6 +196,7 @@ function E.Save(id, fields)
     local d = {
         title = title, kind = fields.kind, at = fields.at, note = Trim(fields.note, 200),
         aud = ns.Audience.Copy(fields.aud), by = old and old.by or ns.PlayerName(), t = old and old.t or ns.Now(),
+        c = old and old.c or nil,
     }
     id = id or ns.Sync.NewId()
     local ok, err = ns.Sync.Put(E.COLL, id, d)
@@ -215,14 +219,15 @@ end
 -- Asking and reminding
 ---------------------------------------------------------------------------
 
-local prompted = {}
+local prompted = {} -- [id] = the event's `c` when the question was shown (0: none)
 
--- Coming events for the player that they have not answered or seen this session.
+-- Coming events for the player that they have not answered or seen this session
+-- (or that were announced again since).
 function E.Pending()
     local me = ns.PlayerName()
     local list = {}
     for _, item in ipairs(E.List()) do
-        if not item.past and item.d.at > ns.Now() and not prompted[item.id]
+        if not item.past and item.d.at > ns.Now() and (item.d.c or 0) > (prompted[item.id] or -1)
             and ns.Audience.Includes(item.d.aud, me) and not E.AnswerOf(item.id, me) then
             list[#list + 1] = item
         end
@@ -231,7 +236,37 @@ function E.Pending()
 end
 
 function E.MarkPrompted(id)
-    prompted[id] = true
+    local d = E.Get(id)
+    prompted[id] = d and d.c or 0
+end
+
+-- The text put into the announcement form for the event.
+function E.AnnounceText(id)
+    local d = E.Get(id)
+    if not d then return "" end
+    local n = E.Signups(id, d)
+    local coming = n.Y + n.L
+    local text = (Tr["%s «%s»: %s (%s), %s"]):format(E.KIND_NAMES[d.kind], d.title,
+        E.WhenText(d.at), E.LeftText(d.at), ns.Audience.Text(d.aud))
+    if text:sub(-1) ~= "." then text = text .. "." end
+    if coming > 0 then text = text .. (Tr[" Записались: %d."]):format(coming) end
+    text = (text .. Tr[" Запись в GuildCrown или мне в ЛС."]):gsub("|", " ")
+    return text
+end
+
+-- Opens the question window once more for players with the addon who have not
+-- answered; at most once in ANNOUNCE_GAP. Returns ok, err.
+function E.AskAgain(id)
+    local old = E.Get(id)
+    if not old then return false, Tr["Событие не найдено."] end
+    if not E.CanManage(old) then return false, Tr["Объявить может автор события или глава гильдии."] end
+    if old.at <= ns.Now() then return false, Tr["Событие уже началось."] end
+    local wait = (old.c or 0) + ANNOUNCE_GAP - ns.Now()
+    if wait > 0 then return false, (Tr["Недавно спрашивали, подождите %d мин."]):format(math.ceil(wait / 60)) end
+    local d = {}
+    for k, v in pairs(old) do d[k] = v end
+    d.c = ns.Now()
+    return ns.Sync.Put(E.COLL, id, d)
 end
 
 local function Reminded()

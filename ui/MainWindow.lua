@@ -448,7 +448,7 @@ function ns.SlashCommand(input)
         local log = GuildCrownSync and GuildCrownSync.blocked or {}
         if #log == 0 then ns.Print(Tr["заблокированных действий не было."]) end
         for _, e in ipairs(log) do
-            ns.Print(("%s %s: %s%s"):format(e.at, e.kind, e.fn, e.combat and Tr[" (в бою)"] or ""))
+            ns.Print(("%s %s: %s %s%s"):format(e.at, e.kind, e.addon or "GuildCrown", e.fn, e.combat and Tr[" (в бою)"] or ""))
         end
         return true
     end

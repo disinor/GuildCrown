@@ -13,17 +13,51 @@ local REQ_H = 28
 local MODE_COLORS = { L = { 1, 0.80, 0.26 }, S = { 0.45, 0.75, 1 } }
 local MODE_TAGS = { L = Tr["Собирает"], S = Tr["Ищет"] }
 
-local view = { filter = { mode = nil, fit = false }, form = { m = "L", cat = "low", d = "", roles = {} } }
+local view = { filter = { mode = nil, fit = false }, form = { m = "L", cat = "near", places = {}, roles = {} } }
 
--- Items of the place list for category `cat`.
-local function PlaceItems(cat)
-    if cat == "other" then return { { value = "", text = Tr["напишу в заметке"] } } end
-    local items = { { value = "", text = Tr["выберите..."], disabled = true } }
-    for _, d in ipairs(G.Places(cat)) do
-        local extra = d.size and (d.kind == "bg" and (Tr["%d-%d, %d игр."]):format(d.lo, d.hi, d.size)
-            or (Tr["%d игроков"]):format(d.size)) or ("%d-%d"):format(d.lo, d.hi)
-        items[#items + 1] = { value = d.key, text = ("%s  |cffa39780%s|r"):format(d.name, extra) }
+local function CategoryItems()
+    local items = {}
+    for _, c in ipairs(G.CATEGORIES) do
+        local text = c.text
+        if c.key == "near" then text = (Tr["Подземелья %d-%d (мой уровень ±8)"]):format(G.Near(G.MyLevel())) end
+        items[#items + 1] = { value = c.key, text = text }
     end
+    return items
+end
+
+-- The chosen places as a post keeps them: "dm,sfk", in the order of the list.
+local function FormPlaces()
+    local keys = {}
+    for _, group in ipairs({ G.DUNGEONS, G.RAIDS, G.BATTLEGROUNDS }) do
+        for _, d in ipairs(group) do
+            if view.form.places[d.key] then keys[#keys + 1] = d.key end
+        end
+    end
+    return table.concat(keys, ",")
+end
+
+local function UpdatePlaceText()
+    local d = FormPlaces()
+    local text
+    if view.form.cat == "other" then text = Tr["напишите ниже, куда идёте"]
+    elseif d == "" then text = Tr["выберите одно или несколько..."]
+    else text = G.DungeonText({ d = d, lv = G.MyLevel() }) end
+    view.dungeon.text:SetText(text)
+    view.dungeon.text:SetTextColor(UI.Unpack(d == "" and C.dim or C.text))
+end
+
+-- Items of the place list, with tick boxes: several may be chosen.
+local function PlaceItems()
+    local f, level = view.form, G.MyLevel()
+    local items = {}
+    for _, d in ipairs(G.Places(f.cat, level)) do
+        local lo, hi = G.PlaceLevels(d, level)
+        local extra = lo == hi and tostring(lo) or ("%d-%d"):format(lo, hi)
+        if d.kind == "raid" then extra = (Tr["%d игроков"]):format(d.size)
+        elseif d.kind == "bg" then extra = (Tr["%s, %d игр."]):format(extra, d.size) end
+        items[#items + 1] = { value = d.key, text = d.name, right = extra, checked = f.places[d.key] or false }
+    end
+    if #items == 0 then items[1] = { text = Tr["для вашего уровня пока ничего нет"], disabled = true } end
     return items
 end
 
@@ -134,9 +168,11 @@ end
 local function LoadForm()
     local p = G.Mine()
     if not p then return end
-    view.form.m, view.form.d = p.m, p.d
-    local place = G.BY_KEY[p.d]
-    view.form.cat = place and place.cat or "other"
+    view.form.m = p.m
+    local places = G.PlacesOf(p)
+    view.form.cat = G.CategoryOf(places[1], G.MyLevel())
+    view.form.places = {}
+    for _, d in ipairs(places) do view.form.places[d.key] = true end
     view.form.roles = {}
     for _, r in ipairs(G.ROLES) do view.form.roles[r] = p.r:find(r, 1, true) ~= nil end
     view.note:SetText(p.x or "")
@@ -145,19 +181,21 @@ end
 local function UpdateForm()
     local f = view.form
     view.mode:SetValue(f.m)
-    if view.shownCat ~= f.cat then
-        view.shownCat = f.cat
-        view.dungeon:SetItems(PlaceItems(f.cat))
+    if view.shownLevel ~= G.MyLevel() then
+        view.shownLevel = G.MyLevel()
+        view.cat:SetItems(CategoryItems())
     end
+    view.dungeon:SetActive(f.cat ~= "other")
+    view.dungeon:SetItems(PlaceItems())
     view.cat:SetValue(f.cat)
-    view.dungeon:SetValue(f.d)
+    UpdatePlaceText()
     view.rolesLabel:SetText(f.m == "L" and Tr["Нужны:"] or Tr["Могу:"])
     for _, r in ipairs(G.ROLES) do view.roleChecks[r]:SetChecked(f.roles[r]) end
     local p = G.Mine()
     view.post:SetLabel(p and Tr["Обновить"] or Tr["Разместить"])
     view.remove:SetActive(p ~= nil)
     view.extend:SetActive(p ~= nil)
-    view.chat:SetActive(p ~= nil and p.m == "L")
+    view.chat:SetActive(p ~= nil)
     local status
     if view.message then
         status = view.message
@@ -253,7 +291,7 @@ local function BuildBoard(page, w, h)
     local fitLabel = Text(p, 12, C.text)
     fitLabel:SetPoint("LEFT", view.fit, "RIGHT", 6, 0)
     fitLabel:SetText(Tr["По уровню"])
-    UI.Tooltip(view.fit, Tr["По уровню"], Tr["Только подземелья, рейды и поля боя, куда подходит ваш уровень."])
+    UI.Tooltip(view.fit, Tr["По уровню"], Tr["Подземелья в пределах 8 уровней от вашего, поля боя вашего десятка (20-29, 30-39...) и рейды, куда подходит ваш уровень."])
 
     local rows = math.max(3, math.floor((h - 50) / ROW_H))
     view.list = UI.ScrollList(p, rows, ROW_H, MakeRow, FillRow)
@@ -279,18 +317,17 @@ local function BuildMine(page, x, w, h)
     -- Place: a category, then a place of it.
     view.cat = UI.Dropdown(p, iw, 24, function(v)
         view.form.cat = v
-        view.form.d = ""
+        view.form.places = {}
         view.message = nil
         UpdateForm()
     end)
     view.cat:SetPoint("TOPLEFT", 12, -76)
-    local citems = {}
-    for _, c in ipairs(G.CATEGORIES) do citems[#citems + 1] = { value = c.key, text = c.text } end
-    view.cat:SetItems(citems)
-    view.dungeon = UI.Dropdown(p, iw, 24, function(v)
-        view.form.d = v
+    view.dungeon = UI.Dropdown(p, iw, 24, function(key, on)
+        view.form.places[key] = on or nil
         view.message = nil
+        UpdatePlaceText()
     end)
+    UI.Tooltip(view.dungeon, Tr["Куда"], function() return view.dungeon.text:GetText() end)
     view.dungeon:SetPoint("TOPLEFT", 12, -106)
 
     view.rolesLabel = Text(p, 12, C.dim)
@@ -310,7 +347,7 @@ local function BuildMine(page, x, w, h)
         rx = rx + 84
     end
 
-    view.note = UI.EditBox(p, iw, 24, Tr["заметка: квест, ключ, время..."])
+    view.note = UI.EditBox(p, iw, 24, Tr["свой текст: куда, квест, ключ, время..."])
     view.note:SetPoint("TOPLEFT", 12, -166)
     view.note:SetMaxLetters(80)
 
@@ -320,7 +357,7 @@ local function BuildMine(page, x, w, h)
     view.post:SetScript("OnClick", function()
         view.note:ClearFocus()
         local f = view.form
-        Done(Tr["Объявление размещено."], G.Post({ m = f.m, d = f.d, r = FormRoles(), x = view.note:GetText() }))
+        Done(Tr["Объявление размещено."], G.Post({ m = f.m, d = FormPlaces(), r = FormRoles(), x = view.note:GetText() }))
     end)
     view.remove = UI.Button(p, bw, 26, Tr["Снять"], "dark", "trash")
     view.remove:SetPoint("LEFT", view.post, "RIGHT", 8, 0)
@@ -329,8 +366,9 @@ local function BuildMine(page, x, w, h)
     view.chat:SetPoint("TOPLEFT", 12, -230)
     view.chat:SetScript("OnClick", function() Done(Tr["Написал в чат гильдии."], G.AnnounceToGuild()) end)
     UI.Tooltip(view.chat, Tr["В чат гильдии"], function()
-        return (G.ChatText() or Tr["Сначала разместите объявление «Собираю группу»."])
-            .. Tr["\n\nИгроки без аддона ответят «+» в шёпот — запрос появится ниже."]
+        local mine = G.Mine()
+        return (G.ChatText() or Tr["Сначала разместите объявление."])
+            .. (mine and mine.m == "L" and Tr["\n\nИгроки без аддона ответят «+» в шёпот — запрос появится ниже."] or "")
     end)
     view.extend = UI.Button(p, bw, 26, Tr["Продлить на час"], "dark", "refresh")
     view.extend:SetPoint("LEFT", view.chat, "RIGHT", 8, 0)

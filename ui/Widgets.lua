@@ -557,6 +557,9 @@ end
 ---------------------------------------------------------------------------
 -- Drop-down list. onSelect(value) after the player picks an item.
 -- d:SetItems({ { value = v, text = "...", disabled = bool, tip = "..." }, ... })
+-- An item may also have `right`: dim text at the right edge; and `checked`
+-- (true / false): it has a tick box, a click changes it and calls
+-- onSelect(value, checked), and the list stays open.
 ---------------------------------------------------------------------------
 
 local openDropdown
@@ -631,13 +634,20 @@ function UI.Dropdown(parent, w, h, onSelect)
                 b.sel = Solid(b, "BACKGROUND", 1, 0.75, 0.3, 0.14)
                 b.sel:SetAllPoints()
                 b.text = Text(b, 13, C.text)
-                b.text:SetPoint("LEFT", 8, 0)
-                b.text:SetPoint("RIGHT", -6, 0)
                 b.text:SetJustifyH("LEFT")
                 b.text:SetWordWrap(false)
+                b.right = Text(b, 12, C.dim)
+                b.right:SetPoint("RIGHT", -8, 0)
                 b:SetScript("OnClick", function(btn)
                     local it = btn.item
                     if not it or it.disabled then return end
+                    if it.checked ~= nil then
+                        it.checked = not it.checked
+                        btn.box:SetChecked(it.checked)
+                        btn.sel:SetShown(it.checked)
+                        if onSelect then onSelect(it.value, it.checked) end
+                        return
+                    end
                     d:Close()
                     d:SetValue(it.value)
                     if onSelect then onSelect(it.value) end
@@ -649,6 +659,21 @@ function UI.Dropdown(parent, w, h, onSelect)
             b.item = item
             b.text:SetText(item.text)
             b.text:SetTextColor(Unpack(item.disabled and C.faint or C.text))
+            local ticks = item.checked ~= nil
+            if ticks and not b.box then
+                b.box = UI.Check(b, 14)
+                b.box:SetPoint("LEFT", 8, 0)
+                b.box:EnableMouse(false) -- the whole row is clicked
+            end
+            if b.box then
+                b.box:SetShown(ticks)
+                b.box:SetChecked(item.checked)
+            end
+            b.right:SetText(item.right or "")
+            b.text:ClearAllPoints()
+            b.text:SetPoint("LEFT", ticks and 30 or 8, 0)
+            if item.right then b.text:SetPoint("RIGHT", b.right, "LEFT", -8, 0)
+            else b.text:SetPoint("RIGHT", -6, 0) end
             b:Show()
         end
         for i = #self.items + 1, #self.buttons do self.buttons[i]:Hide() end
@@ -669,7 +694,10 @@ function UI.Dropdown(parent, w, h, onSelect)
             return
         end
         if openDropdown then openDropdown:Close() end
-        for _, b in ipairs(self.buttons) do b.sel:SetShown(b.item and b.item.value == self.value) end
+        for _, b in ipairs(self.buttons) do
+            local it = b.item
+            b.sel:SetShown(it and (it.checked or it.checked == nil and it.value == self.value) and true or false)
+        end
         list:SetScale(self:GetEffectiveScale() / UIParent:GetEffectiveScale())
         Catcher():Show()
         list:Show()

@@ -136,9 +136,8 @@ function N.Send(text, aud, channel, filter)
         end
         ns.Fire("ANNOUNCE_QUEUE")
     elseif channel == "guild" then
-        local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
         for _, line in ipairs(ns.SplitChat(Tr["[Объявление] "] .. text, 3)) do
-            if not pcall(send, line, "GUILD") then return true, Tr["Объявление отправлено, но в чат гильдии написать не вышло."] end
+            if not ns.TrySendChat(line, "GUILD") then return true, Tr["Объявление отправлено, но в чат гильдии написать не вышло."] end
         end
     end
     return true

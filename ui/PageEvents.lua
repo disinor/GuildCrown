@@ -113,6 +113,7 @@ function view.UpdateDetail()
     local manage = E.CanManage(d)
     view.edit:SetShown(manage)
     view.delete:SetShown(manage)
+    view.again:SetShown(manage and d.at > ns.Now())
 
     local mine = E.AnswerOf(id, me)
     local can = not E.IsPast(d) and ns.Audience.Includes(d.aud, me)
@@ -316,6 +317,12 @@ local function NonEmpty(v)
     return v ~= "" and v or nil
 end
 
+-- The chosen audience. The form has no level limit: an event's own one stays
+-- while the drop-down is not touched.
+local function AnnAudience()
+    return annForm.eventAud or ns.Audience.FromValue(annForm.audValue)
+end
+
 -- Says who will get the announcement as the form is filled now.
 function annForm.Update()
     local filter, channel = NonEmpty(annForm.filterValue), NonEmpty(annForm.channelValue)
@@ -327,7 +334,7 @@ function annForm.Update()
     if channel == "guild" then
         parts[#parts + 1] = Tr["Строку в чате гильдии видят все, кто в сети: игра не даёт скрыть её от части игроков."]
     elseif channel == "pm" then
-        local names, out = N.Recipients(ns.Audience.FromValue(annForm.audValue), filter)
+        local names, out = N.Recipients(AnnAudience(), filter)
         parts[#parts + 1] = (Tr["ЛС получат те, кто сейчас в сети: %d%s. Уходят по очереди, не выходите из игры."]):format(#names,
             out > 0 and (Tr[" (ещё %d отказались от сообщений)"]):format(out) or "")
     elseif filter == "without" then
@@ -356,7 +363,7 @@ local function BuildAnnForm(parent)
     annForm.text:SetMaxLetters(N.MAX)
     Label(-88, Tr["Кому"])
     annForm.aud = UI.Dropdown(f, w, 26, function(v)
-        annForm.audValue = v
+        annForm.audValue, annForm.eventAud = v, nil
         annForm.Update()
     end)
     annForm.aud:SetPoint("TOPLEFT", x, -88)
@@ -397,11 +404,16 @@ local function BuildAnnForm(parent)
     annForm.cancel:SetScript("OnClick", function() f:Hide() end)
     annForm.send:SetScript("OnClick", function()
         annForm.text:ClearFocus()
-        local ok, err = N.Send(annForm.text:GetText(), ns.Audience.FromValue(annForm.audValue),
+        local ok, err = N.Send(annForm.text:GetText(), AnnAudience(),
             NonEmpty(annForm.channelValue), NonEmpty(annForm.filterValue))
         annForm.status:SetTextColor(UI.Unpack(ok and not err and C.green or C.red))
         annForm.status:SetText(ok and (err or Tr["Объявление отправлено."]) or (err or Tr["Не получилось."]))
-        if ok then annForm.text:SetText("") end
+        if ok then
+            annForm.text:SetText("")
+            -- After the chat line, so nothing comes between the click and it.
+            if annForm.eventId then E.AskAgain(annForm.eventId) end
+            annForm.eventId = nil
+        end
         annForm.Update()
         UpdateAnnList()
     end)
@@ -438,11 +450,16 @@ local function BuildAnnForm(parent)
     f:Hide()
 end
 
-function view.OpenAnnounce()
+-- eventId: the form is filled to announce this event again.
+function view.OpenAnnounce(eventId)
     form.frame:Hide()
-    annForm.audValue = "all"
+    local d = eventId and E.Get(eventId)
+    annForm.eventId = d and eventId or nil
+    annForm.audValue = ns.Audience.ToValue(d and d.aud)
     annForm.aud:SetItems(ns.Audience.Items())
-    annForm.aud:SetValue("all")
+    annForm.aud:SetValue(annForm.audValue)
+    annForm.eventAud = d and ns.Audience.Copy(d.aud) or nil
+    annForm.text:SetText(d and E.AnnounceText(eventId) or "")
     annForm.filterValue = ""
     annForm.filter:SetValue("")
     annForm.channelValue = "guild"
@@ -538,6 +555,15 @@ ns.Pages.events = {
         view.edit:SetPoint("RIGHT", view.delete, "LEFT", -6, 0)
         UI.Tooltip(view.edit, Tr["Изменить событие"])
         view.edit:SetScript("OnClick", function() view.OpenForm(view.selected) end)
+
+        view.again = UI.Button(d, 106, 28, Tr["Объявить"], "gold", "megaphone")
+        view.again:SetPoint("TOPRIGHT", -10, -110)
+        UI.Tooltip(view.again, Tr["Объявить ещё раз"],
+            Tr["Откроется объявление с готовым текстом. После отправки у игроков с GuildCrown, которые ещё не ответили, снова появится окно с вопросом."])
+        view.again:SetScript("OnClick", function()
+            if N.CanSend() then return view.OpenAnnounce(view.selected) end
+            Done(Tr["Не ответивших спросили ещё раз."], E.AskAgain(view.selected)) -- no right to announce
+        end)
 
         view.answerButtons = {}
         local x = 12

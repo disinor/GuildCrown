@@ -652,7 +652,7 @@ local function BuildSessions(page)
         view.note:SetPoint("RIGHT", -12, 0)
         view.note:SetWordWrap(false)
 
-        local cols = { { Tr["Игрок"], 8 }, { Tr["Время"], 250 }, { Tr["Доля"], 340 }, { Tr["Статус"], 400 } }
+        local cols = { { Tr["Игрок"], 8 }, { Tr["Время"], 205 }, { Tr["Доля"], 285 }, { Tr["Статус"], 335 } }
         for _, c in ipairs(cols) do
             local t = Text(body, 11, C.gold)
             t:SetPoint("TOPLEFT", 6 + c[2], -176)
@@ -664,14 +664,17 @@ local function BuildSessions(page)
             row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
             row.name = Text(row, 13, C.text)
             row.name:SetPoint("LEFT", 6, 0)
-            row.name:SetWidth(240)
+            row.name:SetWidth(195)
             row.name:SetWordWrap(false)
             row.time = Text(row, 12, C.text)
-            row.time:SetPoint("LEFT", 250, 0)
+            row.time:SetPoint("LEFT", 205, 0)
             row.share = Text(row, 12, C.dim)
-            row.share:SetPoint("LEFT", 340, 0)
+            row.share:SetPoint("LEFT", 285, 0)
             row.state = Text(row, 12, C.text)
-            row.state:SetPoint("LEFT", 400, 0)
+            row.state:SetPoint("LEFT", 335, 0)
+            row.state:SetPoint("RIGHT", -4, 0)
+            row.state:SetJustifyH("LEFT")
+            row.state:SetWordWrap(false) -- a long status is cut; the tooltip has all of it
             row:SetScript("OnClick", function(self, button)
                 if button == "RightButton" then PersonMenu(self) end
             end)
@@ -684,6 +687,7 @@ local function BuildSessions(page)
                     lines[#lines + 1] = date("%H:%M", rd.t0 + s[1]) .. " - " .. (s[2] and date("%H:%M", rd.t0 + s[2]) or Tr["сейчас"])
                 end
                 local tip = #lines > 0 and (Tr["В рейде: "] .. table.concat(lines, ", ")) or Tr["В рейде не был."]
+                tip = (self.state:GetText() or "") .. "\n" .. tip
                 if rd.st == "done" then
                     local a = ns.EPGP.RaidAward(rd)[self.p.name]
                     if a then tip = tip .. (Tr["\nEP за рейд: %s (%s)"]):format(ns.EPGP.Num(a.ep), a.why) end

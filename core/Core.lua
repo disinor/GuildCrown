@@ -207,13 +207,14 @@ end
 
 local function OnBlocked(kind)
     return function(addon, fn)
-        if addon ~= "GuildCrown" then return end
+        -- Other addons too: the game's chat line does not say whose action it was.
         GuildCrownSync = GuildCrownSync or {}
         local log = GuildCrownSync.blocked or {}
         GuildCrownSync.blocked = log
         table.insert(log, 1, {
             at = date("%Y-%m-%d %H:%M:%S"),
             kind = kind,
+            addon = tostring(addon),
             fn = tostring(fn),
             combat = InCombatLockdown and InCombatLockdown() or false,
             stack = debugstack and debugstack(3, 12, 0) or "",
@@ -223,3 +224,20 @@ local function OnBlocked(kind)
 end
 ns.On("ADDON_ACTION_BLOCKED", OnBlocked("blocked"))
 ns.On("ADDON_ACTION_FORBIDDEN", OnBlocked("forbidden"))
+
+-- Writes a chat line; false when the game refused it. A refusal is an event
+-- during the call, not an error, so pcall alone does not notice it.
+local chatSending, chatRefused = false, false
+local function OnChatRefused(addon)
+    if chatSending and addon == "GuildCrown" then chatRefused = true end
+end
+ns.On("ADDON_ACTION_BLOCKED", OnChatRefused)
+ns.On("ADDON_ACTION_FORBIDDEN", OnChatRefused)
+
+function ns.TrySendChat(text, chatType)
+    local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+    chatSending, chatRefused = true, false
+    local ok = pcall(send, text, chatType)
+    chatSending = false
+    return ok and not chatRefused
+end

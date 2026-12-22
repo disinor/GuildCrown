@@ -4,7 +4,7 @@
 -- per player), written only by the author:
 --   m  — "L" gathering a group (leader) | "S" looking for a group
 --   d  — place key (G.DUNGEONS, G.RAIDS, G.BATTLEGROUNDS), or ""
---        (then the note says where)
+--        (then the note says where);  l — all of them, "dm,sfk", if several
 --   r  — roles: "L" — the roles needed, "S" — the roles the player can play
 --        (letters T, H, D)
 --   x  — note,  lv — the author's level,  n — players in the group now ("L")
@@ -81,13 +81,14 @@ G.BATTLEGROUNDS = {
     { key = "av", name = Tr["Альтеракская долина"], lo = 51, hi = 60, size = 40 },
 }
 
--- The place picker shows one of these lists at a time.
+-- The place picker shows one of these lists at a time; dungeons are split by
+-- the player's own level (G.Near).
 G.CATEGORIES = {
-    { key = "low", text = Tr["Подземелья до 35"], kind = "dungeon" },
-    { key = "high", text = Tr["Подземелья 35-60"], kind = "dungeon" },
+    { key = "near", kind = "dungeon" },
+    { key = "far", text = Tr["Другие подземелья"], kind = "dungeon" },
     { key = "raid", text = Tr["Рейды"], kind = "raid" },
     { key = "bg", text = Tr["Поля боя"], kind = "bg" },
-    { key = "other", text = Tr["Другое"] },
+    { key = "other", text = Tr["Свой текст"] },
 }
 G.KIND_NAMES = { dungeon = Tr["Подземелья"], raid = Tr["Рейды"], bg = Tr["Поля боя"] }
 
@@ -95,7 +96,6 @@ G.BY_KEY = {}
 local function AddPlaces(list, kind)
     for _, d in ipairs(list) do
         d.kind = kind
-        d.cat = kind == "dungeon" and (d.lo < 35 and "low" or "high") or kind
         G.BY_KEY[d.key] = d
     end
 end
@@ -103,21 +103,73 @@ AddPlaces(G.DUNGEONS, "dungeon")
 AddPlaces(G.RAIDS, "raid")
 AddPlaces(G.BATTLEGROUNDS, "bg")
 
--- Places of a picker category, in order.
-function G.Places(cat)
+local MAX_LEVEL = 60
+local SPREAD = 8 -- dungeons this many levels around the player's own
+
+function G.MyLevel()
+    return UnitLevel and UnitLevel("player") or MAX_LEVEL
+end
+
+-- The dungeon levels around `level`: 25 -> 17, 33.
+function G.Near(level)
+    return math.max(1, level - SPREAD), math.min(MAX_LEVEL, level + SPREAD)
+end
+
+-- The battleground bracket of `level`: 25 -> 20, 29; 60 -> 60, 60.
+function G.Bracket(level)
+    if level >= MAX_LEVEL then return MAX_LEVEL, MAX_LEVEL end
+    local lo = math.floor(level / 10) * 10
+    return lo, lo + 9
+end
+
+-- Does place `d` suit a player of `level`?
+local function Suits(d, level)
+    if d.kind == "bg" then return level >= d.lo and level <= d.hi end
+    if d.kind == "raid" then return level >= d.lo end
+    local lo, hi = G.Near(level)
+    return d.hi >= lo and d.lo <= hi
+end
+
+function G.CategoryOf(d, level)
+    if not d then return "other" end
+    if d.kind ~= "dungeon" then return d.kind end
+    return Suits(d, level) and "near" or "far"
+end
+
+-- Places of a picker category for a player of `level`, in order. Battlegrounds
+-- the player cannot enter yet are left out.
+function G.Places(cat, level)
     local list = {}
     for _, group in ipairs({ G.DUNGEONS, G.RAIDS, G.BATTLEGROUNDS }) do
         for _, d in ipairs(group) do
-            if d.cat == cat then list[#list + 1] = d end
+            if G.CategoryOf(d, level) == cat and (cat ~= "bg" or Suits(d, level)) then list[#list + 1] = d end
         end
     end
     return list
 end
 
--- How many players the group of post `p` needs in all.
+-- The levels of a place as a player of `level` sees them: lo, hi.
+function G.PlaceLevels(d, level)
+    if d.kind ~= "bg" or not level or level < d.lo then return d.lo, d.hi end
+    local lo, hi = G.Bracket(level)
+    return math.max(lo, d.lo), math.min(hi, d.hi)
+end
+
+-- The places of post `p`, a list. `d` holds the first one, for older versions
+-- of the addon, and `l` all of them ("dm,sfk") when there are several.
+function G.PlacesOf(p)
+    local list = {}
+    for key in (p.l or p.d or ""):gmatch("[^,]+") do
+        if G.BY_KEY[key] then list[#list + 1] = G.BY_KEY[key] end
+    end
+    return list
+end
+
+-- How many players the group of post `p` needs in all (the largest place).
 function G.Size(p)
-    local d = p and G.BY_KEY[p.d]
-    return d and d.size or 5
+    local size = 5
+    for _, d in ipairs(p and G.PlacesOf(p) or {}) do size = math.max(size, d.size or 5) end
+    return size
 end
 
 local NOTE_MAX = 80
@@ -133,6 +185,7 @@ end
 function G.Valid(p)
     if type(p) ~= "table" or (p.m ~= "L" and p.m ~= "S") then return false end
     if type(p.d) ~= "string" or (p.d ~= "" and not G.BY_KEY[p.d]) then return false end
+    if p.l ~= nil and (type(p.l) ~= "string" or #p.l > 300 or p.l:find("[^%w,]")) then return false end
     if not ValidRoles(p.r) then return false end
     if p.x ~= nil and (type(p.x) ~= "string" or #p.x > NOTE_MAX * 2) then return false end
     for _, k in ipairs({ "lv", "n", "t", "e" }) do
@@ -158,11 +211,23 @@ function G.IsLive(name, p)
     return ns.IsMe(name) or ns.Roster.IsOnline(name)
 end
 
-function G.DungeonText(p)
-    local d = G.BY_KEY[p.d]
-    if d and d.lo == d.hi then return ("%s (%d)"):format(d.name, d.lo) end
-    if d then return ("%s (%d-%d)"):format(d.name, d.lo, d.hi) end
-    return Tr["Другое"]
+local function PlaceText(d, level)
+    local lo, hi = G.PlaceLevels(d, level)
+    if lo == hi then return ("%s (%d)"):format(d.name, lo) end
+    return ("%s (%d-%d)"):format(d.name, lo, hi)
+end
+
+-- Where post `p` goes; one place with its levels, several by name. `max`: name
+-- at most so many of them and count the rest.
+function G.DungeonText(p, max)
+    local places = G.PlacesOf(p)
+    if #places == 0 then return Tr["Другое"] end
+    if #places == 1 then return PlaceText(places[1], p.lv) end
+    local names = {}
+    for i = 1, math.min(#places, max or #places) do names[i] = places[i].name end
+    local text = table.concat(names, ", ")
+    if #names < #places then text = text .. (Tr[" и ещё %d"]):format(#places - #names) end
+    return text
 end
 
 function G.RolesText(roles)
@@ -173,11 +238,15 @@ function G.RolesText(roles)
     return table.concat(parts, ", ")
 end
 
--- Does the dungeon of post `p` suit a player of `level`?
+-- Does any place of post `p` suit a player of `level`? A battleground: is the
+-- player in the same bracket as the author?
 function G.FitsLevel(p, level)
-    local d = G.BY_KEY[p.d]
-    if not d or not level then return true end
-    return level >= d.lo - 2 and level <= d.hi + 2
+    local places = G.PlacesOf(p)
+    if #places == 0 or not level then return true end
+    for _, d in ipairs(places) do
+        if Suits(d, level) and (d.kind ~= "bg" or not p.lv or G.Bracket(p.lv) == G.Bracket(level)) then return true end
+    end
+    return false
 end
 
 -- Live posts, newest first: { { name, p }, ... }.
@@ -220,7 +289,7 @@ local function GroupSize()
     return math.max(1, n)
 end
 
--- fields: m, d, r, x. Returns ok, err.
+-- fields: m, d — a place key or several ("dm,sfk"), r, x. Returns ok, err.
 function G.Post(fields)
     if fields.m ~= "L" and fields.m ~= "S" then return false, Tr["Выберите: собираю или ищу группу."] end
     if fields.r == "" then
@@ -233,8 +302,9 @@ function G.Post(fields)
         return false, Tr["Собирать группу может её лидер."]
     end
     local now = ns.Now()
+    local d = fields.d or ""
     local p = {
-        m = fields.m, d = fields.d or "", r = fields.r, x = x,
+        m = fields.m, d = d:match("^[^,]*"), l = d:find(",", 1, true) and d or nil, r = fields.r, x = x,
         lv = UnitLevel and UnitLevel("player") or nil,
         n = fields.m == "L" and GroupSize() or nil,
         t = now, e = now + G.TTL,
@@ -470,22 +540,33 @@ ns.Sync.OnDirect("lfg_call", function(sender, payload)
     ns.Print((Tr["%s зовёт вас в группу%s — примите приглашение."]):format(sender, where))
 end)
 
--- Guild chat line for players without the addon; they answer "+" in a whisper.
+-- Guild chat line for players without the addon. To "gathering" they answer "+"
+-- in a whisper; who looks for a group is whispered or invited.
 function G.ChatText()
     local p = G.Mine()
-    if not p or p.m ~= "L" then return nil end
-    local where = G.BY_KEY[p.d] and G.DungeonText(p) or ""
-    if p.x ~= "" then where = where ~= "" and (where .. ", " .. p.x) or p.x end
-    local text = (Tr["[Группа] Собираю: %s. Нужны: %s (%d/%d). Хотите — напишите мне «+» в шёпот."])
-        :format(where, G.RolesText(p.r), p.n or 1, G.Size(p))
+    if not p then return nil end
+    local places = G.PlacesOf(p)
+    local text
+    -- Names as many places as fit into one chat line.
+    for max = math.max(1, #places), 1, -1 do
+        local where = #places > 0 and G.DungeonText(p, max) or ""
+        if p.x ~= "" then where = where ~= "" and (where .. ", " .. p.x) or p.x end
+        if p.m == "L" then
+            text = (Tr["[Группа] Собираю: %s. Нужны: %s (%d/%d). Хотите — напишите мне «+» в шёпот."])
+                :format(where, G.RolesText(p.r), p.n or 1, G.Size(p))
+        else
+            text = (Tr["[Группа] Ищу группу: %s. Мой уровень %d, могу: %s. Зовите или пишите в ЛС."])
+                :format(where, p.lv or G.MyLevel(), G.RolesText(p.r))
+        end
+        if ns.FitChat(text) == text then return text end
+    end
     return ns.FitChat(text)
 end
 
 function G.AnnounceToGuild()
     local text = G.ChatText()
-    if not text then return false, Tr["Сначала разместите объявление «Собираю группу»."] end
-    local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
-    if not pcall(send, text, "GUILD") then return false, Tr["Игра не дала написать в чат гильдии."] end
+    if not text then return false, Tr["Сначала разместите объявление."] end
+    if not ns.TrySendChat(text, "GUILD") then return false, Tr["Игра не дала написать в чат гильдии."] end
     return true
 end
 
