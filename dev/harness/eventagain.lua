@@ -27,9 +27,9 @@ local _, _, id = E.Save(nil, { title = "УБРС 20:00", kind = "raid", at = NOW
 E.Answer(id, "Гм Фамилия", "Y")
 ns.OpenMain("events"); local ev = ns.EventsView; ev.selected = id; ev.Refresh()
 check("button shown", ev.again:IsShown())
-local f = ev.annForm
 ev.again:GetScript("OnClick")(ev.again)
-check("form opens with the text", f.frame:IsShown() and f.text:GetText():find("УБРС 20:00", 1, true) and #WHISPERS == 0)
+local f = ns.AnnounceView.form
+check("form opens with the text", ns.IsPageShown("announce") and f.catValue == "raid" and f.frame:IsShown() and f.text:GetText():find("УБРС 20:00", 1, true) and #WHISPERS == 0)
 f.send:GetScript("OnClick")(f.send)
 print(WHISPERS[1] and WHISPERS[1].text)
 check("one line in guild chat, in the click", #WHISPERS == 1 and WHISPERS[1].kind == "GUILD")
@@ -41,7 +41,7 @@ check("a pause between questions", not E.AskAgain(id))
 E.Save(id, { title = "УБРС", kind = "raid", at = NOW + 17400, note = "", aud = aud })
 check("editing keeps the pause", not E.AskAgain(id))
 NOW = NOW + 301
-ev.OpenAnnounce()
+ns.OpenAnnounceForm()
 check("the plain form is empty", f.text:GetText() == "" and f.audValue == "all")
 f.text:SetText("тест"); f.send:GetScript("OnClick")(f.send)
 check("a plain announcement asks nobody", #WHISPERS == 2 and E.Get(id).c == NOW - 301 and not ns.Announce.List()[1].d.aud.lo)

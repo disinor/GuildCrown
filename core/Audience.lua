@@ -5,12 +5,39 @@
 -- Any of them may also have  lo = level  (this level and higher) and / or
 -- hi = level  (this level and lower), and  gs = score: players known to have a
 -- lower gear score are left out, those whose score nobody knows are not.
+--   c = "MAGE,PRIEST"  — only these classes (copies older than 1.45.0 ignore it)
 
 local _, ns = ...
 local Tr = ns.Tr
 
 local A = {}
 ns.Audience = A
+
+A.CLASSES = { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID" }
+
+function A.ClassName(classFile)
+    return LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[classFile] or classFile
+end
+
+-- { MAGE = true, ... } -> the `c` field; nil when none or all are chosen.
+function A.ClassField(set)
+    local list = {}
+    for _, cf in ipairs(A.CLASSES) do
+        if set[cf] then list[#list + 1] = cf end
+    end
+    if #list > 0 and #list < #A.CLASSES then return table.concat(list, ",") end
+end
+
+-- "Маг, Жрец" for the `c` field.
+function A.ClassText(c)
+    local names = {}
+    for cf in c:gmatch("[^,]+") do names[#names + 1] = A.ClassName(cf) end
+    return table.concat(names, ", ")
+end
+
+local function HasClass(c, classFile)
+    return classFile ~= nil and ("," .. c .. ","):find("," .. classFile .. ",", 1, true) ~= nil
+end
 
 local function ValidLevel(v)
     return v == nil or (type(v) == "number" and v % 1 == 0 and v >= 1 and v <= 100)
@@ -20,6 +47,7 @@ function A.Valid(a)
     if type(a) ~= "table" then return false end
     if a.gs ~= nil and (type(a.gs) ~= "number" or a.gs % 1 ~= 0 or a.gs < 1 or a.gs > 99999) then return false end
     if not ValidLevel(a.lo) or not ValidLevel(a.hi) then return false end
+    if a.c ~= nil and (type(a.c) ~= "string" or #a.c > 100 or not a.c:find("^[A-Z,]+$")) then return false end
     if a.k == "all" then return true end
     if a.k == "rank" then return type(a.r) == "number" and a.r >= 0 and a.r <= 9 end
     if a.k == "static" then return type(a.s) == "string" and #a.s <= 64 end
@@ -34,6 +62,7 @@ function A.Includes(a, name)
         local level = ns.Roster.Get(name).level
         if level < (a.lo or 0) or level > (a.hi or 1000) then return false end
     end
+    if a.c and not HasClass(a.c, ns.Roster.Get(name).classFile) then return false end
     if a.gs then
         local score = ns.GS.Get(name)
         if score and score > 0 and score < a.gs then return false end
@@ -67,6 +96,7 @@ function A.Text(a)
     if a and a.lo then text = (Tr["%s, от %d ур."]):format(text, a.lo) end
     if a and a.hi then text = (Tr["%s, до %d ур."]):format(text, a.hi) end
     if a and a.gs then text = (Tr["%s, ГС от %d"]):format(text, a.gs) end
+    if a and a.c then text = (Tr["%s, классы: %s"]):format(text, A.ClassText(a.c)) end
     return text
 end
 
@@ -117,5 +147,5 @@ function A.FromValue(v)
 end
 
 function A.Copy(a)
-    return a and { k = a.k, r = a.r, s = a.s, lo = a.lo, hi = a.hi, gs = a.gs } or { k = "all" }
+    return a and { k = a.k, r = a.r, s = a.s, lo = a.lo, hi = a.hi, gs = a.gs, c = a.c } or { k = "all" }
 end

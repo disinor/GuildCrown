@@ -28,6 +28,7 @@ local MENU = {
     { key = "home", glyph = "home", label = Tr["Главная"] },
     { key = "guild", glyph = "shield", label = Tr["Гильдия"] },
     { key = "messages", glyph = "mail", label = Tr["Сообщения"] },
+    { key = "announce", glyph = "megaphone", label = Tr["Объявления"] },
     { key = "statics", glyph = "swords", label = Tr["Статики"] },
     { key = "raids", glyph = "crown", label = Tr["Рейды"] },
     { key = "groups", glyph = "search", label = Tr["Группы"] },
@@ -333,9 +334,9 @@ local function BuildMain()
         ns.Roster.Request(true)
         ns.Sync.SendHello()
     end)
-    local mail = TitleButton(titleBar, "mail", "dark", Tr["Объявления"], Tr["Появятся на этапе 5."])
-    mail:SetPoint("RIGHT", refresh, "LEFT", -6, 0)
-    mail:SetAlpha(0.4)
+    local ann = TitleButton(titleBar, "megaphone", "dark", Tr["Объявления"])
+    ann:SetPoint("RIGHT", refresh, "LEFT", -6, 0)
+    ann:SetScript("OnClick", function() SelectPage("announce") end)
 
     -- Sidebar
     local sidebar = CreateFrame("Frame", nil, inner)

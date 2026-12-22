@@ -120,4 +120,27 @@ print("menu on", row.text:GetText())
 -- raid card: award button hidden (already awarded)
 rv.OpenRaid("s1")
 check(not rv.buttons.award:IsShown(), "award button hidden after award")
+-- «Начислить очки» on the raid card: the amount is filled in, one click awards it
+c = E.Config(); c.epRaid, c.epBoss, c.late, c.early, c.pools = 20, 5, 0, 0, "guild"; E.SaveConfig(c)
+ns.Sync.Put("rsess", "s3", { n = "УБРС", m = 0, z = "", lead = GM, by = GM, t = t0, ps = t0, pe = t0 + 7200,
+  st = "done", t0 = t0, t1 = t0 + 7200, p = { [GM] = "0-7200", [OF] = "1800-7200" }, bench = {}, k = { { 1, 100, 1, "А" }, { 2, 5000, 1, "Б" } } })
+rv.OpenRaid("s3")
+check(rv.buttons.award:IsShown() and not rv.award:IsShown(), "award button")
+rv.buttons.award:GetScript("OnClick")(rv.buttons.award)
+local aw3 = rv.award
+check(aw3:IsShown() and aw3.amount:GetText() == "30", "default 20 + 2 x 5: " .. tostring(aw3.amount:GetText()))
+check(aw3.info:GetText():find("2, всего 55 EP", 1, true) and aw3.info:GetText():find(OF .. " 25", 1, true), "preview " .. aw3.info:GetText())
+for _, t in ipairs({ "", "0", "-5", "абв", "nan", "1000000" }) do
+  aw3.amount:SetText(t); aw3.save:GetScript("OnClick")(aw3.save)
+  check(not E.RaidAwarded("s3") and aw3.status:GetText() ~= "", "refused: " .. t)
+end
+NOW = NOW + 1; aw3.amount:SetText("40"); aw3.save:GetScript("OnClick")(aw3.save)
+local given = ns.Sync.Get(E.LEDGER, E.RaidAwarded("s3") or "")
+check(given and given.pts[GM] == 40 and given.pts[OF] == 35, "own amount given")
+check(not aw3:IsShown() and not rv.buttons.award:IsShown(), "window and button gone")
+rv.buttons.award:GetScript("OnClick")(rv.buttons.award)
+aw3.setup:GetScript("OnClick")(aw3.setup)
+check(rv.tab == "epgp" and v.settings:IsShown() and not aw3:IsShown(), "to the settings")
+v.picked = {}; v.award:Open()
+check(v.award.amount:GetText() == "20" and v.award.reason:GetText() ~= "", "the EPGP tab's form is filled in too")
 print("ERRORS", bad + (ERRORS or 0))

@@ -7,12 +7,23 @@
 -- who needs the "announce" right.
 --   f  — nil: everyone | "with" / "without": only players with / without the
 --        addon.  ch — "guild" | "pm" | nil: also written to guild chat / in
---        whispers.
+--        whispers.  pm — true: whispers besides guild chat (ch = "guild").
 -- Players without the addon get only the chat line. A "without" record has
 -- e = t, so no copy (older versions included) opens a window for it; it is
 -- kept for the list of last announcements. Guild chat cannot be filtered: the
 -- whole guild sees that line. Whispers go to members who are online, one at a
 -- time, except those who told the auto-whisper never to write.
+--   cat — category key (N.CATEGORIES), nil: a plain announcement
+--   ng  — true: not for players who are in a party or raid. The game does not
+--        tell who is grouped, so a copy in a group keeps its own window shut,
+--        and before whispering the sender's copy asks the others (AskGroups).
+--
+-- Who got it, both with id "<announcement>|<name>":
+--   "annread" { s, at }  written by the player's own copy:
+--        "S" the window was shown, "R" read, "G" not shown, was in a group
+--   "annpm"   { at, g }  written by the author's copy: whispered, or with
+--        g = true not whispered, was in a group
+-- Copies older than 1.45.0 do not report anything.
 
 local _, ns = ...
 local Tr = ns.Tr
@@ -21,6 +32,17 @@ local N = {}
 ns.Announce = N
 
 N.COLL = "ann"
+N.READ = "annread"
+N.PM = "annpm"
+N.CATEGORIES = {
+    { key = "", text = Tr["Объявление"] },
+    { key = "raid", text = Tr["Сбор в рейд"] },
+    { key = "group", text = Tr["Сбор в группу"] },
+    { key = "pvp", text = Tr["Сбор на PvP"] },
+    { key = "news", text = Tr["Новости гильдии"] },
+}
+local CATEGORY = {}
+for _, c in ipairs(N.CATEGORIES) do CATEGORY[c.key] = c.text end
 N.TTL = 12 * 3600
 N.MAX = 200
 local KEEP_DAYS = 7
@@ -35,8 +57,54 @@ ns.Sync.Register(N.COLL, {
         return type(data.text) == "string" and data.text ~= "" and #data.text <= N.MAX * 2
             and ns.Audience.Valid(data.aud) and data.by == author and ns.Perms.Can(author, "announce")
             and type(data.t) == "number" and type(data.e) == "number"
+            and (data.cat == nil or (type(data.cat) == "string" and #data.cat <= 16))
+            and (data.ng == nil or data.ng == true)
     end,
 })
+
+-- Marks are dropped a day after their announcement leaves the list.
+local function Fresh(at)
+    return type(at) == "number" and at > ns.Now() - (KEEP_DAYS + 1) * 86400
+end
+
+local MARKS = { S = true, R = true, G = true }
+
+ns.Sync.Register(N.READ, {
+    openRelay = true,
+    canWrite = function(author, data, _, id)
+        return type(id) == "string" and id:match("^[^|]+|(.+)$") == author and ns.Roster.IsMember(author)
+            and type(data) == "table" and MARKS[data.s] == true and Fresh(data.at)
+    end,
+})
+
+ns.Sync.Register(N.PM, {
+    openRelay = true,
+    retry = true,
+    canWrite = function(author, data, _, id)
+        local ann = type(id) == "string" and id:match("^([^|]+)|.+$")
+        if not ann or not ns.Roster.IsMember(author) or not ns.Perms.Can(author, "announce") then return false end
+        local d = ns.Sync.Get(N.COLL, ann)
+        if d and d.by ~= author then return false end
+        return type(data) == "table" and Fresh(data.at) and (data.g == nil or data.g == true)
+    end,
+})
+
+local function ForgetOld()
+    for _, coll in ipairs({ N.READ, N.PM }) do
+        ns.Sync.Forget(coll, function(id)
+            local d = ns.Sync.Get(coll, id)
+            return not d or not Fresh(d.at)
+        end)
+    end
+end
+
+function N.Get(id)
+    return (ns.Sync.Get(N.COLL, id))
+end
+
+function N.CategoryText(d)
+    return CATEGORY[d.cat or ""] or CATEGORY[""]
+end
 
 function N.CanSend()
     return ns.Perms.ICan("announce")
@@ -66,19 +134,87 @@ local function Trim(text)
     return text:sub(1, cut)
 end
 
--- Who gets a whisper: names, and how many were left out for opting out.
-function N.Recipients(aud, filter)
-    local list, out = {}, 0
+---------------------------------------------------------------------------
+-- Who is in a party or raid now
+---------------------------------------------------------------------------
+
+local ASK_EVERY, BUSY_FOR = 30, 75
+local busy = {}       -- [name] = when a copy last told they are in a group
+local lastAsk = 0
+local answered = {}   -- [name] = when we last answered this player
+
+-- Guild members in the player's own group, [name] = true.
+local function OwnGroup()
+    local names = {}
+    if not IsInGroup() then return names end
+    local raid = IsInRaid()
+    for i = 1, raid and 40 or 4 do
+        local unit = (raid and "raid" or "party") .. i
+        if UnitExists(unit) then
+            local m = ns.Roster.FindUnit(unit)
+            if m then names[m.name] = true end
+        end
+    end
+    return names
+end
+
+-- Asks every copy in the guild; the answers come within a few seconds.
+function N.AskGroups()
+    local now = ns.Now()
+    if now - lastAsk < ASK_EVERY then return end
+    lastAsk = now
+    ns.Sync.SendGuild("ann_grp")
+end
+
+ns.Sync.OnDirect("ann_grp", function(sender)
+    local now = ns.Now()
+    if not IsInGroup() or now - (answered[sender] or 0) < ASK_EVERY / 2 then return end
+    answered[sender] = now
+    C_Timer.After(math.random() * 2, function()
+        -- Those with the addon answer themselves.
+        local names = {}
+        for name in pairs(OwnGroup()) do
+            if not ns.IsMe(name) and not ns.AddonUsers.Uses(name) then names[#names + 1] = name end
+        end
+        if IsInGroup() then ns.Sync.SendTo(sender, "ann_in", { n = names }) end
+    end)
+end)
+
+ns.Sync.OnDirect("ann_in", function(sender, payload)
+    busy[sender] = ns.Now()
+    local names = type(payload) == "table" and type(payload.n) == "table" and payload.n or {}
+    for i = 1, math.min(#names, 40) do
+        if type(names[i]) == "string" and ns.Roster.IsMember(names[i]) then busy[names[i]] = ns.Now() end
+    end
+    ns.Fire("ANNOUNCE_QUEUE")
+end)
+
+-- own: the result of OwnGroup, for asking about many players at once.
+function N.InGroup(name, own)
+    return ns.Now() - (busy[name] or 0) < BUSY_FOR or (own or OwnGroup())[name] == true
+end
+
+---------------------------------------------------------------------------
+-- Sending
+---------------------------------------------------------------------------
+
+-- Who gets a whisper: names, how many were left out for opting out, and with
+-- noGroup how many for being in a group.
+function N.Recipients(aud, filter, noGroup)
+    local list, out, grouped = {}, 0, 0
+    local own = noGroup and OwnGroup()
     for _, m in ipairs(ns.Audience.Members(aud)) do
         if m.online and not ns.IsMe(m.name) then
             local has = ns.AddonUsers.Uses(m.name)
             if not filter or (filter == "with") == has then
                 local log = ns.Whisper.Log(m.name)
-                if log and log.out then out = out + 1 else list[#list + 1] = m.name end
+                if log and log.out then out = out + 1
+                elseif noGroup and N.InGroup(m.name, own) then grouped = grouped + 1
+                else list[#list + 1] = m.name end
             end
         end
     end
-    return list, out
+    return list, out, grouped
 end
 
 local WHISPER_GAP = 2 -- seconds between whispers, so the game does not take them for spam
@@ -92,7 +228,14 @@ end
 function N.Tick()
     local item = table.remove(queue, 1)
     if not item then return end
-    if ns.Roster.IsOnline(item.to) then
+    if item.ng then N.AskGroups() end
+    if item.ng and item.first and N.InGroup(item.to) then
+        while queue[1] and queue[1].id == item.id and queue[1].to == item.to do table.remove(queue, 1) end
+        ns.Sync.Put(N.PM, item.id .. "|" .. item.to, { at = ns.Now(), g = true })
+        if #queue > 0 then return N.Tick() end
+        item = {}
+    end
+    if item.to and ns.Roster.IsOnline(item.to) then
         if not ns.Whisper.SendWhisper(item.to, item.text) then
             queue = {}
             ns.Print((Tr["рассылка объявления остановлена: игра не дала отправить ЛС. Успели получить: %d."]):format(sentTo))
@@ -100,7 +243,10 @@ function N.Tick()
             ns.Fire("ANNOUNCE_QUEUE")
             return
         end
-        if item.last then sentTo = sentTo + 1 end
+        if item.last then
+            sentTo = sentTo + 1
+            ns.Sync.Put(N.PM, item.id .. "|" .. item.to, { at = ns.Now() })
+        end
     end
     if #queue == 0 then
         ns.Print((Tr["объявление разослано в ЛС, игроков: %d."]):format(sentTo))
@@ -110,38 +256,101 @@ function N.Tick()
 end
 C_Timer.NewTicker(WHISPER_GAP, function() N.Tick() end)
 
--- channel: "guild" | "pm" | nil (only the window);  filter: "with" | "without" | nil.
--- Returns ok, err.
-function N.Send(text, aud, channel, filter)
+-- channel: "guild" | "pm" | "both" | nil (only the window);  filter: "with" | "without" | nil.
+-- opts: cat — category key, noGroup — not to players in a party or raid.
+-- Returns ok, err, id.
+function N.Send(text, aud, channel, filter, opts)
+    local cat = opts and opts.cat ~= "" and opts.cat or nil
+    local ng = opts and opts.noGroup and true or nil
     if not N.CanSend() then return false, Tr["Нет права «Объявления и автошёпот»."] end
     text = Trim(text)
     if text == "" then return false, Tr["Напишите текст объявления."] end
     if filter == "without" and not channel then
         return false, Tr["У игроков без GuildCrown окна нет: выберите чат гильдии или ЛС."]
     end
-    local names = channel == "pm" and N.Recipients(aud, filter) or {}
-    if channel == "pm" and #names == 0 and filter == "without" then
+    -- Grouped players stay in the queue: they are looked at again when their turn comes.
+    local pm, guild = channel == "pm" or channel == "both", channel == "guild" or channel == "both"
+    local names = pm and N.Recipients(aud, filter) or {}
+    if channel == "pm" and filter == "without" and #N.Recipients(aud, filter, ng) == 0 then
         return false, Tr["Сейчас в сети нет подходящих игроков без GuildCrown."]
     end
     local now = ns.Now()
-    local ok, err = ns.Sync.Put(N.COLL, ns.Sync.NewId(),
+    local id = ns.Sync.NewId()
+    local ok, err = ns.Sync.Put(N.COLL, id,
         { text = text, aud = ns.Audience.Copy(aud), by = ns.PlayerName(), t = now,
-            e = filter == "without" and now or now + N.TTL, f = filter, ch = channel })
+            e = filter == "without" and now or now + N.TTL, f = filter, ch = guild and "guild" or channel, pm = pm and guild or nil, cat = cat, ng = ng })
     if not ok then return false, err end
-    if channel == "pm" then
-        local lines = ns.SplitChat(("[%s] %s"):format(ns.GuildName() or Tr["Гильдия"], text), 3)
+    if pm then
+        local said = cat and CATEGORY[cat] and (CATEGORY[cat] .. ": " .. text) or text
+        local lines = ns.SplitChat(("[%s] %s"):format(ns.GuildName() or Tr["Гильдия"], said), 3)
         for _, name in ipairs(names) do
             for i, line in ipairs(lines) do
-                queue[#queue + 1] = { to = name, text = line, last = i == #lines }
+                queue[#queue + 1] = { id = id, to = name, text = line, first = i == 1, last = i == #lines, ng = ng }
             end
         end
         ns.Fire("ANNOUNCE_QUEUE")
-    elseif channel == "guild" then
-        for _, line in ipairs(ns.SplitChat(Tr["[Объявление] "] .. text, 3)) do
-            if not ns.TrySendChat(line, "GUILD") then return true, Tr["Объявление отправлено, но в чат гильдии написать не вышло."] end
+    end
+    if guild then
+        for _, line in ipairs(ns.SplitChat(("[%s] %s"):format(CATEGORY[cat or ""] or CATEGORY[""], text), 3)) do
+            if not ns.TrySendChat(line, "GUILD") then return true, Tr["Объявление отправлено, но в чат гильдии написать не вышло."], id end
         end
     end
-    return true
+    return true, nil, id
+end
+
+---------------------------------------------------------------------------
+-- Who got it
+---------------------------------------------------------------------------
+
+-- Writes the player's own mark; "read" is final.
+local function Mark(id, state)
+    local d, me = N.Get(id), ns.PlayerName()
+    if not d or d.by == me or not ns.Roster.IsMember(me) or not Fresh(d.t) then return end
+    local key = id .. "|" .. me
+    local old = ns.Sync.Get(N.READ, key)
+    if old and (old.s == state or old.s == "R") then return end
+    ns.Sync.Put(N.READ, key, { s = state, at = ns.Now() })
+end
+
+-- The player pressed "Понятно" or opened the announcement in the list.
+function N.MarkRead(id)
+    local d = N.Get(id)
+    if d and d.f ~= "without" and ns.Audience.Includes(d.aud, ns.PlayerName()) then Mark(id, "R") end
+end
+
+-- What is known about one player: "R" read, "S" window shown, "W" whispered,
+-- "G" skipped, was in a group, or nil; and when.
+function N.StateOf(id, name)
+    local own = ns.Sync.Get(N.READ, id .. "|" .. name)
+    if own and own.s ~= "G" then return own.s, own.at end
+    local pm = ns.Sync.Get(N.PM, id .. "|" .. name)
+    if pm and not pm.g then return "W", pm.at end
+    if own or pm then return "G", (own or pm).at end
+end
+
+local ORDER = { R = 1, S = 2, W = 3, G = 4 }
+
+-- Everyone the announcement is for, its author aside: { name, m, st, at }, and
+-- counts by state; counts.none — no mark, counts.total.
+function N.Receipts(id, d)
+    local list, n = {}, { R = 0, S = 0, W = 0, G = 0, none = 0, total = 0 }
+    for _, m in ipairs(ns.Audience.Members(d.aud)) do
+        if m.name ~= d.by then
+            local st, at = N.StateOf(id, m.name)
+            if st or not d.f or (d.f == "with") == ns.AddonUsers.Uses(m.name) then
+                list[#list + 1] = { name = m.name, m = m, st = st, at = at }
+                n[st or "none"] = n[st or "none"] + 1
+                n.total = n.total + 1
+            end
+        end
+    end
+    table.sort(list, function(a, b)
+        local x, y = ORDER[a.st] or 9, ORDER[b.st] or 9
+        if x ~= y then return x < y end
+        if not a.st and a.m.online ~= b.m.online then return a.m.online end
+        return a.name < b.name
+    end)
+    return list, n
 end
 
 ---------------------------------------------------------------------------
@@ -165,7 +374,12 @@ function N.ShowNew()
         local d = item.d
         if not seen[item.id] and now < d.e and ns.Audience.Includes(d.aud, me) then
             seen[item.id] = d.e
-            ns.Fire("ANNOUNCE", d) -- the author too: so they see what the guild sees
+            if d.ng and d.by ~= me and IsInGroup() then
+                Mark(item.id, "G")
+            else
+                Mark(item.id, "S")
+                ns.Fire("ANNOUNCE", d, item.id) -- the author too: so they see what the guild sees
+            end
         end
     end
     for id, e in pairs(seen) do
@@ -181,5 +395,6 @@ local loginChecked = false
 ns.Listen("ROSTER", function()
     if loginChecked or not ns.Roster.loaded then return end
     loginChecked = true
+    ForgetOld()
     C_Timer.After(15, N.ShowNew)
 end)

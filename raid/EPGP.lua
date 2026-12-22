@@ -226,14 +226,34 @@ function E.Points(name, pool)
     return ep, gp, ep / (c.base + gp)
 end
 
+-- Points are for the guild: the player or their main is a member. Until the
+-- roster is known everyone counts.
+function E.InGuild(name)
+    local Roster = ns.Roster
+    return not Roster.loaded or Roster.IsMember(name) or Roster.IsMember(E.Main(name))
+end
+
+-- A row of the standings belongs to the guild when the main or an alt does.
+local function RowInGuild(main, alts)
+    if E.InGuild(main) then return true end
+    for _, alt in ipairs(alts) do
+        if ns.Roster.IsMember(alt) then return true end
+    end
+    return false
+end
+
 -- Rows of a pool: { name, ep, gp, pr, below (EP under the minimum), alts },
--- sorted by priority.
+-- sorted by priority. Players outside the guild are left out; their points
+-- stay in the ledger and are back when they join again.
 function E.Standings(pool)
     local c = E.Config()
     local rows = {}
     for name, p in pairs(Cache().pools[pool or ""] or {}) do
-        rows[#rows + 1] = { name = name, ep = p.ep, gp = p.gp, pr = p.ep / (c.base + p.gp),
-            below = p.ep < c.minEP, alts = E.AltsOf(name) }
+        local alts = E.AltsOf(name)
+        if RowInGuild(name, alts) then
+            rows[#rows + 1] = { name = name, ep = p.ep, gp = p.gp, pr = p.ep / (c.base + p.gp),
+                below = p.ep < c.minEP, alts = alts }
+        end
     end
     table.sort(rows, function(a, b)
         if a.below ~= b.below then return not a.below end
@@ -384,14 +404,17 @@ end
 ---------------------------------------------------------------------------
 
 -- The award for a finished raid by the settings: { [name] = { ep, why } },
--- penalties included (only when they are switched on).
-function E.RaidAward(session)
+-- penalties included (only when they are switched on). Guild members only.
+-- `amount`: what someone who was there for every boss gets, instead of the sum
+-- by the settings; whoever missed a boss still gets less by the EP for a boss.
+function E.RaidAward(session, amount)
     local c = E.Config()
     local out = {}
     for name, f in pairs(ns.Attendance.RaidFacts(session)) do
-        if f.present then
+        if f.present and E.InGuild(name) then
             local ep = c.epRaid + c.epBoss * f.kills
             local why = {}
+            if type(amount) == "number" then ep = math.max(0, amount - c.epBoss * (f.killsTotal - f.kills)) end
             if c.epRaid > 0 then why[#why + 1] = (Tr["рейд %d"]):format(c.epRaid) end
             if c.epBoss > 0 and f.kills > 0 then why[#why + 1] = (Tr["боссы %d x %d"]):format(f.kills, c.epBoss) end
             if f.bench then why[#why + 1] = Tr["резерв"] end
@@ -409,6 +432,20 @@ function E.RaidAward(session)
     return out
 end
 
+-- The amount offered for a raid by the settings: the raid and all its bosses.
+function E.DefaultAmount(session)
+    local c, kills = E.Config(), 0
+    for _, k in ipairs(session.k) do if k[3] == 1 then kills = kills + 1 end end
+    return c.epRaid + c.epBoss * kills
+end
+
+-- Points typed by hand: "12,5" is fine too. Nil when it is not a positive number.
+function E.ParseAmount(text)
+    local v = tonumber(((text or ""):gsub(",", "."):gsub("%s", "")))
+    if not v or v ~= v or v <= 0 or v > MAX_AMOUNT then return nil end
+    return v
+end
+
 -- The raid award already given for a session (not undone), if any.
 function E.RaidAwarded(sessionID)
     for _, op in ipairs(Cache().ops) do
@@ -418,12 +455,12 @@ function E.RaidAwarded(sessionID)
     return nil
 end
 
-function E.AwardRaid(sessionID)
+function E.AwardRaid(sessionID, amount)
     local s = ns.Raids.Get(sessionID)
     if not s or s.st ~= "done" then return false, Tr["EP за рейд начисляются после его завершения."] end
     if E.RaidAwarded(sessionID) then return false, Tr["EP за этот рейд уже начислены."] end
     local pts, n = {}, 0
-    for name, a in pairs(E.RaidAward(s)) do
+    for name, a in pairs(E.RaidAward(s, amount)) do
         pts[name] = a.ep
         n = n + 1
     end

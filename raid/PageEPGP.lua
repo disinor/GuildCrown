@@ -228,9 +228,16 @@ local function BuildAward(parent)
     end)
     function f:Open()
         f.status:SetText("")
+        -- Filled in, so that one click is enough: EP for a raid to the current group.
+        local default = E.Config().epRaid
+        a.ty = "ep"
         f.ty:SetValue(a.ty)
-        f.amount:SetText("")
-        f.reason:SetText("")
+        f.amount:SetText(default > 0 and E.Num(default) or "")
+        f.reason:SetText(Tr["Рейд "] .. date("%d.%m"))
+        if next(v.picked) == nil then
+            for _, name in ipairs(GroupMembers()) do v.picked[name] = true end
+            v.Refresh()
+        end
         f:Update()
         f:Show()
     end
@@ -349,7 +356,7 @@ local SETTINGS = {
     { key = "base", text = "Base GP", tip = Tr["Прибавляется к GP при расчёте PR, чтобы у новичков PR не был огромным."] },
     { key = "minEP", text = Tr["Минимальный EP"], tip = Tr["У кого EP меньше - стоит в очереди на лут после остальных."] },
     { key = "decay", text = "Decay, %", tip = Tr["На сколько процентов уменьшаются EP и GP при decay (0 - выключен)."] },
-    { key = "epRaid", text = Tr["EP за рейд"], tip = Tr["За рейд, засчитанный по правилам посещаемости (резерв тоже, если засчитывается)."] },
+    { key = "epRaid", text = Tr["EP за рейд (по умолчанию)"], tip = Tr["Эта сумма подставляется, когда вы нажимаете «Начислить очки». "] .. Tr["За рейд, засчитанный по правилам посещаемости (резерв тоже, если засчитывается)."] },
     { key = "epBoss", text = Tr["EP за босса"], tip = Tr["За каждого убитого босса, при котором игрок был в рейде."] },
     { key = "late", text = Tr["Штраф за опоздание"], tip = Tr["EP. 0 - штрафа нет (по умолчанию)."] },
     { key = "early", text = Tr["Штраф за ранний уход"], tip = Tr["EP. 0 - штрафа нет (по умолчанию)."] },

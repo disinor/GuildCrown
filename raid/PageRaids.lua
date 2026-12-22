@@ -265,6 +265,7 @@ end
 local function UpdateDetail()
     local id = view.selected
     local d = id and R.Get(id)
+    if view.award:IsShown() and (view.award.id ~= id or not d or ns.EPGP.RaidAwarded(id)) then view.award:Hide() end
     view.detailBody:SetShown(d ~= nil)
     view.detailEmpty:SetShown(d == nil)
     UpdateButtons(id, d)
@@ -283,12 +284,26 @@ local function UpdateDetail()
     end
     view.state:SetText(stateText .. "   " .. timing)
     local people = People(id, d)
-    local inNow, ever = 0, 0
+    local inNow, ever, guests = 0, 0, 0
     for _, p in ipairs(people) do
         if p.state == "in" then inNow = inNow + 1 end
-        if p.sec > 0 or p.state == "in" then ever = ever + 1 end
+        if p.sec > 0 or p.state == "in" then
+            ever = ever + 1
+            if not ns.EPGP.InGuild(p.name) then guests = guests + 1 end
+        end
     end
-    view.counts:SetText((Tr["В рейде сейчас: %d   Было всего: %d   В резерве: %d"]):format(inNow, ever, #d.bench))
+    if d.st == "done" then
+        -- A finished raid is where points are given: guild members only, the
+        -- others are just counted.
+        local own = {}
+        for _, p in ipairs(people) do
+            if ns.EPGP.InGuild(p.name) then own[#own + 1] = p end
+        end
+        people = own
+        view.counts:SetText((Tr["Было всего: %d   Не из гильдии: %d   В резерве: %d"]):format(ever, guests, #d.bench))
+    else
+        view.counts:SetText((Tr["В рейде сейчас: %d   Было всего: %d   В резерве: %d"]):format(inNow, ever, #d.bench))
+    end
     view.bosses:SetText(BossText(d))
     view.note:SetText((d.note or "") ~= "" and (Tr["Заметка: "] .. d.note) or "")
     view.people:SetItems(view.search:Filter(people))
@@ -569,6 +584,95 @@ local function ActionButton(key, w, label, style, glyph, fn)
     view.buttons[key] = b
 end
 
+-- "Начислить очки": one amount for the raid, filled in from the settings.
+local function BuildAward(parent)
+    local E = ns.EPGP
+    local f = UI.Panel(parent, 460, 220)
+    f:SetPoint("TOP", 0, -90)
+    f:SetFrameLevel(parent:GetFrameLevel() + 40)
+    f:EnableMouse(true)
+    UI.PanelHeader(f, "plus", Tr["Начислить очки за рейд"])
+    local label = Text(f, 13, C.dim)
+    label:SetPoint("TOPLEFT", 16, -55)
+    label:SetText(Tr["Каждому, EP"])
+    f.amount = UI.EditBox(f, 100, 26, "")
+    f.amount:SetPoint("TOPLEFT", 120, -50)
+    f.amount:SetMaxLetters(8)
+    f.setup = UI.Button(f, 190, 26, Tr["Сумма по умолчанию"], "dark", "gear")
+    f.setup:SetPoint("LEFT", f.amount, "RIGHT", 8, 0)
+    f.setup:SetScript("OnClick", function()
+        f:Hide()
+        view.ShowTab("epgp")
+        ns.RaidEPGPView.settings:Open()
+    end)
+    UI.Tooltip(f.setup, Tr["Сумма по умолчанию"], Tr["Открыть настройки EPGP: «EP за рейд» и «EP за босса». Из них складывается сумма, которая подставляется сюда."])
+    f.info = Text(f, 12, C.text)
+    f.info:SetPoint("TOPLEFT", 16, -90)
+    f.info:SetPoint("RIGHT", -16, 0)
+    f.info:SetJustifyH("LEFT")
+    f.info:SetWordWrap(true)
+    f.status = Text(f, 12, C.red)
+    f.status:SetPoint("BOTTOMLEFT", 16, 50)
+    f.status:SetPoint("RIGHT", -16, 0)
+    f.status:SetJustifyH("LEFT")
+    f.save = UI.Button(f, 160, 28, Tr["Начислить"], "green", "check")
+    f.save:SetPoint("BOTTOMLEFT", 16, 14)
+    f.cancel = UI.Button(f, 120, 28, Tr["Закрыть"], "dark", "close")
+    f.cancel:SetPoint("BOTTOMRIGHT", -16, 14)
+    f.cancel:SetScript("OnClick", function() f:Hide() end)
+    function f:Update()
+        local rd = self.id and R.Get(self.id)
+        if not rd then return end
+        local amount = E.ParseAmount(self.amount:GetText())
+        if not amount then
+            self.info:SetText(Colored(Tr["Введите сумму больше нуля."], C.dim))
+            return
+        end
+        local n, sum, less = 0, 0, {}
+        for name, a in pairs(E.RaidAward(rd, amount)) do
+            n, sum = n + 1, sum + a.ep
+            if a.ep < amount then less[#less + 1] = name .. " " .. E.Num(a.ep) end
+        end
+        table.sort(less)
+        local text = (Tr["Получат: %d, всего %s EP."]):format(n, E.Num(sum))
+        if #less > 0 then
+            local more = #less - 5
+            text = text .. "\n" .. Colored(Tr["Меньше (пропустили боссов или штраф): "]
+                .. table.concat(less, ", ", 1, math.min(#less, 5)) .. (more > 0 and " +" .. more or ""), C.dim)
+        end
+        self.info:SetText(text)
+    end
+    local function Save()
+        local amount = E.ParseAmount(f.amount:GetText())
+        if not amount then f.status:SetText(Tr["Введите сумму больше нуля."]) return end
+        local ok, err = E.AwardRaid(f.id, amount)
+        if not ok then f.status:SetText(err or Tr["Не получилось."]) return end
+        f:Hide()
+        Done((Tr["Начислено по %s EP за рейд."]):format(E.Num(amount)), true)
+    end
+    f.save:SetScript("OnClick", Save)
+    f.amount:SetScript("OnEnterPressed", Save)
+    f.amount:SetScript("OnEscapePressed", function() f:Hide() end)
+    f.amount:HookScript("OnTextChanged", function()
+        f.status:SetText("")
+        f:Update()
+    end)
+    function f:Open(id)
+        local rd = id and R.Get(id)
+        if not rd then return end
+        self.id = id
+        self.status:SetText("")
+        local default = E.DefaultAmount(rd)
+        self.amount:SetText(default > 0 and E.Num(default) or "")
+        self:Show()
+        self:Update()
+        self.amount:SetFocus()
+        self.amount:HighlightText()
+    end
+    f:Hide()
+    return f
+end
+
 local TABS = {
     { key = "sessions", label = Tr["Рейды"] },
     { key = "attendance", label = Tr["Посещаемость"] },
@@ -651,6 +755,7 @@ local function BuildSessions(page)
         view.search:SetPoint("TOPRIGHT", -12, -72)
         view.peopleEmpty = UI.EmptyText(body, Tr["Никого не найдено."], -200)
 
+        view.award = BuildAward(d)
         view.buttons = {}
         ActionButton("start", 110, Tr["Начать"], "green", "check", function()
             Done(Tr["Рейд начат: учёт присутствия идёт."], R.Start(view.selected))
@@ -671,20 +776,7 @@ local function BuildSessions(page)
             UI.Confirm(Tr["Отменить запланированный рейд?"], Tr["Отменить рейд"],
                 function() Done(Tr["Рейд отменён."], R.Cancel(view.selected)) end)
         end)
-        ActionButton("award", 140, Tr["Начислить EP"], "gold", "plus", function()
-            local rd = R.Get(view.selected)
-            if not rd then return end
-            local award = ns.EPGP.RaidAward(rd)
-            local n, sum = 0, 0
-            for _, a in pairs(award) do n, sum = n + 1, sum + a.ep end
-            if n == 0 then
-                Status(Tr["Начислять некому: проверьте настройки EP на вкладке EPGP."])
-                return
-            end
-            UI.Confirm((Tr["Начислить EP за рейд «%s»: %d игрокам, всего %s EP? Подробности по игрокам - в подсказке у участников."])
-                :format(rd.n, n, ns.EPGP.Num(sum)), Tr["Начислить"],
-                function() Done(Tr["EP за рейд начислены."], ns.EPGP.AwardRaid(view.selected)) end)
-        end)
+        ActionButton("award", 150, Tr["Начислить очки"], "gold", "plus", function() view.award:Open(view.selected) end)
         ActionButton("export", 100, Tr["Отчёт"], "dark", nil, function()
             local rd = R.Get(view.selected)
             if rd then UI.CopyWindow(Tr["Отчёт: "] .. rd.n, ns.RaidReport.Text(view.selected)) end
@@ -753,7 +845,13 @@ local function BuildSessions(page)
                 local tip = #lines > 0 and (Tr["В рейде: "] .. table.concat(lines, ", ")) or Tr["В рейде не был."]
                 tip = (self.state:GetText() or "") .. "\n" .. tip
                 if rd.st == "done" then
-                    local a = ns.EPGP.RaidAward(rd)[self.p.name]
+                    -- What was given, else what the settings would give.
+                    local given = ns.EPGP.RaidAwarded(view.selected)
+                    local op = given and ns.Sync.Get(ns.EPGP.LEDGER, given)
+                    local a = not op and ns.EPGP.RaidAward(rd)[self.p.name]
+                    if op and op.pts[self.p.name] then
+                        tip = tip .. (Tr["\nНачислено за рейд: %s EP"]):format(ns.EPGP.Num(op.pts[self.p.name]))
+                    end
                     if a then tip = tip .. (Tr["\nEP за рейд: %s (%s)"]):format(ns.EPGP.Num(a.ep), a.why) end
                 end
                 if R.CanRun(rd) then tip = tip .. Tr["\nПравый клик: резерв, уважительная причина, передать рейд."] end

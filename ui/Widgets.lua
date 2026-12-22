@@ -130,8 +130,10 @@ end
 -- Tooltip: `title` and `text` may be functions returning the strings.
 function UI.Tooltip(owner, title, text)
     owner:HookScript("OnEnter", function(self)
-        local t = type(title) == "function" and title(self) or title
-        local body = type(text) == "function" and text(self) or text
+        -- Not "a and f() or f": an empty answer would leave the function itself as the text.
+        local t, body = title, text
+        if type(t) == "function" then t = t(self) end
+        if type(body) == "function" then body = body(self) end
         if not t and not body then return end
         GameTooltip:SetOwner(self, UI.TipAnchor(self))
         GameTooltip:SetText(t or "GuildCrown", 1, 0.82, 0.2)

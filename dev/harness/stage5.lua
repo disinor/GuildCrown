@@ -93,5 +93,5 @@ do -- the level limit in the event and poll forms (levels in the guild: 60, 60, 
   check("poll form still limits by level", P.Get(pv.selected).q == "Уровень?" and P.Get(pv.selected).aud.hi == 30)
   ns.OpenMain("events")
 end
-ev.OpenAnnounce()
+ns.OpenAnnounceForm()
 print("ERRORS", ERRORS or 0)

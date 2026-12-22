@@ -1,4 +1,4 @@
--- GuildCrown: "События" page — events with sign-up, and announcements.
+-- GuildCrown: "События" page — events with sign-up.
 
 local _, ns = ...
 local Tr = ns.Tr
@@ -14,7 +14,6 @@ local ANSWER_COLORS = { Y = { 0.35, 0.92, 0.30 }, L = { 1, 0.80, 0.18 }, N = { 0
 
 local view = {}
 local form = {}
-local annForm = {}
 
 local function Status(text, good)
     view.status:SetText(text or "")
@@ -271,7 +270,6 @@ local function BuildForm(parent)
 end
 
 function view.OpenForm(id)
-    annForm.frame:Hide()
     local d = id and E.Get(id)
     form.id = d and id or nil
     form.header:SetText(d and Tr["Изменить событие"] or Tr["Новое событие"])
@@ -304,177 +302,6 @@ function view.OpenForm(id)
 end
 
 ---------------------------------------------------------------------------
--- Announcement form, with the last announcements
----------------------------------------------------------------------------
-
-local function UpdateAnnList()
-    if not annForm.list then return end
-    local items = N.List()
-    annForm.list:SetItems(items)
-    annForm.empty:SetShown(#items == 0)
-end
-
-local ANN_CHANNELS = { guild = Tr["чат гильдии"], pm = Tr["личные сообщения"] }
-
-local function NonEmpty(v)
-    return v ~= "" and v or nil
-end
-
--- The chosen audience. The form has no level limit: an event's own one stays
--- while the drop-down is not touched.
-local function AnnAudience()
-    return annForm.eventAud or ns.Audience.FromValue(annForm.audValue)
-end
-
--- Says who will get the announcement as the form is filled now.
-function annForm.Update()
-    local filter, channel = NonEmpty(annForm.filterValue), NonEmpty(annForm.channelValue)
-    local parts = {}
-    if filter ~= "without" then
-        parts[1] = Tr["Игроки с GuildCrown увидят окно посреди экрана, оно висит до «Понятно»; "]
-            .. Tr["кто зайдёт в ближайшие 12 часов — увидит при входе."]
-    end
-    if channel == "guild" then
-        parts[#parts + 1] = Tr["Строку в чате гильдии видят все, кто в сети: игра не даёт скрыть её от части игроков."]
-    elseif channel == "pm" then
-        local names, out = N.Recipients(AnnAudience(), filter)
-        parts[#parts + 1] = (Tr["ЛС получат те, кто сейчас в сети: %d%s. Уходят по очереди, не выходите из игры."]):format(#names,
-            out > 0 and (Tr[" (ещё %d отказались от сообщений)"]):format(out) or "")
-    elseif filter == "without" then
-        parts[#parts + 1] = Tr["У игроков без GuildCrown окна нет: выберите чат гильдии или ЛС."]
-    end
-    if N.Waiting() > 0 then parts[#parts + 1] = (Tr["Осталось отправить ЛС: %d."]):format(N.Waiting()) end
-    annForm.about:SetText(table.concat(parts, " "))
-end
-
-local function BuildAnnForm(parent)
-    local f = UI.Panel(parent, parent:GetWidth(), parent:GetHeight())
-    f:SetPoint("TOPLEFT")
-    f:SetFrameLevel(parent:GetFrameLevel() + 30)
-    f:EnableMouse(true)
-    annForm.frame = f
-    UI.PanelHeader(f, "megaphone", Tr["Объявление"])
-    local x, w = 130, parent:GetWidth() - 130 - 16
-    local function Label(y, text)
-        local t = Text(f, 13, C.dim)
-        t:SetPoint("TOPLEFT", 16, y - 5)
-        t:SetText(text)
-    end
-    Label(-52, Tr["Текст"])
-    annForm.text = UI.EditBox(f, w, 26, Tr["например, «Сбор у входа в Хиджал через 10 минут!»"])
-    annForm.text:SetPoint("TOPLEFT", x, -52)
-    annForm.text:SetMaxLetters(N.MAX)
-    Label(-88, Tr["Кому"])
-    annForm.aud = UI.Dropdown(f, w, 26, function(v)
-        annForm.audValue, annForm.eventAud = v, nil
-        annForm.Update()
-    end)
-    annForm.aud:SetPoint("TOPLEFT", x, -88)
-    Label(-124, Tr["Аддон"])
-    annForm.filter = UI.Dropdown(f, w, 26, function(v)
-        annForm.filterValue = v
-        annForm.Update()
-    end)
-    annForm.filter:SetPoint("TOPLEFT", x, -124)
-    annForm.filter:SetItems({
-        { value = "", text = Tr["Всем: с GuildCrown и без него"] },
-        { value = "with", text = Tr["Только тем, у кого есть GuildCrown"] },
-        { value = "without", text = Tr["Только тем, у кого нет GuildCrown"] },
-    })
-    Label(-160, Tr["Куда"])
-    annForm.channel = UI.Dropdown(f, w, 26, function(v)
-        annForm.channelValue = v
-        annForm.Update()
-    end)
-    annForm.channel:SetPoint("TOPLEFT", x, -160)
-    annForm.channel:SetItems({
-        { value = "guild", text = Tr["В чат гильдии"] },
-        { value = "pm", text = Tr["В личные сообщения (ЛС)"] },
-        { value = "", text = Tr["Только окно GuildCrown"] },
-    })
-    annForm.about = Text(f, 11, C.dim)
-    annForm.about:SetPoint("TOPLEFT", 16, -196)
-    annForm.about:SetPoint("RIGHT", -16, 0)
-    annForm.about:SetWordWrap(true)
-    annForm.about:SetJustifyH("LEFT")
-    annForm.status = Text(f, 12, C.red)
-    annForm.status:SetPoint("TOPLEFT", 16, -258)
-    annForm.status:SetPoint("RIGHT", -16, 0)
-    annForm.send = UI.Button(f, 180, 30, Tr["Отправить"], "green", "megaphone")
-    annForm.send:SetPoint("TOPLEFT", 16, -280)
-    annForm.cancel = UI.Button(f, 140, 30, Tr["Закрыть"], "dark", "close")
-    annForm.cancel:SetPoint("LEFT", annForm.send, "RIGHT", 8, 0)
-    annForm.cancel:SetScript("OnClick", function() f:Hide() end)
-    annForm.send:SetScript("OnClick", function()
-        annForm.text:ClearFocus()
-        local ok, err = N.Send(annForm.text:GetText(), AnnAudience(),
-            NonEmpty(annForm.channelValue), NonEmpty(annForm.filterValue))
-        annForm.status:SetTextColor(UI.Unpack(ok and not err and C.green or C.red))
-        annForm.status:SetText(ok and (err or Tr["Объявление отправлено."]) or (err or Tr["Не получилось."]))
-        if ok then
-            annForm.text:SetText("")
-            -- After the chat line, so nothing comes between the click and it.
-            if annForm.eventId then E.AskAgain(annForm.eventId) end
-            annForm.eventId = nil
-        end
-        annForm.Update()
-        UpdateAnnList()
-    end)
-
-    UI.Separator(f, -322, 8, 8)
-    local lt = Text(f, 15, C.gold, UI.TITLE_FONT)
-    lt:SetPoint("TOPLEFT", 12, -330)
-    lt:SetText(Tr["Последние объявления"])
-    local rows = math.max(3, math.floor((f:GetHeight() - 360) / 22))
-    annForm.list = UI.ScrollList(f, rows, 22, function(row)
-        row.when = Text(row, 11, C.dim)
-        row.when:SetPoint("LEFT", 6, 0)
-        row.when:SetWidth(150)
-        row.when:SetWordWrap(false)
-        row.text = Text(row, 12, C.text)
-        row.text:SetPoint("LEFT", 160, 0)
-        row.text:SetPoint("RIGHT", -4, 0)
-        row.text:SetWordWrap(false)
-        UI.Tooltip(row, function(self) return self.item and self.item.d.by end,
-            function(self)
-                local d = self.item and self.item.d
-                if not d then return nil end
-                return (Tr["%s\n\nДля: %s%s\nКуда: %s"]):format(d.text, ns.Audience.Text(d.aud),
-                    d.f == "with" and Tr[", только с GuildCrown"] or d.f == "without" and Tr[", только без GuildCrown"] or "",
-                    ANN_CHANNELS[d.ch] or Tr["окно GuildCrown"])
-            end)
-    end, function(row, item)
-        row.when:SetText(E.WhenText(item.d.t) .. " |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t " .. item.d.by)
-        row.text:SetText(item.d.text)
-    end)
-    annForm.list:SetPoint("TOPLEFT", 8, -354)
-    annForm.list:SetPoint("RIGHT", -8, 0)
-    annForm.empty = UI.EmptyText(f, Tr["Объявлений за неделю не было."], -358)
-    f:Hide()
-end
-
--- eventId: the form is filled to announce this event again.
-function view.OpenAnnounce(eventId)
-    form.frame:Hide()
-    local d = eventId and E.Get(eventId)
-    annForm.eventId = d and eventId or nil
-    annForm.audValue = ns.Audience.ToValue(d and d.aud)
-    annForm.aud:SetItems(ns.Audience.Items())
-    annForm.aud:SetValue(annForm.audValue)
-    annForm.eventAud = d and ns.Audience.Copy(d.aud) or nil
-    annForm.text:SetText(d and E.AnnounceText(eventId) or "")
-    annForm.filterValue = ""
-    annForm.filter:SetValue("")
-    annForm.channelValue = "guild"
-    annForm.channel:SetValue("guild")
-    annForm.Update()
-    annForm.status:SetText("")
-    UpdateAnnList()
-    annForm.frame:Show()
-    annForm.text:SetFocus()
-end
-
----------------------------------------------------------------------------
 -- Page
 ---------------------------------------------------------------------------
 
@@ -488,9 +315,7 @@ function view.Refresh()
     view.listEmpty:SetText(E.CanCreate() and Tr["Событий пока нет. Нажмите «Создать событие»."]
         or Tr["Событий пока нет. Создают их ранги с правом «Создавать события»."])
     view.create:SetShown(E.CanCreate())
-    view.announce:SetShown(N.CanSend())
     view.UpdateDetail()
-    UpdateAnnList()
 end
 
 ns.Pages.events = {
@@ -501,12 +326,9 @@ ns.Pages.events = {
         view.create = UI.Button(page, 180, 28, Tr["Создать событие"], "gold", "plus", C.gold)
         view.create:SetPoint("TOPRIGHT", 0, -2)
         view.create:SetScript("OnClick", function() view.OpenForm(nil) end)
-        view.announce = UI.Button(page, 150, 28, Tr["Объявление"], "dark", "megaphone", C.gold)
-        view.announce:SetPoint("RIGHT", view.create, "LEFT", -8, 0)
-        view.announce:SetScript("OnClick", function() view.OpenAnnounce() end)
         view.status = Text(page, 12, C.green)
         view.status:SetPoint("TOPLEFT", 140, -10)
-        view.status:SetPoint("RIGHT", view.announce, "LEFT", -12, 0)
+        view.status:SetPoint("RIGHT", view.create, "LEFT", -12, 0)
         view.status:SetJustifyH("RIGHT")
 
         local left = UI.Panel(page, LIST_W, h - 38)
@@ -564,7 +386,7 @@ ns.Pages.events = {
         UI.Tooltip(view.again, Tr["Объявить ещё раз"],
             Tr["Откроется объявление с готовым текстом. После отправки у игроков с GuildCrown, которые ещё не ответили, снова появится окно с вопросом."])
         view.again:SetScript("OnClick", function()
-            if N.CanSend() then return view.OpenAnnounce(view.selected) end
+            if N.CanSend() then return ns.OpenAnnounceForm(view.selected) end
             Done(Tr["Не ответивших спросили ещё раз."], E.AskAgain(view.selected)) -- no right to announce
         end)
 
@@ -630,7 +452,6 @@ ns.Pages.events = {
         view.signups:SetPoint("RIGHT", -8, 0)
 
         BuildForm(right)
-        BuildAnnForm(right)
         view.Refresh()
     end,
     OnShow = function()
@@ -640,7 +461,7 @@ ns.Pages.events = {
 }
 
 local function Changed(coll)
-    if coll and coll ~= E.COLL and coll ~= E.SIGNUP and coll ~= N.COLL and coll ~= ns.Whisper.LOG then return end
+    if coll and coll ~= E.COLL and coll ~= E.SIGNUP and coll ~= ns.Whisper.LOG then return end
     if ns.IsPageShown("events") then view.Refresh() end
 end
 ns.Listen("SYNC_CHANGED", Changed)
@@ -648,13 +469,5 @@ ns.Listen("ROSTER", function() Changed() end)
 ns.Listen("PERMS", function() Changed() end)
 C_Timer.NewTicker(60, function() Changed() end)
 
-local function UpdateAnnForm()
-    if annForm.frame and annForm.frame:IsVisible() then annForm.Update() end
-end
-ns.Listen("ANNOUNCE_QUEUE", UpdateAnnForm)
-ns.Listen("PEERS", UpdateAnnForm)
-ns.Listen("ROSTER", UpdateAnnForm)
-
 view.form = form
-view.annForm = annForm
 ns.EventsView = view -- for debugging

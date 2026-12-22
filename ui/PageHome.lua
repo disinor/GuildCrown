@@ -188,11 +188,13 @@ end
 local KIND_GLYPH = { raid = "crown", dungeon = "shield", pvp = "swords", other = "calendar" }
 local ANSWER_COLOR = { Y = "|cff59eb4d", L = "|cffffcc2e", N = "|cfff24030" }
 
+-- Only what has not started yet: E.IsPast keeps an event open for three more
+-- hours (late answers on the events page), here it would just be in the way.
 local function UpcomingEvents()
-    local me = ns.PlayerName()
+    local me, now = ns.PlayerName(), ns.Now()
     local list = {}
     for _, item in ipairs(ns.Events.List()) do
-        if not item.past and ns.Audience.Includes(item.d.aud, me) then list[#list + 1] = item end
+        if item.d.at > now and ns.Audience.Includes(item.d.aud, me) then list[#list + 1] = item end
     end
     return list
 end
@@ -258,8 +260,8 @@ local function UpdateAnnouncements()
         local d = item.d
         row.name:SetText(d.text)
         row.info:SetText(("%s |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t %s"):format(ns.ShortName(d.by) or "", Ago(d.t)))
-        row.tipTitle = Tr["Объявление |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t "] .. (d.by or "")
-        row.tip = d.text
+        row.tipTitle = N.CategoryText(d) .. " |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t " .. (d.by or "")
+        row.tip = d.text .. Tr["\n\nНажмите, чтобы открыть."]
     end)
 end
 
@@ -352,8 +354,9 @@ ns.Pages.home = {
         home.polls.onClick = function(item) OpenSection("polls", "PollsView", item.id) end
         BuildRosterPanel(page, leftW, bottomH):SetPoint("TOPLEFT", 0, top - midH - GAP)
         home.ann = ListPanel(page, rightW, bottomH, "megaphone", Tr["Объявления"], Tr["Объявить"],
-            function() ns.OpenMain("events") end)
+            function() ns.OpenAnnounceForm() end)
         home.ann:SetPoint("TOPLEFT", leftW + GAP, top - midH - GAP)
+        home.ann.onClick = function(item) ns.OpenAnnouncement(item.id) end
 
         home.built = true
         local elapsed = 0

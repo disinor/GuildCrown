@@ -168,7 +168,11 @@ local function BuildBanner()
     banner.text:SetJustifyH("CENTER")
     banner.ok = UI.Button(banner, 140, 26, Tr["Понятно"], "gold")
     banner.ok:SetPoint("BOTTOM", 0, 12)
-    banner.ok:SetScript("OnClick", function() Notice.CloseBanner() end)
+    banner.ok:SetScript("OnClick", function(self)
+        local fn = self.func
+        Notice.CloseBanner()
+        if fn then fn() end
+    end)
     banner.act = UI.Button(banner, 140, 26, "", "dark")
     banner.act:SetPoint("RIGHT", banner.ok, "LEFT", -8, 0)
     banner.act:SetScript("OnClick", function(self)
@@ -194,6 +198,7 @@ end
 local function ShowBanner(item)
     if not banner then BuildBanner() end
     banner.sticky = item.sticky
+    banner.ok.func = item.onOk
     banner.title:SetText(item.title or "")
     banner.text:SetText(item.text or "")
     banner.ok:SetShown(item.sticky and true or false)
@@ -229,12 +234,15 @@ function Notice.CloseBanner()
     if nextItem then ShowBanner(nextItem) end
 end
 
+function Notice.BannerFrame() return banner end -- for tests
+
 -- sticky: stays in the middle of the screen until "Понятно"; several wait
 -- in a queue. Otherwise: near the top, fades after a few seconds.
 -- action = { label = "...", func = fn }: a second button (sticky only).
-function Notice.Banner(title, text, sticky, action)
+-- onOk: called when the player presses "Понятно".
+function Notice.Banner(title, text, sticky, action, onOk)
     ns.Print(("|cffffcc44%s:|r %s"):format(title or "", text or ""))
-    local item = { title = title, text = text, sticky = sticky, action = action }
+    local item = { title = title, text = text, sticky = sticky, action = action, onOk = onOk }
     if banner and banner:IsShown() and banner.sticky then
         if sticky then
             stickyQueue[#stickyQueue + 1] = item
@@ -250,8 +258,9 @@ end
 -- Wiring: announcements, reminders, poll and event questions
 ---------------------------------------------------------------------------
 
-ns.Listen("ANNOUNCE", function(d)
-    Notice.Banner(Tr["Объявление |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t "] .. d.by, d.text, true)
+ns.Listen("ANNOUNCE", function(d, id)
+    Notice.Banner(ns.Announce.CategoryText(d) .. " |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t " .. d.by,
+        d.text, true, nil, function() ns.Announce.MarkRead(id) end)
 end)
 
 ns.Listen("EVENT_REMINDER", function(_, d, before)

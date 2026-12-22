@@ -97,7 +97,7 @@ check("without addon needs a channel", not N.Send("x", { k = "all" }, nil, "with
 S.Put(W.LOG, RY, { out = true })
 local names, out = N.Recipients({ k = "all" }, "without")
 check("opted out is skipped", #names == 0 and out == 1)
-ns.OpenMain("events"); ns.EventsView.OpenAnnounce()
-local f = ns.EventsView.annForm
-f.channelValue, f.filterValue = "pm", ""; f.Update(); print(f.about:GetText())
+ns.OpenAnnounceForm()
+local f = ns.AnnounceView.form
+f.guild:SetChecked(false); f.pm:SetChecked(true); f.filterValue = ""; f.Update(); print(f.about:GetText())
 print("ERRORS", ERRORS)
