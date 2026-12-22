@@ -7,7 +7,7 @@
 --   slots   — [1..size] = { n = name, r = role }; slot i is in group ceil(i / 5)
 --   bench   — list of { n, r }, the reserve
 --   need    — optional { T = tanks, H = healers } the static wants (for vacancies)
---   call    — optional { k = start time, w = "when" }: an open roll call
+--   call    — optional { k = start time, w = "when", by = who }: an open roll call
 -- Roles: "T" tank, "H" healer, "D" damage.
 --
 -- Roll-call answers are records of the "rsvp" collection, id "<static>|<name>":
@@ -84,7 +84,8 @@ function St.Valid(d)
         end
     end
     if d.call ~= nil and (type(d.call) ~= "table" or type(d.call.k) ~= "number"
-        or type(d.call.w) ~= "string" or #d.call.w > 120) then
+        or type(d.call.w) ~= "string" or #d.call.w > 120
+        or (d.call.by ~= nil and not ValidName(d.call.by))) then
         return false
     end
     return true
@@ -121,13 +122,14 @@ local function CanWrite(author, data, old)
     return od.leader == author and data.leader == od.leader
 end
 
-ns.Sync.Register(St.COLL, { canWrite = CanWrite })
+ns.Sync.Register(St.COLL, { canWrite = CanWrite, retry = true })
 
 St.RSVP = "rsvp"
 local ANSWERS = { Y = true, L = true, N = true }
 
 -- Answers spread through anyone (openRelay): the author check still applies.
 ns.Sync.Register(St.RSVP, {
+    retry = true,
     openRelay = true,
     canWrite = function(author, data, _, id)
         if type(id) ~= "string" or not ns.Roster.IsMember(author) then return false end
@@ -227,7 +229,7 @@ local function Copy(d)
     for k, v in pairs(d) do c[k] = v end
     c.slots, c.bench = {}, {}
     if d.need then c.need = { T = d.need.T, H = d.need.H } end
-    if d.call then c.call = { k = d.call.k, w = d.call.w } end
+    if d.call then c.call = { k = d.call.k, w = d.call.w, by = d.call.by } end
     for i, e in pairs(d.slots) do c.slots[i] = { n = e.n, r = e.r } end
     for i, e in ipairs(d.bench) do c.bench[i] = { n = e.n, r = e.r } end
     return c
@@ -461,7 +463,7 @@ function St.StartCall(id, when)
     local old = St.Get(id)
     if not old then return false, Tr["Статик не найден."] end
     local d = Copy(old)
-    d.call = { k = ns.Now(), w = Trim(when, 60) }
+    d.call = { k = ns.Now(), w = Trim(when, 60), by = ns.PlayerName() }
     return Save(id, d)
 end
 
@@ -606,14 +608,23 @@ end)
 
 local prompted = {} -- [id .. call key] = true once shown this session
 
-function St.PendingCalls()
+-- Open calls of the player's statics that they have not answered.
+function St.UnansweredCalls()
     local me = ns.PlayerName()
     local list = {}
     for id, d in ns.Sync.Each(St.COLL) do
         local c = St.ActiveCall(d)
-        if c and St.Find(d, me) and not St.Answer(id, d, me) and not prompted[id .. c.k] then
+        if c and St.Find(d, me) and not St.Answer(id, d, me) then
             list[#list + 1] = { id = id, d = d, c = c }
         end
+    end
+    return list
+end
+
+function St.PendingCalls()
+    local list = {}
+    for _, item in ipairs(St.UnansweredCalls()) do
+        if not prompted[item.id .. item.c.k] then list[#list + 1] = item end
     end
     return list
 end
@@ -646,7 +657,7 @@ ns.Whisper.AddSource("call", {
                 local function Add(e)
                     if not St.Answer(id, d, e.n) then
                         list[#list + 1] = {
-                            key = St.CallKey(id, c), to = e.n,
+                            key = St.CallKey(id, c), to = e.n, by = c.by,
                             label = (Tr["Сбор «%s»"]):format(d.name), text = text,
                             options = { Tr["буду"], Tr["опоздаю"], Tr["не смогу"] },
                         }
@@ -657,6 +668,11 @@ ns.Whisper.AddSource("call", {
             end
         end
         return list
+    end,
+    By = function(key)
+        local id, k = key:match("^call|(.+)|(%d+)$")
+        local d = id and St.Get(id)
+        return d and d.call and d.call.k == tonumber(k) and d.call.by or nil
     end,
     Answer = function(key, name, index)
         local id, k = key:match("^call|(.+)|(%d+)$")

@@ -190,6 +190,7 @@ function Perms.Save(newMasks)
     Keep({ h = table.concat(hex), e = table.concat(ext), t = t, n = #Perms.LIST })
     Perms.Load()
     Perms.Share()
+    Perms.Broadcast()
     ns.Roster.Request(true)
     return true
 end
@@ -223,6 +224,15 @@ function Perms.Share()
         end
     end
 end
+
+-- To everyone online at once: this copy may not know yet who has the addon, and a
+-- copy that is still loading drops the message, so it is repeated now and then.
+function Perms.Broadcast()
+    if not ns.Roster.loaded or not Perms.CanEditTable() then return end
+    local d = Kept()
+    if d and d.t > 0 then ns.Sync.SendGuild("rights", { h = d.h, e = d.e, t = d.t, n = d.n }) end
+end
+C_Timer.NewTicker(120, function() Perms.Broadcast() end)
 
 ns.On("PLAYER_LOGIN", function()
     ns.Sync.OnDirect("rights", function(sender, d)

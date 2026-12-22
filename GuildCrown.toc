@@ -75,6 +75,7 @@ ui\PageGroups.lua
 ui\PagePolls.lua
 ui\PageEvents.lua
 ui\Notices.lua
+ui\Alerts.lua
 ui\StatsAddon.lua
 ui\StatsTime.lua
 ui\PageStats.lua

@@ -912,12 +912,13 @@ end
 ---------------------------------------------------------------------------
 -- Level limit of an audience (core/Audience.lua): "any / this level and higher /
 -- this level and lower", with the number of players it fits.
---   l = UI.LevelLimit(parent, x, y, function() return audience without levels end)
+--   l = UI.LevelLimit(parent, x, y, function() return audience without levels end, withGS)
+--   withGS: also a box for the lowest gear score, 36 below; l:SetShown(on)
 --   l:Set(audience or nil); l:Audience() -> audience, or nil and what is missing
 --   l:Update(): recount, after the audience itself has changed
 ---------------------------------------------------------------------------
 
-function UI.LevelLimit(parent, x, y, getAudience)
+function UI.LevelLimit(parent, x, y, getAudience, withGS)
     local l = { value = "" }
     l.pick = UI.Dropdown(parent, 180, 26, function(v)
         l.value = v
@@ -940,6 +941,19 @@ function UI.LevelLimit(parent, x, y, getAudience)
     l.count:SetJustifyH("LEFT")
     l.count:SetWordWrap(false)
 
+    if withGS then
+        l.gs = UI.EditBox(parent, 70, 26, Tr["любой"])
+        l.gs:SetPoint("TOPLEFT", x, y - 36)
+        l.gs:SetNumeric(true)
+        l.gs:SetMaxLetters(5)
+        l.gsNote = Text(parent, 11, C.dim)
+        l.gsNote:SetPoint("LEFT", l.gs, "RIGHT", 10, 0)
+        l.gsNote:SetPoint("RIGHT", parent, "RIGHT", -8, 0)
+        l.gsNote:SetJustifyH("LEFT")
+        l.gsNote:SetWordWrap(false)
+        l.gsNote:SetText(Tr["и выше; у кого ГС неизвестен, тоже спросим"])
+    end
+
     function l:Audience()
         local aud = getAudience()
         if self.value ~= "" then
@@ -947,6 +961,8 @@ function UI.LevelLimit(parent, x, y, getAudience)
             if not level or level < 1 then return nil, Tr["Укажите уровень числом."] end
             aud[self.value] = level
         end
+        local score = self.gs and tonumber(self.gs:GetText())
+        if score and score > 0 then aud.gs = score end
         return aud
     end
     function l:Update()
@@ -958,8 +974,19 @@ function UI.LevelLimit(parent, x, y, getAudience)
         self.value = aud and (aud.lo and "lo" or aud.hi and "hi") or ""
         self.pick:SetValue(self.value)
         self.box:SetText(self.value ~= "" and tostring(aud[self.value]) or "")
+        if self.gs then self.gs:SetText(aud and aud.gs and tostring(aud.gs) or "") end
         self:Update()
     end
+    function l:SetShown(on)
+        self.pick:SetShown(on)
+        self.count:SetShown(on)
+        self.box:SetShown(on and self.value ~= "")
+        if self.gs then
+            self.gs:SetShown(on)
+            self.gsNote:SetShown(on)
+        end
+    end
     l.box:HookScript("OnTextChanged", function() l:Update() end)
+    if l.gs then l.gs:HookScript("OnTextChanged", function() l:Update() end) end
     return l
 end

@@ -418,7 +418,7 @@ ns.Pages.polls = {
                 :format(n.popup, n.whisper, n.offline)
             if n.out > 0 then text = text .. (Tr["\nПросили не писать: %d."]):format(n.out) end
             if not P.IsOpen(dd) then text = text .. Tr["\nОпрос завершён: он откроется ещё на сутки."] end
-            if not ns.Whisper.ActiveSender() then
+            if not ns.Whisper.SenderFor(dd.by) then
                 text = text .. Tr["\nАвтошёпот выключен (Настройки > Автошёпот): без аддона никого не спросим."]
             end
             UI.Confirm(text, Tr["Спросить"], function() Done(Tr["Спрашиваем ещё раз."], P.Repeat(id)) end)
@@ -565,6 +565,7 @@ end
 ns.Listen("SYNC_CHANGED", Changed)
 ns.Listen("ROSTER", function() Changed() end)
 ns.Listen("GS_CHANGED", function() Changed() end)
+ns.Listen("PERMS", function() Changed() end)
 C_Timer.NewTicker(60, function() Changed() end)
 
 view.form = form

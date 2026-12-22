@@ -79,6 +79,7 @@ local function IsMaster(name)
 end
 
 ns.Sync.Register(E.COLL, {
+    retry = true,
     canWrite = function(author, data, old)
         if not ns.Roster.IsMember(author) then return false end
         local od = old and not old.x and old.d or nil
@@ -95,6 +96,7 @@ ns.Sync.Register(E.COLL, {
 local ANSWERS = { Y = true, L = true, N = true }
 
 ns.Sync.Register(E.SIGNUP, {
+    retry = true,
     openRelay = true,
     canWrite = function(author, data, _, id)
         if type(id) ~= "string" or not ns.Roster.IsMember(author) then return false end
@@ -149,13 +151,17 @@ function E.AnswerOf(id, name)
 end
 
 -- counts { Y, L, N, none }, and the members of the audience with their answers.
+-- Whoever has answered stays in the list, also when the limits (level, gear
+-- score) no longer fit them.
 function E.Signups(id, d)
     local n = { Y = 0, L = 0, N = 0, none = 0 }
     local list = {}
-    for _, m in ipairs(ns.Audience.Members(d.aud)) do
+    for _, m in ipairs(ns.Roster.list) do
         local a = E.AnswerOf(id, m.name)
-        n[a or "none"] = n[a or "none"] + 1
-        list[#list + 1] = { name = m.name, m = m, r = a }
+        if a or ns.Audience.Includes(d.aud, m.name) then
+            n[a or "none"] = n[a or "none"] + 1
+            list[#list + 1] = { name = m.name, m = m, r = a }
+        end
     end
     local order = { Y = 1, L = 2, N = 3 }
     table.sort(list, function(a, b)
@@ -211,7 +217,7 @@ function E.Answer(id, name, r)
     local d = E.Get(id)
     if not d then return false, Tr["Событие не найдено."] end
     if E.IsPast(d) then return false, Tr["Событие уже прошло."] end
-    if not ns.Audience.Includes(d.aud, name) then return false, Tr["Это событие не для этого игрока."] end
+    if not E.AnswerOf(id, name) and not ns.Audience.Includes(d.aud, name) then return false, Tr["Это событие не для этого игрока."] end
     return ns.Sync.Put(E.SIGNUP, id .. "|" .. name, { r = r, at = ns.Now() })
 end
 
@@ -221,16 +227,23 @@ end
 
 local prompted = {} -- [id] = the event's `c` when the question was shown (0: none)
 
--- Coming events for the player that they have not answered or seen this session
--- (or that were announced again since).
-function E.Pending()
+-- Coming events for the player that they have not answered.
+function E.Unanswered()
     local me = ns.PlayerName()
     local list = {}
     for _, item in ipairs(E.List()) do
-        if not item.past and item.d.at > ns.Now() and (item.d.c or 0) > (prompted[item.id] or -1)
-            and ns.Audience.Includes(item.d.aud, me) and not E.AnswerOf(item.id, me) then
+        if item.d.at > ns.Now() and ns.Audience.Includes(item.d.aud, me) and not E.AnswerOf(item.id, me) then
             list[#list + 1] = item
         end
+    end
+    return list
+end
+
+-- Those of them not shown this session (or asked about again since).
+function E.Pending()
+    local list = {}
+    for _, item in ipairs(E.Unanswered()) do
+        if (item.d.c or 0) > (prompted[item.id] or -1) then list[#list + 1] = item end
     end
     return list
 end
@@ -307,12 +320,14 @@ ns.Whisper.AddSource("event", {
         local now = ns.Now()
         for id, d in ns.Sync.Each(E.COLL) do
             if d.at > now and d.at - now < ASK_DAYS * 86400 then
+                local need = ns.Audience.NeedText(d.aud)
+                need = need and (" (" .. need .. ")") or "" -- short: a second whisper is needed past 255 bytes
                 for _, m in ipairs(ns.Audience.Members(d.aud)) do
                     if not E.AnswerOf(id, m.name) then
                         list[#list + 1] = {
-                            key = "event|" .. id, to = m.name,
+                            key = "event|" .. id, to = m.name, by = d.by,
                             label = ("%s «%s»"):format(E.KIND_NAMES[d.kind], d.title),
-                            text = ("%s «%s»: %s."):format(E.KIND_NAMES[d.kind], d.title, E.WhenText(d.at)),
+                            text = ("%s «%s»: %s%s."):format(E.KIND_NAMES[d.kind], d.title, E.WhenText(d.at), need),
                             options = { Tr["буду"], Tr["опоздаю"], Tr["не смогу"] },
                         }
                     end
@@ -320,6 +335,10 @@ ns.Whisper.AddSource("event", {
             end
         end
         return list
+    end,
+    By = function(key)
+        local d = E.Get(key:match("^event|(.+)$") or "")
+        return d and d.by
     end,
     Answer = function(key, name, index)
         local id = key:match("^event|(.+)$")

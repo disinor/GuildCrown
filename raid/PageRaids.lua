@@ -352,6 +352,22 @@ local function StaticItems()
     return items
 end
 
+-- The event whose limits the form shows: the linked one if the player may change it.
+local function FormEvent()
+    local ev = form.eventValue
+    local d = ev and ev ~= "" and ev ~= "new" and ns.Events.Get(ev) or nil
+    return d and ns.Events.CanManage(d) and not ns.Events.IsPast(d) and d or nil
+end
+
+-- Level and gear score belong to the sign-up: without one there is nothing to limit.
+local function UpdateLimits(load)
+    local d = FormEvent()
+    if load then form.level:Set(d and d.aud) else form.level:Update() end
+    local on = d ~= nil or form.eventValue == "new"
+    form.level:SetShown(on)
+    for _, t in ipairs(form.limitLabels) do t:SetShown(on) end
+end
+
 local function BuildForm(parent)
     local f = UI.Panel(parent, parent:GetWidth(), parent:GetHeight())
     f:SetPoint("TOPLEFT")
@@ -364,6 +380,7 @@ local function BuildForm(parent)
         local t = Text(f, 13, C.dim)
         t:SetPoint("TOPLEFT", 16, y - 5)
         t:SetText(text)
+        return t
     end
     Label(-52, Tr["Статик"])
     form.static = UI.Dropdown(f, w, 26, function(v)
@@ -377,6 +394,7 @@ local function BuildForm(parent)
                 form.map:SetValue(map)
             end
         end
+        UpdateLimits()
     end)
     form.static:SetPoint("TOPLEFT", x, -52)
 
@@ -415,13 +433,25 @@ local function BuildForm(parent)
     form.note:SetMaxLetters(200)
 
     Label(-268, Tr["Запись"])
-    form.event = UI.Dropdown(f, w, 26, function(v) form.eventValue = v end)
+    form.event = UI.Dropdown(f, w, 26, function(v)
+        form.eventValue = v
+        UpdateLimits(true)
+    end)
     form.event:SetPoint("TOPLEFT", x, -268)
     UI.Tooltip(form.event, Tr["Запись"], Tr["Событие, на которое игроки отмечаются «Буду / Опоздаю / Не смогу». "]
         .. Tr["По ответам и составу статика после рейда видно, кто обещал и не пришёл."])
 
+    form.limitLabels = { Label(-304, Tr["Уровень"]), Label(-340, Tr["ГС"]) }
+    form.level = UI.LevelLimit(f, x, -304, function()
+        local d = FormEvent()
+        if not d then return ns.RaidReport.EventAudience(form.staticValue ~= "" and form.staticValue or nil) end
+        local aud = ns.Audience.Copy(d.aud)
+        aud.lo, aud.hi, aud.gs = nil, nil, nil
+        return aud
+    end, true)
+
     local about = Text(f, 11, C.dim)
-    about:SetPoint("TOPLEFT", 16, -306)
+    about:SetPoint("TOPLEFT", 16, -378)
     about:SetPoint("RIGHT", -16, 0)
     about:SetWordWrap(true)
     about:SetJustifyH("LEFT")
@@ -429,16 +459,26 @@ local function BuildForm(parent)
         .. Tr["группе, и убитых боссов. Запас статика попадёт в резерв рейда."])
 
     form.status = Text(f, 12, C.red)
-    form.status:SetPoint("TOPLEFT", 16, -350)
+    form.status:SetPoint("TOPLEFT", 16, -422)
     form.status:SetPoint("RIGHT", -16, 0)
     form.save = UI.Button(f, 180, 30, Tr["Сохранить"], "green", "check")
-    form.save:SetPoint("TOPLEFT", 16, -374)
+    form.save:SetPoint("TOPLEFT", 16, -446)
     form.cancel = UI.Button(f, 140, 30, Tr["Отмена"], "dark", "close")
     form.cancel:SetPoint("LEFT", form.save, "RIGHT", 8, 0)
     form.cancel:SetScript("OnClick", function() f:Hide() end)
     form.save:SetScript("OnClick", function()
         local ps = FormStart()
         local newEvent = form.eventValue == "new"
+        local linked = FormEvent()
+        local aud
+        if newEvent or linked then
+            local audErr
+            aud, audErr = form.level:Audience()
+            if not aud then
+                form.status:SetText(audErr)
+                return
+            end
+        end
         local ok, err, id = R.Save(form.id, {
             name = form.name:GetText(), map = form.mapValue or 0, static = form.staticValue ~= "" and form.staticValue or nil,
             ps = ps, pe = ps + (form.dur or 3 * 3600), note = form.note:GetText(),
@@ -449,11 +489,19 @@ local function BuildForm(parent)
             return
         end
         if newEvent then
-            local eok, eerr = ns.RaidReport.CreateEvent(id)
+            local eok, eerr = ns.RaidReport.CreateEvent(id, aud)
             if not eok then
                 f:Hide()
                 view.selected = id
                 Result(false, Tr["Рейд сохранён, но событие не создано: "] .. (eerr or Tr["ошибка"]) .. ".")
+                return
+            end
+        end
+        if linked and (aud.lo ~= linked.aud.lo or aud.hi ~= linked.aud.hi or aud.gs ~= linked.aud.gs) then
+            local eok, eerr = ns.Events.Save(form.eventValue, { title = linked.title, kind = linked.kind,
+                at = linked.at, note = linked.note, aud = aud })
+            if not eok then
+                form.status:SetText(eerr or Tr["Не получилось сохранить."])
                 return
             end
         end
@@ -496,6 +544,7 @@ function view.OpenForm(id)
     form.eventValue = d and d.ev or (ns.Events.CanCreate() and "new" or "")
     if d and d.ev and not ns.Events.Get(d.ev) then form.eventValue = "" end
     form.event:SetValue(form.eventValue)
+    UpdateLimits(true)
     form.name:SetText(d and d.n or "")
     form.note:SetText(d and d.note or "")
     form.frame:Show()
@@ -757,7 +806,8 @@ ns.Pages.raids = {
 
 local function Changed(coll)
     if coll and coll ~= R.COLL and coll ~= ns.Statics.COLL and coll ~= ns.Attendance.CFG
-        and coll ~= ns.EPGP.LEDGER and coll ~= ns.EPGP.ALTS then return end
+        and coll ~= ns.EPGP.LEDGER and coll ~= ns.EPGP.ALTS and coll ~= ns.Events.COLL
+        and coll ~= ns.Events.SIGNUP and coll ~= ns.Statics.RSVP then return end
     if not ns.IsPageShown("raids") or not view.subs then return end
     if view.tab == "sessions" or not view.tab then
         view.Refresh()

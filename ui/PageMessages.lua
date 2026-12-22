@@ -437,17 +437,10 @@ function ns.OpenMessages(with)
 end
 
 ---------------------------------------------------------------------------
--- Unread counter on the menu and the minimap button; notices
+-- Notices (the unread counters are in ui/Alerts.lua)
 ---------------------------------------------------------------------------
 
-local function UpdateBadges()
-    local n = M.Unread()
-    ns.SetMenuBadge("messages", n)
-    if ns.SetMinimapBadge then ns.SetMinimapBadge(n) end
-end
-
 ns.Listen("MESSAGES_CHANGED", function()
-    UpdateBadges()
     if ns.IsPageShown("messages") then view.Refresh() end
 end)
 ns.Listen("ROSTER", function()

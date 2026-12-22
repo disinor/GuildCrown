@@ -62,6 +62,7 @@ function L.Valid(d)
 end
 
 ns.Sync.Register(L.COLL, {
+    retry = true,
     canWrite = function(author, data, old)
         if not CanLoot(author) then return false end
         if old and old.d and old.d.by ~= author and ns.Roster.RankIndex(author) ~= 0 then return false end

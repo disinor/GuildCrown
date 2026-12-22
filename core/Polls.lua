@@ -7,7 +7,7 @@
 --   e    — ends at,  closed — ended early by its author,
 --   r    — asked again at: those who have not voted get the question once more
 -- Votes are records of "votes", id "<poll>|<name>": { c = { option, ... }, at }
--- written by the player, or by the auto-whisper sender for a player without
+-- written by the player, or by the auto-whisper sender or the poll's author for a player without
 -- the addon (who answers with one digit).
 -- Create: the "polls" right. Close / delete: the author or the guild master.
 -- "Anonymous" only hides names in the window: every copy keeps the votes,
@@ -52,6 +52,7 @@ local function IsMaster(name)
 end
 
 ns.Sync.Register(P.COLL, {
+    retry = true,
     canWrite = function(author, data, old)
         if not ns.Roster.IsMember(author) then return false end
         local od = old and not old.x and old.d or nil
@@ -78,14 +79,15 @@ local function ValidChoice(c, d)
 end
 
 ns.Sync.Register(P.VOTES, {
+    retry = true,
     openRelay = true,
     canWrite = function(author, data, _, id)
         if type(id) ~= "string" or not ns.Roster.IsMember(author) then return false end
         local pid, name = id:match("^(.+)|([^|]+)$")
         if not pid then return false end
-        if author ~= name and not ns.Perms.Can(author, "announce") then return false end
-        if data == nil then return true end
         local d = ns.Sync.Get(P.COLL, pid)
+        if author ~= name and not ns.Perms.Can(author, "announce") and not (d and d.by == author) then return false end
+        if data == nil then return true end
         if d and not ns.Audience.Includes(d.aud, name) then return false end
         return type(data.at) == "number" and ValidChoice(data.c, d)
     end,
@@ -252,16 +254,23 @@ end
 
 local prompted = {} -- [id] = the round (d.r) the player was asked in
 
--- Open polls for the player that they have not answered, nor seen this session
--- since the last time the poll was asked.
-function P.Pending()
+-- Open polls for the player that they have not answered.
+function P.Unanswered()
     local me = ns.PlayerName()
     local list = {}
     for _, item in ipairs(P.List()) do
-        if item.open and prompted[item.id] ~= (item.d.r or 0) and ns.Audience.Includes(item.d.aud, me)
-            and not P.VoteOf(item.id, me) then
+        if item.open and ns.Audience.Includes(item.d.aud, me) and not P.VoteOf(item.id, me) then
             list[#list + 1] = item
         end
+    end
+    return list
+end
+
+-- Those of them not seen this session since the last time the poll was asked.
+function P.Pending()
+    local list = {}
+    for _, item in ipairs(P.Unanswered()) do
+        if prompted[item.id] ~= (item.d.r or 0) then list[#list + 1] = item end
     end
     return list
 end
@@ -289,7 +298,7 @@ ns.Whisper.AddSource("poll", {
                     if not P.VoteOf(id, m.name) then
                         list[#list + 1] = {
                             -- a new key per round, or the journal says "already asked"
-                            key = "poll|" .. id .. (d.r and ("|%x"):format(d.r) or ""), to = m.name,
+                            key = "poll|" .. id .. (d.r and ("|%x"):format(d.r) or ""), to = m.name, by = d.by,
                             label = Tr["Опрос: "] .. Short(d.q, 30),
                             text = Tr["Опрос: "] .. d.q, options = d.o,
                         }
@@ -298,6 +307,10 @@ ns.Whisper.AddSource("poll", {
             end
         end
         return list
+    end,
+    By = function(key)
+        local d = P.Get(key:match("^poll|([^|]+)") or "")
+        return d and d.by
     end,
     Answer = function(key, name, index)
         local id = key:match("^poll|([^|]+)")

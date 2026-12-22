@@ -26,6 +26,7 @@ N.MAX = 200
 local KEEP_DAYS = 7
 
 ns.Sync.Register(N.COLL, {
+    retry = true,
     canWrite = function(author, data, old)
         if not ns.Roster.IsMember(author) then return false end
         local od = old and not old.x and old.d or nil

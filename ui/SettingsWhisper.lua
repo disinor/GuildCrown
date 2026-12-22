@@ -82,6 +82,7 @@ function S.Update()
     local right = W.HasRight(me)
     V.toggle:SetOn(W.IsEnabled(me))
     V.toggle:SetAlpha(right and 1 or 0.4)
+    V.own:SetOn(W.OwnOn(me))
 
     local senders = W.Senders()
     local lines = {}
@@ -95,10 +96,10 @@ function S.Update()
             lines[#lines + 1] = Tr["|cffff7359Автошёпот остановлен: "] .. W.paused .. ".|r"
         end
         if senders[1] then
-            lines[#lines + 1] = (Tr["Сейчас отправляет: |cffeee4cc%s|r%s"]):format(senders[1],
+            lines[#lines + 1] = (Tr["За авторов не в сети отправляет: |cffeee4cc%s|r%s"]):format(senders[1],
                 #senders > 1 and (Tr["   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   в запасе: "] .. table.concat(senders, ", ", 2)) or "")
         else
-            lines[#lines + 1] = Tr["Сейчас никто не отправляет: нет в сети игроков, включивших автошёпот."]
+            lines[#lines + 1] = Tr["За авторов не в сети сейчас никто не отправляет: нет в сети игроков, включивших это."]
         end
     end
     V.status:SetText(V.message or table.concat(lines, "\n"))
@@ -130,7 +131,7 @@ local function HelpText()
     local lines = {
         Head(Tr["Кому приходит"]),
         Tr["Игрокам гильдии без GuildCrown, когда они в сети. У кого аддон есть, видит окно с вопросом, шёпот ему не идёт."],
-        Tr["Пишет один игрок: старший по рангу из тех, кто в сети и включил автошёпот. Игра при этом должна быть запущена."],
+        Tr["Пишет автор опроса, события или сбора, пока он в сети. Если его нет или он это отключил — старший по рангу из тех, кто в сети и включил отправку за других."],
         "",
         Head(Tr["О чём спрашивает"]),
         Tr["Опросы, события (за 7 дней до начала и ближе) и сборы статиков. Только тех, для кого они созданы: ранг, статик, уровень."],
@@ -180,7 +181,7 @@ end
 
 function S.Build(frame)
     local w, h = frame:GetWidth(), frame:GetHeight()
-    local topH = 168
+    local topH = 198
     local p = UI.Panel(frame, w, topH)
     p:SetPoint("TOPLEFT", 0, -34)
     UI.PanelHeader(p, "megaphone", Tr["Автошёпот"])
@@ -191,8 +192,8 @@ function S.Build(frame)
     about:SetPoint("RIGHT", -14, 0)
     about:SetWordWrap(true)
     about:SetJustifyH("LEFT")
-    about:SetText(Tr["Игрокам без GuildCrown вопросы гильдии (опросы, события, сборы) приходят шёпотом от одного "]
-        .. Tr["из включивших автошёпот. Они отвечают номером варианта, и ответ сам попадает в опрос или событие; "]
+    about:SetText(Tr["Игрокам без GuildCrown вопросы гильдии (опросы, события, сборы) приходят шёпотом от их автора, а если его нет в сети — от "]
+        .. Tr["одного из включивших отправку за других. Они отвечают номером варианта, и ответ сам попадает в опрос или событие; "]
         .. Tr["«0» — больше не писать, «+» — писать снова. Тексты сообщений и правила: «Подробнее»."])
 
     V.more = UI.Button(p, 130, 24, Tr["Подробнее"], "gold", "mail", C.gold)
@@ -207,7 +208,17 @@ function S.Build(frame)
     V.toggle:SetPoint("TOPLEFT", 14, -96)
     local label = Text(p, 13, C.text)
     label:SetPoint("LEFT", V.toggle, "RIGHT", 10, 0)
-    label:SetText(Tr["Отправлять автошёпот с этого персонажа"])
+    label:SetText(Tr["Отправлять за других авторов, когда их нет в сети"])
+
+    V.own = UI.Toggle(p, true, function(on)
+        local ok, err = W.SetOwn(on)
+        V.message = not ok and err or nil
+        S.Update()
+    end)
+    V.own:SetPoint("TOPLEFT", 14, -124)
+    local ownLabel = Text(p, 13, C.text)
+    ownLabel:SetPoint("LEFT", V.own, "RIGHT", 10, 0)
+    ownLabel:SetText(Tr["Отправлять от меня вопросы по моим опросам, событиям и сборам"])
 
     V.resume = UI.Button(p, 150, 24, Tr["Возобновить"], "gold", "refresh", C.gold)
     V.resume:SetPoint("TOPRIGHT", -12, -94)
@@ -217,7 +228,7 @@ function S.Build(frame)
     end)
 
     V.status = Text(p, 12, C.text)
-    V.status:SetPoint("TOPLEFT", 14, -126)
+    V.status:SetPoint("TOPLEFT", 14, -156)
     V.status:SetPoint("RIGHT", -14, 0)
     V.status:SetWordWrap(true)
     V.status:SetJustifyH("LEFT")

@@ -3,7 +3,8 @@
 --   { k = "rank", r = index }     — ranks 0..index (this rank and higher)
 --   { k = "static", s = id }      — the players of a static (slots and reserve)
 -- Any of them may also have  lo = level  (this level and higher) and / or
--- hi = level  (this level and lower).
+-- hi = level  (this level and lower), and  gs = score: players known to have a
+-- lower gear score are left out, those whose score nobody knows are not.
 
 local _, ns = ...
 local Tr = ns.Tr
@@ -17,6 +18,7 @@ end
 
 function A.Valid(a)
     if type(a) ~= "table" then return false end
+    if a.gs ~= nil and (type(a.gs) ~= "number" or a.gs % 1 ~= 0 or a.gs < 1 or a.gs > 99999) then return false end
     if not ValidLevel(a.lo) or not ValidLevel(a.hi) then return false end
     if a.k == "all" then return true end
     if a.k == "rank" then return type(a.r) == "number" and a.r >= 0 and a.r <= 9 end
@@ -31,6 +33,10 @@ function A.Includes(a, name)
     if a.lo or a.hi then
         local level = ns.Roster.Get(name).level
         if level < (a.lo or 0) or level > (a.hi or 1000) then return false end
+    end
+    if a.gs then
+        local score = ns.GS.Get(name)
+        if score and score > 0 and score < a.gs then return false end
     end
     if a.k == "all" then return true end
     if a.k == "rank" then
@@ -60,7 +66,17 @@ function A.Text(a)
     local text = BaseText(a)
     if a and a.lo then text = (Tr["%s, от %d ур."]):format(text, a.lo) end
     if a and a.hi then text = (Tr["%s, до %d ур."]):format(text, a.hi) end
+    if a and a.gs then text = (Tr["%s, ГС от %d"]):format(text, a.gs) end
     return text
+end
+
+-- "от 60 ур., ГС от 300": what a player must have, or nil.
+function A.NeedText(a)
+    local parts = {}
+    if a and a.lo then parts[#parts + 1] = (Tr["от %d ур."]):format(a.lo) end
+    if a and a.hi then parts[#parts + 1] = (Tr["до %d ур."]):format(a.hi) end
+    if a and a.gs then parts[#parts + 1] = (Tr["ГС от %d"]):format(a.gs) end
+    return #parts > 0 and table.concat(parts, ", ") or nil
 end
 
 -- Roster members in the audience.
@@ -101,5 +117,5 @@ function A.FromValue(v)
 end
 
 function A.Copy(a)
-    return a and { k = a.k, r = a.r, s = a.s, lo = a.lo, hi = a.hi } or { k = "all" }
+    return a and { k = a.k, r = a.r, s = a.s, lo = a.lo, hi = a.hi, gs = a.gs } or { k = "all" }
 end

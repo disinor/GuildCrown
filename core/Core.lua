@@ -136,6 +136,14 @@ function ns.SplitChat(text, maxLines, limit)
     return lines
 end
 
+-- A match pattern from a text of the game with %s in it: finds what stands there.
+-- "|Hplayer:%s|h[%s]|h has come online." -> a pattern
+function ns.LinePattern(text)
+    if type(text) ~= "string" or not text:find("%%") then return nil end
+    text = text:gsub("%%%d%$s", "%%s"):gsub("(%p)", "%%%1"):gsub("%%%%s", "(.+)")
+    return "^" .. text .. "$"
+end
+
 function ns.ShortName(name)
     if type(name) ~= "string" then return nil end
     local short = name:match("^([^%-]+)")

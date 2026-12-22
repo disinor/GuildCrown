@@ -34,9 +34,9 @@ function Rep.Snapshot(d)
     end
     local ev = d.ev and ns.Events.Get(d.ev)
     if ev then
-        for _, m in ipairs(ns.Audience.Members(ev.aud)) do
-            local a = ns.Events.AnswerOf(d.ev, m.name)
-            if a then pl[m.name] = a end
+        local _, list = ns.Events.Signups(d.ev, ev)
+        for _, s in ipairs(list) do
+            if s.r then pl[s.name] = s.r end
         end
     end
     local n = 0
@@ -242,12 +242,18 @@ end
 -- An event for a planned raid: players sign up in the Events page.
 ---------------------------------------------------------------------------
 
-function Rep.CreateEvent(id)
+-- Who a raid's sign-up is for, before the level and gear score limits.
+function Rep.EventAudience(static)
+    return static and ns.Statics.Get(static) and { k = "static", s = static } or { k = "all" }
+end
+
+-- aud: the audience with limits; without it the raid's static or the whole guild.
+function Rep.CreateEvent(id, aud)
     local d = ns.Raids.Get(id)
     if not d then return false, Tr["Рейд не найден."] end
     if not ns.Raids.CanRun(d) then return false, Tr["Это может только лидер рейда."] end
     if d.ev and ns.Events.Get(d.ev) then return false, Tr["У рейда уже есть событие."] end
-    local aud = d.s and ns.Statics.Get(d.s) and { k = "static", s = d.s } or { k = "all" }
+    aud = aud or Rep.EventAudience(d.s)
     local ok, err, ev = ns.Events.Save(nil, { title = d.n, kind = "raid", at = d.ps, note = d.note or "", aud = aud })
     if not ok then return false, err end
     local ok2, err2 = ns.Raids.SetEvent(id, ev)

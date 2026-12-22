@@ -79,6 +79,7 @@ function E.ValidOp(d)
 end
 
 ns.Sync.Register(E.LEDGER, {
+    retry = true,
     -- Operations are written once and never changed or deleted.
     canWrite = function(author, data, old)
         if old ~= nil or data == nil then return false end

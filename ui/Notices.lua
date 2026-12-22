@@ -279,10 +279,11 @@ function Notice.CheckQuestions()
     for _, item in ipairs(E.Pending()) do
         local id, d = item.id, item.d
         E.MarkPrompted(id)
+        local need = ns.Audience.NeedText(d.aud)
         Notice.Ask({
             key = "event|" .. id, glyph = "calendar",
             title = ("%s «%s»"):format(E.KIND_NAMES[d.kind], d.title),
-            text = E.DateText(d.at) .. " (" .. E.LeftText(d.at) .. ")" .. (d.note ~= "" and ("\n" .. d.note) or ""),
+            text = E.DateText(d.at) .. " (" .. E.LeftText(d.at) .. ")" .. (need and ("\n" .. (Tr["Требования: %s"]):format(need)) or "") .. (d.note ~= "" and ("\n" .. d.note) or ""),
             options = { Tr["Буду"], Tr["Опоздаю"], Tr["Не смогу"] }, colors = ANSWER_COLORS,
             onAnswer = function(choices)
                 return E.Answer(id, me, ({ "Y", "L", "N" })[choices[1]])

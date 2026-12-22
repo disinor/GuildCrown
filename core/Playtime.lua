@@ -218,17 +218,11 @@ function T.Seen(m, on)
     ns.Fire("MEMBER_SEEN", m, on)
 end
 
--- "|Hplayer:%s|h[%s]|h has come online." -> a pattern
-local function Pattern(text)
-    if type(text) ~= "string" or not text:find("%%") then return nil end
-    text = text:gsub("%%%d%$s", "%%s"):gsub("(%p)", "%%%1"):gsub("%%%%s", "(.+)")
-    return "^" .. text .. "$"
-end
 
 ns.On("CHAT_MSG_SYSTEM", function(text)
     if (issecretvalue and issecretvalue(text)) or type(text) ~= "string" or not ns.Roster.loaded then return end
     for _, p in ipairs({ { ERR_FRIEND_ONLINE_SS, true }, { ERR_FRIEND_OFFLINE_S, false } }) do
-        local pattern = Pattern(p[1])
+        local pattern = ns.LinePattern(p[1])
         local a, b
         if pattern then a, b = text:match(pattern) end
         if a then

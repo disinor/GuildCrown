@@ -1,16 +1,18 @@
 -- GuildCrown auto-whisper: questions for guild members who have no GuildCrown.
 --
--- Members with the "announce" right may switch on "send auto-whispers from this
--- character". Of those who are online with the addon, one is the sender (the
--- first by rank, then name — every copy picks the same one). The sender
--- whispers each question to players without the addon; they answer with one
+-- The author of a poll, event or roll call whispers its questions themself while
+-- they are online (W.SetOwn(false) switches that off). For authors who are away
+-- there is a common sender: members with the "announce" right may switch on "send
+-- auto-whispers from this character", and of those who are online with the addon
+-- the first by rank, then name, sends — every copy picks the same one. Questions
+-- go to players without the addon; they answer with one
 -- digit, 0 means "never whisper me again".
 --
 -- Questions come from sources (W.AddSource): a source lists what it wants to
 -- ask now and takes the answers. The first source is the statics roll call.
 --
 -- Shared records (sync collections):
---   wcfg  id = player:  { on = bool }                 written by the player
+--   wcfg  id = player:  { on = bool, own = false | nil }   written by the player
 --   wlog  id = target:  per player who gets whispers, written by senders:
 --         k    — key of the last question,  q — its short label,
 --         n    — number of options,          at — when sent,  by — who sent it,
@@ -37,6 +39,7 @@ local OPEN_TTL = 12 * 3600      -- an unanswered question stops blocking the nex
 local HISTORY_MAX = 40
 local HISTORY_DAYS = 30
 local MAX_BYTES = 255
+local OWN_VERSION = "1.43.0"   -- since this one authors send their own questions
 
 W.sources = {}
 
@@ -72,14 +75,27 @@ end
 ns.Sync.Register(W.CFG, {
     canWrite = function(author, data, _, id)
         if author ~= id or not ns.Roster.IsMember(author) then return false end
-        return data == nil or type(data.on) == "boolean"
+        return data == nil or (type(data.on) == "boolean" and (data.own == nil or type(data.own) == "boolean"))
     end,
 })
 
+-- Without the "announce" right: only about the author's own questions.
+local function AsksOwn(author, data, old)
+    if type(data) ~= "table" or not ValidLog(data) then return false end
+    if old and not old.x and old.d.by == author then return true end
+    if W.AuthorOf(data.k) == author then return true end
+    for key in pairs(data.h or {}) do
+        if W.AuthorOf(key) == author then return true end
+    end
+    return false
+end
+
 ns.Sync.Register(W.LOG, {
-    canWrite = function(author, data, _, id)
+    retry = true,
+    canWrite = function(author, data, old, id)
         if type(id) ~= "string" or #id > 64 then return false end
-        if not ns.Roster.IsMember(author) or not ns.Perms.Can(author, W.RIGHT) then return false end
+        if not ns.Roster.IsMember(author) then return false end
+        if not ns.Perms.Can(author, W.RIGHT) then return AsksOwn(author, data, old) end
         return data == nil or ValidLog(data)
     end,
 })
@@ -132,7 +148,21 @@ function W.SetEnabled(on)
     if on and not W.HasRight(me) then
         return false, Tr["Нужно право «Объявления и автошёпот» (его выдаёт глава гильдии в «Правах GuildCrown»)."]
     end
-    return ns.Sync.Put(W.CFG, me, { on = on and true or false })
+    local data = { on = on and true or false }
+    if not W.OwnOn(me) then data.own = false end
+    return ns.Sync.Put(W.CFG, me, data)
+end
+
+-- Does the player send the questions of their own polls, events and roll calls?
+function W.OwnOn(name)
+    local d = ns.Sync.Get(W.CFG, name or ns.PlayerName() or "")
+    return not (d and d.own == false)
+end
+
+function W.SetOwn(on)
+    local data = { on = W.IsEnabled() }
+    if not on then data.own = false end
+    return ns.Sync.Put(W.CFG, ns.PlayerName(), data)
 end
 
 -- Members who switched auto-whispers on and may send them now, best first.
@@ -156,6 +186,21 @@ function W.ActiveSender()
     return W.Senders()[1]
 end
 
+local function SendsOwn(name)
+    if ns.IsMe(name) then return true end
+    local peer = ns.Sync.peers[name]
+    return peer ~= nil and ns.Sync.VersionNumber(peer.ver) >= ns.Sync.VersionNumber(OWN_VERSION)
+end
+
+-- Who whispers the questions of `by`, or nil. An older copy as the common sender
+-- sends everything, so the author leaves it to them: nobody is asked twice.
+function W.SenderFor(by)
+    local common = W.ActiveSender()
+    if common and not SendsOwn(common) then return common end
+    if by and W.OwnOn(by) and SendsOwn(by) and (ns.IsMe(by) or ns.Roster.IsOnline(by)) then return by end
+    return common
+end
+
 function W.IsActive()
     local s = W.ActiveSender()
     return s ~= nil and ns.IsMe(s)
@@ -167,6 +212,7 @@ end
 
 -- src.Pending() -> list of { key, to, label, text, options = { "...", ... } }:
 --   every question that should be answered now (answered ones left out);
+--   by — whose question it is (may be missing); src.By(key) tells the same;
 -- src.Answer(key, to, index) -> ok, answerText  (index 1..#options)
 function W.AddSource(kind, src)
     W.sources[kind] = src
@@ -175,6 +221,12 @@ end
 local function SourceOf(key)
     local kind = type(key) == "string" and key:match("^([^|]+)|")
     return kind and W.sources[kind]
+end
+
+-- Whose question is `key`? Nil when unknown or deleted.
+function W.AuthorOf(key)
+    local src = SourceOf(key)
+    return src and src.By and src.By(key) or nil
 end
 
 local function AllPending()
@@ -298,6 +350,10 @@ local function Ready(item, pending, now)
     return true
 end
 
+-- The last question this copy asked each player. The shared record holds only one:
+-- when two senders wrote at the same moment, each still knows its own.
+local asked = {} -- [name] = { k, q, n }
+
 function W.Ask(item)
     local now = ns.Now()
     local d = CopyLog(W.Log(item.to))
@@ -306,6 +362,7 @@ function W.Ask(item)
     d.h[item.key] = { -1, now }
     local ok, err = SaveLog(item.to, d)
     if not ok then return false, err end
+    asked[item.to] = { k = item.key, q = item.label, n = #item.options }
     for _, text in ipairs(W.Compose(item)) do
         if not SendWhisper(item.to, text) then
             W.paused = Tr["игра не дала отправить шёпот"]
@@ -319,13 +376,24 @@ function W.Ask(item)
     return true
 end
 
--- Sends the next question, if this copy is the sender. One per call.
+-- Is it this copy that sends an item? Remembers the answer per author.
+local function MySender()
+    local memo = {}
+    return function(item)
+        local by = item.by or ""
+        if memo[by] == nil then memo[by] = W.SenderFor(item.by) or false end
+        return memo[by] and ns.IsMe(memo[by]) or false, memo[by] or nil
+    end
+end
+
+-- Sends the next question this copy has to send. One per call.
 function W.Tick()
-    if W.paused or not ns.Roster.loaded or not W.IsActive() then return end
+    if W.paused or not ns.Roster.loaded then return end
+    local mine = MySender()
     local now = ns.Now()
     local pending = AllPending()
     for _, item in ipairs(pending) do
-        if Ready(item, pending, now) then
+        if mine(item) and Ready(item, pending, now) then
             W.Ask(item)
             return
         end
@@ -337,8 +405,13 @@ function W.Queue()
     local now = ns.Now()
     local pending = AllPending()
     local list = {}
+    local mine = MySender()
     for _, item in ipairs(pending) do
         local ok, why = Ready(item, pending, now)
+        if ok then
+            local me, sender = mine(item)
+            if not me then why = sender and (Tr["отправит %s"]):format(sender) or Tr["некому отправить"] end
+        end
         if ok or (why and why ~= Tr["уже спрошен"] and why ~= Tr["есть аддон"]) then
             list[#list + 1] = { item = item, why = why }
         end
@@ -378,11 +451,14 @@ local function Process(text, sender, guid)
     if type(text) ~= "string" then return false end
     local name = Resolve(sender, guid)
     local log = name and W.Log(name)
-    if not log or not log.by or not ns.IsMe(log.by) then return false end
+    if not log then return false end
+    local last = log.by ~= nil and ns.IsMe(log.by) -- else somebody asked them after us
+    local q = last and log or asked[name]
+    if not q then return false end
     local msg = text:gsub("^%s+", ""):gsub("%s+$", "")
 
     if log.out then
-        if msg ~= "+" then return false end
+        if msg ~= "+" or not last then return false end
         local d = CopyLog(log)
         d.out, d.open = nil, nil
         if SaveLog(name, d) then
@@ -393,11 +469,12 @@ local function Process(text, sender, guid)
         return true
     end
 
-    if not log.open then return false end
+    if last and not log.open then return false end
     local digit = tonumber(msg:match("^(%d)[%.!%)]?$") or "")
     if not digit then return false end
     local d = CopyLog(log)
     if digit == 0 then
+        asked[name] = nil
         d.out, d.open = true, nil
         if SaveLog(name, d) then
             Reply(name, W.REPLIES.out)
@@ -406,19 +483,20 @@ local function Process(text, sender, guid)
         end
         return true
     end
-    if digit > (log.n or 9) then
-        Reply(name, W.REPLIES.range:format(log.n or 9))
+    if digit > (q.n or 9) then
+        Reply(name, W.REPLIES.range:format(q.n or 9))
         return true
     end
-    local src = SourceOf(log.k)
+    asked[name] = nil
+    local src = SourceOf(q.k)
     local ok, answer
-    if src then ok, answer = src.Answer(log.k, name, digit) end
-    d.open = nil
+    if src then ok, answer = src.Answer(q.k, name, digit) end
+    if last then d.open = nil end
     if ok then
-        d.a = answer
-        d.h[log.k] = { digit, ns.Now() }
+        if last then d.a = answer end
+        d.h[q.k] = { digit, ns.Now() }
         Reply(name, W.REPLIES.saved:format(answer or digit))
-        ns.Print((Tr["%s ответил шёпотом: %s — %s."]):format(name, log.q or Tr["вопрос"], answer or digit))
+        ns.Print((Tr["%s ответил шёпотом: %s — %s."]):format(name, q.q or Tr["вопрос"], answer or digit))
     else
         Reply(name, W.REPLIES.closed)
     end
