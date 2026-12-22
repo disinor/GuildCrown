@@ -37,6 +37,17 @@ function E.WhenText(at)
     return ("%s %02d.%02d %02d:%02d"):format(WEEKDAYS[t.wday], t.day, t.month, t.hour, t.min)
 end
 
+local FULL_WEEKDAYS = { "Воскресенье", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота" }
+local MONTHS = { "января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа",
+    "сентября", "октября", "ноября", "декабря" }
+
+-- "Вторник, 22 декабря, 20:00": where there is room. Whispers keep the short
+-- form, because a long title and the date must fit into 255 bytes.
+function E.DateText(at)
+    local t = date("*t", at)
+    return ("%s, %d %s, %02d:%02d"):format(FULL_WEEKDAYS[t.wday], t.day, MONTHS[t.month], t.hour, t.min)
+end
+
 -- "через 2 ч 15 мин" / "идёт" / "прошло"
 function E.LeftText(at)
     local left = at - ns.Now()

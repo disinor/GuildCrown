@@ -9,8 +9,9 @@ _G.IsGuildLeader = function() return true end
 _G.CanEditGuildInfo = function() return true end
 P.Load()
 check(P.Mask(1) == 1, "rank 1: rights missing from a saved table are off " .. P.Mask(1))
-INFO = "без таблицы"; P.Load(); check(P.Mask(1) == 511, "no table: officers get all " .. P.Mask(1)); INFO = "[GuildCrown:ff0102]"; P.Load()
+INFO = "без таблицы"; P.Load(); check(P.Source() == "kept" and P.Mask(1) == 1, "table removed: the last one stays " .. P.Mask(1)); GuildCrownSync.rights = nil; P.Load(); check(P.Mask(1) == 511, "no table ever: officers get all " .. P.Mask(1)); INFO = "[GuildCrown:ff0102]"; P.Load()
 check(P.Mask(2) == 2, "rank 2: new rights default off " .. P.Mask(2))
+GuildCrownSync.rights = nil
 INFO = "[GuildCrown:ff0102][GuildCrown+:000300]"
 P.Load()
 check(P.Mask(1) == 1 + 3 * 256, "ext read " .. P.Mask(1))
@@ -25,10 +26,27 @@ ns.Roster.NumRanks = function() return 3 end
 INFO = "Привет\n[GuildCrown:ff0102]"
 local ok, err = P.Save({ [1] = 1 + 256, [2] = 512 + 4 })
 print("save", ok, err, INFO)
-check(INFO == "Привет\n[GuildCrown:ff0104][GuildCrown+:010102]", "saved text")
+local meta = ("[GuildCrown@:%x.10]"):format(NOW)
+check(INFO == "Привет\n[GuildCrown:ff0104]" .. meta .. "[GuildCrown+:010102]", "saved text " .. INFO)
 P.Load()
 check(P.Mask(1) == 257 and P.Mask(2) == 516, "reload")
 check(P.RankHas(2, "x10") and not P.RankHas(2, "x9") and P.RankHas(1, "x9"), "RankHas high bits")
 ok = P.Save({ [1] = 1, [2] = 0 })
-check(INFO == "Привет\n[GuildCrown:ff0100][GuildCrown+:010000]", "replace ext " .. INFO)
+check(INFO == "Привет\n[GuildCrown:ff0100]" .. meta .. "[GuildCrown+:010000]", "replace ext " .. INFO)
+-- the game cleared the guild info, the addon was updated and loaded again
+INFO = ""; P.Load()
+check(P.Mask(1) == 1 and P.Mask(2) == 0 and P.Source() == "kept" and not P.InfoIsCurrent(), "rights survive a cleared guild info")
+INFO = "[GuildCrown:ffff]"; P.Load(); check(P.Mask(1) == 1, "an older table does not come back " .. P.Mask(1))
+-- saved by a version with 8 rights, read by one with a ninth: officers get the
+-- new one, the others do not; one that was known and switched off stays off
+INFO = ("[GuildCrown:ff0102][GuildCrown@:%x.8][GuildCrown+:010000]"):format(NOW + 5); P.Load()
+check(P.RankHas(1, "x9") and not P.RankHas(2, "x9") and not P.RankHas(1, "polls"), "new right starts with its default")
+INFO = ("[GuildCrown:ff0102][GuildCrown@:%x.9][GuildCrown+:010000]"):format(NOW + 6); P.Load()
+check(not P.RankHas(1, "x9"), "switched off stays off")
+-- the game refuses to write
+_G.SetGuildInfoText = function() error("no") end
+NOW = NOW + 10
+local ok2, warn = P.Save({ [1] = 3, [2] = 4 })
+check(ok2 and warn and P.Mask(1) == 3 and P.Mask(2) == 4, "saved although the guild info was refused")
+P.Load(); check(P.Mask(2) == 4, "and stays")
 print("ERRORS", bad)

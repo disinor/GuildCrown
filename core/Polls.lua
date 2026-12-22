@@ -207,7 +207,7 @@ function P.Silent(id, d)
             list[#list + 1] = m
             local log = ns.Whisper.Log(m.name)
             if not m.online then n.offline = n.offline + 1
-            elseif ns.Sync.HasAddon(m.name) then n.popup = n.popup + 1
+            elseif ns.AddonUsers.Uses(m.name) then n.popup = n.popup + 1
             elseif log and log.out then n.out = n.out + 1
             else n.whisper = n.whisper + 1 end
         end

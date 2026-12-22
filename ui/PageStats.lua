@@ -64,15 +64,16 @@ end
 ---------------------------------------------------------------------------
 
 local COLUMNS = {
-    { key = "name", text = "Игрок", x = 6, w = 150 },
-    { key = "level", text = "Ур.", x = 160, w = 26 },
-    { key = "raid", text = "Рейды", x = 190, w = 44, tip = "Рейды с гильдией за 30 дней (5+ игроков гильдии, записываются сами)." },
-    { key = "party", text = "Подз.", x = 238, w = 40, tip = "Подземелья с согильдийцами (2+ игрока гильдии в группе)." },
-    { key = "pvp", text = "ПБ", x = 282, w = 30, tip = "Поля боя с согильдийцами (3+ игрока гильдии)." },
-    { key = "Y", text = "Буду", x = 318, w = 38, tip = "Ответы «Буду» на события за 30 дней." },
-    { key = "L", text = "Опозд.", x = 360, w = 46, tip = "Ответы «Опоздаю»." },
-    { key = "N", text = "Не см.", x = 410, w = 44, tip = "Ответы «Не смогу»." },
-    { key = "silent", text = "Молчал", x = 458, w = 50, tip = "События, на которые игрок был приглашён и не ответил." },
+    { key = "name", text = "Игрок", x = 6, w = 128 },
+    { key = "level", text = "Ур.", x = 138, w = 24 },
+    { key = "online", text = "Наигр.", x = 166, w = 54, tip = ns.Playtime.PLAYED_NOTE },
+    { key = "raid", text = "Рейды", x = 224, w = 42, tip = "Рейды с гильдией за 30 дней (5+ игроков гильдии, записываются сами)." },
+    { key = "party", text = "Подз.", x = 270, w = 36, tip = "Подземелья с согильдийцами (2+ игрока гильдии в группе)." },
+    { key = "pvp", text = "ПБ", x = 310, w = 24, tip = "Поля боя с согильдийцами (3+ игрока гильдии)." },
+    { key = "Y", text = "Буду", x = 338, w = 34, tip = "Ответы «Буду» на события за 30 дней." },
+    { key = "L", text = "Опозд.", x = 376, w = 44, tip = "Ответы «Опоздаю»." },
+    { key = "N", text = "Не см.", x = 422, w = 40, tip = "Ответы «Не смогу»." },
+    { key = "silent", text = "Молчал", x = 464, w = 46, tip = "События, на которые игрок был приглашён и не ответил." },
 }
 
 local function SortRows(rows)
@@ -145,6 +146,7 @@ function view.Update()
         and ("Наблюдений: %d ч за %d дней. Данные копят все, у кого запущен GuildCrown."):format(totals.hours, S.DAYS)
         or "Данных пока нет: они появятся, пока кто-то с GuildCrown в игре.")
 
+    for _, r in ipairs(rows) do r.online = ns.Playtime.Played(r.m) or -1 end
     SortRows(rows)
     view.table:SetItems(rows)
     view.tableNote:SetText(("За %d дней: рейдов %d, подземелий %d, полей боя %d, событий %d.")
@@ -511,6 +513,12 @@ ns.Pages.stats = {
                 t:SetWordWrap(false)
                 row.cells[col.key] = t
             end
+            UI.Tooltip(row, function(self) return self.item and self.item.name end, function(self)
+                local r = self.item
+                if not r then return nil end
+                return ns.Playtime.Describe(r.m) .. "\n" .. (r.m.online and ("Сейчас: " .. r.m.zone)
+                    or ("Был в сети: " .. (r.m.lastOnlineText or "?"))) .. "\n|cff999999" .. ns.Playtime.NOTE .. "|r"
+            end)
         end, function(row, r)
             local m = r.m
             local color = UI.ClassColor(m.classFile)
@@ -518,6 +526,7 @@ ns.Pages.stats = {
             if m.online then row.cells.name:SetTextColor(UI.Unpack(color))
             else row.cells.name:SetTextColor(color[1] * 0.6, color[2] * 0.6, color[3] * 0.6) end
             row.cells.level:SetText(m.level)
+            row.cells.online:SetText(ns.Playtime.PlayedText(m))
             for _, k in ipairs({ "raid", "party", "pvp" }) do
                 row.cells[k]:SetText(r[k] > 0 and r[k] or "|cff6a6255—|r")
             end
@@ -557,7 +566,7 @@ ns.Pages.stats = {
 }
 
 local function Changed(coll)
-    if coll and coll ~= S.ONLINE and coll ~= S.MEMBERS and coll ~= S.RAIDS
+    if coll and coll ~= S.ONLINE and coll ~= S.MEMBERS and coll ~= S.RAIDS and coll ~= ns.Playtime.COLL and coll ~= ns.Playtime.PLAYED
         and coll ~= ns.Events.SIGNUP and coll ~= ns.Events.COLL then
         return
     end

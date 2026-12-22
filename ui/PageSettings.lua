@@ -69,15 +69,20 @@ local function UpdateMatrix()
 
     view.save:SetShown(canEdit)
     view.cancel:SetShown(canEdit)
-    view.save:SetActive(view.dirty)
+    -- Also when the guild info has lost the table: saving puts it back.
+    local lost = canEdit and not ns.Perms.InfoIsCurrent()
+    view.save:SetActive(view.dirty or lost)
     view.cancel:SetActive(view.dirty)
-    local source = ns.Perms.IsFromGuildInfo()
-        and "Права загружены из информации о гильдии."
+    local from = ns.Perms.Source()
+    local source = from == "info" and "Права загружены из информации о гильдии."
+        or from == "kept" and "Действуют последние сохранённые права."
         or "Действуют права по умолчанию: всё могут глава гильдии и следующий за ним ранг."
     if not IsInGuild() then
         view.status:SetText("Персонаж не состоит в гильдии.")
     elseif view.message then
         view.status:SetText(view.message)
+    elseif lost and not view.dirty then
+        view.status:SetText(source .. " В информации о гильдии их нет или там старые: нажмите «Сохранить права», чтобы записать их туда.")
     elseif canEdit then
         view.status:SetText(source .. " Отметьте права и нажмите «Сохранить».")
     else
@@ -141,8 +146,17 @@ local function BuildMatrix(page)
     view.save:SetPoint("BOTTOMLEFT", 12, 12)
     view.save:SetScript("OnClick", function()
         local ok, err = ns.Perms.Save(view.draft)
-        view.message = ok and "Права сохранены в информации о гильдии и уже действуют у всех." or err
+        local partly = " Права сохранены у вас; игроки с GuildCrown получат их, когда будут в сети вместе с вами."
+        view.message = not ok and err or (err and (err .. partly)) or "Права сохранены. После обновлений аддона выставлять их заново не нужно."
         if ok then LoadDraft() end
+        if ok and not err then
+            -- Did the game really keep the text? Ask it again a little later.
+            C_Timer.After(10, function()
+                if ns.Perms.InfoIsCurrent() or view.dirty then return end
+                view.message = "Игра не записала права в информацию о гильдии." .. partly
+                if ns.IsPageShown("settings") then UpdateMatrix() end
+            end)
+        end
         UpdateMatrix()
     end)
     view.cancel = UI.Button(p, 170, 28, "Отменить изменения", "dark", "close")

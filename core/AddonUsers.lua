@@ -94,6 +94,16 @@ function A.State(name)
     if gs then return "known", nil, math.floor(gs.v / 1000) end
 end
 
+-- Does `name` use the addon, for choosing between its window and a whisper?
+-- Not only who answers now: a copy that has just loaded knows nobody yet. A
+-- player who removed the addon counts as a user for two more days.
+local USES_FOR = 2 * 86400
+function A.Uses(name)
+    if ns.Sync.HasAddon(name) or ns.Sync.SeenLately(name) then return true end
+    local d = ns.Sync.Get(A.USERS, name)
+    return d ~= nil and ns.Now() - d.at < USES_FOR
+end
+
 -- { total, online, users, usersOnline } over the whole guild.
 function A.Counts()
     local n = { total = 0, online = 0, users = 0, usersOnline = 0 }

@@ -43,7 +43,6 @@ local pendingOffers = {}   -- [name] = true while waiting to send a manifest
 local lastHiTo = {}
 local syncPartner, syncPartnerAt
 local deferred = {}        -- records that arrived before the roster loaded
-local newerVersionSeen
 
 ---------------------------------------------------------------------------
 -- Storage
@@ -113,6 +112,15 @@ end
 function Sync.Raw(coll, id)
     local records = CollectionStore(coll)
     return records and records[id]
+end
+
+-- Drops records from this copy only, without telling the others: for data that
+-- every copy lets go by its age (canWrite must refuse such records too).
+function Sync.Forget(coll, isOld)
+    local records = CollectionStore(coll) or {}
+    for id in pairs(records) do
+        if isOld(id) then records[id] = nil end
+    end
 end
 
 -- Iterates live records: for id, data, rec in Sync.Each(coll)
@@ -308,18 +316,33 @@ local function VersionNumber(text)
     return (tonumber(a) or 0) * 1000000 + (tonumber(b) or 0) * 1000 + (tonumber(c) or 0)
 end
 
+Sync.VersionNumber = VersionNumber
+
+-- Who had the addon lately, kept over a reload: after one this copy knows
+-- nobody until they answer. [name] = time
+local SEEN_KEEP = 2 * 86400
+local function SeenStore()
+    GuildCrownDB = type(GuildCrownDB) == "table" and GuildCrownDB or {}
+    GuildCrownDB.peerSeen = type(GuildCrownDB.peerSeen) == "table" and GuildCrownDB.peerSeen or {}
+    return GuildCrownDB.peerSeen
+end
+
+-- Did this copy hear the addon of `name` within the last two days?
+function Sync.SeenLately(name)
+    local at = SeenStore()[name]
+    return type(at) == "number" and ns.Now() - at < SEEN_KEEP
+end
+
 local function SeePeer(name, ver)
     Sync.peers[name] = { ver = tostring(ver or "?"), seen = ns.Now() }
-    if not newerVersionSeen and VersionNumber(ver) > VersionNumber(ns.VERSION) then
-        newerVersionSeen = true
-        ns.Print(("у %s версия %s, у вас %s. Обновите аддон."):format(name, tostring(ver), ns.VERSION))
-    end
+    SeenStore()[name] = ns.Now()
     ns.Fire("PEERS")
 end
 
-function Sync.SendHello()
+-- fresh: this copy has just loaded and knows nobody, so everyone must answer.
+function Sync.SendHello(fresh)
     if not IsInGuild() or not GuildStore() then return end
-    Send({ t = "HELLO", ver = ns.VERSION, dg = Digest() }, "GUILD")
+    Send({ t = "HELLO", ver = ns.VERSION, dg = Digest(), new = fresh == true or nil }, "GUILD")
 end
 
 local handlers = {}
@@ -327,7 +350,7 @@ local handlers = {}
 function handlers.HELLO(msg, sender)
     SeePeer(sender, msg.ver)
     local now = ns.Now()
-    if not lastHiTo[sender] or now - lastHiTo[sender] > HI_COOLDOWN then
+    if msg.new or not lastHiTo[sender] or now - lastHiTo[sender] > HI_COOLDOWN then
         lastHiTo[sender] = now
         Send({ t = "HI", ver = ns.VERSION }, "WHISPER", sender)
     end
@@ -468,7 +491,11 @@ ns.Listen("ROSTER", function()
     if not helloSent and ns.Roster.loaded then
         helloSent = true
         PurgeTombstones()
-        C_Timer.After(5, Sync.SendHello)
+        local seen = SeenStore()
+        for name, at in pairs(seen) do
+            if type(at) ~= "number" or ns.Now() - at > SEEN_KEEP then seen[name] = nil end
+        end
+        C_Timer.After(5, function() Sync.SendHello(true) end)
     end
 end)
 
@@ -480,7 +507,7 @@ ns.On("PLAYER_GUILD_UPDATE", function(unit)
     end
 end)
 
-C_Timer.NewTicker(HELLO_INTERVAL, Sync.SendHello)
+C_Timer.NewTicker(HELLO_INTERVAL, function() Sync.SendHello() end)
 
 ---------------------------------------------------------------------------
 -- Test collection: any member writes, only the author changes their record.

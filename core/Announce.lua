@@ -69,7 +69,7 @@ function N.Recipients(aud, filter)
     local list, out = {}, 0
     for _, m in ipairs(ns.Audience.Members(aud)) do
         if m.online and not ns.IsMe(m.name) then
-            local has = ns.Sync.HasAddon(m.name)
+            local has = ns.AddonUsers.Uses(m.name)
             if not filter or (filter == "with") == has then
                 local log = ns.Whisper.Log(m.name)
                 if log and log.out then out = out + 1 else list[#list + 1] = m.name end

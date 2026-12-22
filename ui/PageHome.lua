@@ -213,7 +213,7 @@ local function UpdateEvents()
         local n = E.Signups(item.id, d)
         row.tipTitle = d.title
         row.tip = ("%s (%s)\nБудут: %d |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t опоздают: %d |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t не смогут: %d%s\n\nНажмите, чтобы открыть."):format(
-            E.WhenText(d.at), E.LeftText(d.at), n.Y, n.L, n.N, (d.note or "") ~= "" and ("\n" .. d.note) or "")
+            E.DateText(d.at), E.LeftText(d.at), n.Y, n.L, n.N, (d.note or "") ~= "" and ("\n" .. d.note) or "")
     end)
 end
 

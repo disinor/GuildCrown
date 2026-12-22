@@ -323,7 +323,11 @@ local function BuildMain()
     sline:SetPoint("BOTTOMRIGHT")
     local version = Text(sidebar, 10, C.faint)
     version:SetPoint("BOTTOMLEFT", 10, 6)
-    version:SetText("v" .. ns.VERSION)
+    local function ShowVersion(newer)
+        version:SetText("v" .. ns.VERSION .. (newer and ("  |cffffcc44есть " .. newer .. "|r") or ""))
+    end
+    ShowVersion(ns.Updates.Newest())
+    ns.Listen("UPDATE_KNOWN", ShowVersion)
 
     BuildBanner(inner, titleBar:GetFrameLevel() + 5)
     ApplyEmblem()

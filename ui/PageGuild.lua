@@ -12,19 +12,23 @@ local state = { onlineOnly = true, sortKey = "name", sortDesc = false, search = 
 local view = {}
 local UpdateCard -- defined with the member card below
 
+-- x, w: the usual place; sx, sw: with the "Наиграно" column, which only players
+-- with the right to see the statistics have.
 local COLUMNS = {
-    { key = "name", label = "Имя", x = 30, w = 150 },
-    { key = "level", label = "Ур.", x = 186, w = 34 },
-    { key = "gs", label = "ГС", x = 224, w = 44 },
-    { key = "class", label = "Класс", x = 272, w = 88 },
-    { key = "rank", label = "Ранг", x = 364, w = 104 },
-    { key = "zone", label = "Где / когда был", x = 472, w = 134 },
-    { key = "note", label = "Заметка", x = 610, w = 98 },
+    { key = "name", label = "Имя", x = 30, w = 150, sx = 30, sw = 140 },
+    { key = "level", label = "Ур.", x = 186, w = 34, sx = 174, sw = 30 },
+    { key = "gs", label = "ГС", x = 224, w = 44, sx = 208, sw = 42 },
+    { key = "class", label = "Класс", x = 272, w = 88, sx = 254, sw = 84 },
+    { key = "rank", label = "Ранг", x = 364, w = 104, sx = 342, sw = 94 },
+    { key = "online", label = "Наиграно", sx = 440, sw = 70 },
+    { key = "zone", label = "Где / когда был", x = 472, w = 134, sx = 518, sw = 104 },
+    { key = "note", label = "Заметка", x = 610, w = 98, sx = 626, sw = 84 },
 }
 
 local function SortValue(m, key)
     if key == "level" then return m.level end
     if key == "gs" then return ns.GS.Get(m.name) or -1 end
+    if key == "online" then return ns.Playtime.Played(m) or -1 end
     if key == "class" then return m.className:lower() end
     if key == "rank" then return m.rankIndex end
     if key == "zone" then
@@ -232,8 +236,7 @@ local function MakeRow(row)
     row.cells = {}
     for _, col in ipairs(COLUMNS) do
         local fs = Text(row, col.key == "name" and 13 or 12, C.text)
-        fs:SetPoint("LEFT", col.x, 0)
-        fs:SetWidth(col.w)
+        fs:SetPoint("LEFT", col.sx, 0)
         row.cells[col.key] = fs
     end
     row.addon = UI.Glyph(row, "refresh", 12, C.gold)
@@ -261,6 +264,7 @@ local function MakeRow(row)
             lines[#lines + 1] = "Заметка офицера: " .. m.officerNote
         end
         lines[#lines + 1] = ns.GS.Describe(m.name)
+        if ns.Stats.CanSee() then lines[#lines + 1] = ns.Playtime.Describe(m) end
         if ns.Sync.HasAddon(m.name) then lines[#lines + 1] = "Стоит GuildCrown" end
         lines[#lines + 1] = "|cff999999Клик — карточка игрока, правый клик — написать|r"
         return table.concat(lines, "\n")
@@ -280,6 +284,7 @@ local function FillRow(row, m)
     end
     cells.level:SetText(m.level)
     cells.gs:SetText(ns.GS.Text(m.name))
+    cells.online:SetText(ns.Stats.CanSee() and ns.Playtime.PlayedText(m) or "")
     cells.class:SetText(m.className)
     cells.class:SetTextColor(UI.Unpack(m.online and UI.ClassColor(m.classFile) or C.dim))
     cells.rank:SetText(m.rank)
@@ -289,6 +294,34 @@ local function FillRow(row, m)
     cells.note:SetTextColor(UI.Unpack(C.dim))
     row.addon:SetShown(m.online and ns.Sync.HasAddon(m.name))
     row.selected:SetShown(state.selected == m.name)
+end
+
+-- Puts the columns in place, with or without "Наиграно".
+local function Layout()
+    if not view.list then return end
+    local wide = ns.Stats.CanSee()
+    if view.wide == wide then return end
+    view.wide = wide
+    if not wide and state.sortKey == "online" then state.sortKey, state.sortDesc = "name", false end
+    for _, h in ipairs(view.headers) do
+        local col = h.col
+        local x, w = wide and col.sx or col.x, wide and col.sw or col.w
+        h:SetShown(x ~= nil)
+        if x then
+            h:ClearAllPoints()
+            h:SetPoint("TOPLEFT", 8 + x - 4, -8)
+            h:SetSize(w + 4, 22)
+        end
+        for _, row in ipairs(view.list.rows) do
+            local cell = row.cells[col.key]
+            cell:SetShown(x ~= nil)
+            if x then
+                cell:ClearAllPoints()
+                cell:SetPoint("LEFT", x, 0)
+                cell:SetWidth(w)
+            end
+        end
+    end
 end
 
 ns.Pages.guild = {
@@ -320,8 +353,7 @@ ns.Pages.guild = {
         view.headers = {}
         for _, col in ipairs(COLUMNS) do
             local h = CreateFrame("Button", nil, panel)
-            h:SetPoint("TOPLEFT", 8 + col.x - 4, -8)
-            h:SetSize(col.w + 4, 22)
+            h.col = col
             h.text = Text(h, 13, C.gold)
             h.text:SetPoint("LEFT", 4, 0)
             h.key, h.label = col.key, col.label
@@ -332,10 +364,13 @@ ns.Pages.guild = {
                 if state.sortKey == col.key then
                     state.sortDesc = not state.sortDesc
                 else
-                    state.sortKey, state.sortDesc = col.key, col.key == "level" or col.key == "gs"
+                    state.sortKey, state.sortDesc = col.key, col.key == "level" or col.key == "gs" or col.key == "online"
                 end
                 Update()
             end)
+            if col.key == "online" then
+                UI.Tooltip(h, "Наиграно", ns.Playtime.PLAYED_NOTE .. " Подробности — при наведении на игрока.")
+            end
             view.headers[#view.headers + 1] = h
         end
         UI.Separator(panel, -32, 8, 8)
@@ -343,6 +378,7 @@ ns.Pages.guild = {
         view.list = UI.ScrollList(panel, ROWS, ROW_H, MakeRow, FillRow)
         view.list:SetPoint("TOPLEFT", 8, -36)
         view.list:SetPoint("TOPRIGHT", -8, -36)
+        Layout()
         view.empty = UI.EmptyText(panel, "", -50)
         BuildCard(panel)
 
@@ -353,6 +389,7 @@ ns.Pages.guild = {
     end,
     OnShow = function()
         ns.Roster.Request()
+        Layout()
         Update()
     end,
 }
@@ -363,4 +400,10 @@ end
 ns.Listen("ROSTER", Changed)
 ns.Listen("PEERS", Changed)
 ns.Listen("GS_CHANGED", Changed)
-ns.Listen("SYNC_CHANGED", function(coll) if coll == "gs" then Changed() end end)
+ns.Listen("SYNC_CHANGED", function(coll) if coll == "gs" or coll == ns.Playtime.COLL or coll == ns.Playtime.PLAYED then Changed() end end)
+ns.Listen("PERMS", function()
+    Layout()
+    Changed()
+end)
+
+ns.GuildView = view -- for debugging

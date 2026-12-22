@@ -238,23 +238,6 @@ end
 -- Create form
 ---------------------------------------------------------------------------
 
--- The chosen audience, or nil and why it is not complete.
-function form.Audience()
-    local aud = ns.Audience.FromValue(form.audValue)
-    if form.levelValue == "lo" or form.levelValue == "hi" then
-        local level = tonumber(form.levelBox:GetText())
-        if not level or level < 1 then return nil, "Укажите уровень числом." end
-        aud[form.levelValue] = level
-    end
-    return aud
-end
-
-function form.UpdateAudience()
-    form.levelBox:SetShown(form.levelValue == "lo" or form.levelValue == "hi")
-    local aud = form.Audience()
-    form.audCount:SetText(aud and ("игроков: %d"):format(#ns.Audience.Members(aud)) or "")
-end
-
 local function BuildForm(parent)
     local f = UI.Panel(parent, parent:GetWidth(), parent:GetHeight())
     f:SetPoint("TOPLEFT")
@@ -288,32 +271,12 @@ local function BuildForm(parent)
     Label(-190, "Кому")
     form.aud = UI.Dropdown(f, w, 26, function(v)
         form.audValue = v
-        form.UpdateAudience()
+        form.level:Update()
     end)
     form.aud:SetPoint("TOPLEFT", x, -190)
 
     Label(-226, "Уровень")
-    form.level = UI.Dropdown(f, 180, 26, function(v)
-        form.levelValue = v
-        form.UpdateAudience()
-        if v ~= "" then form.levelBox:SetFocus() end
-    end)
-    form.level:SetPoint("TOPLEFT", x, -226)
-    form.level:SetItems({
-        { value = "", text = "Любой уровень" },
-        { value = "lo", text = "Этот уровень и выше" },
-        { value = "hi", text = "Этот уровень и ниже" },
-    })
-    form.levelBox = UI.EditBox(f, 44, 26, "ур.")
-    form.levelBox:SetPoint("LEFT", form.level, "RIGHT", 6, 0)
-    form.levelBox:SetNumeric(true)
-    form.levelBox:SetMaxLetters(2)
-    form.levelBox:HookScript("OnTextChanged", function() form.UpdateAudience() end)
-    form.audCount = Text(f, 11, C.dim)
-    form.audCount:SetPoint("LEFT", form.levelBox, "RIGHT", 10, 0)
-    form.audCount:SetPoint("RIGHT", f, "RIGHT", -8, 0)
-    form.audCount:SetJustifyH("LEFT")
-    form.audCount:SetWordWrap(false)
+    form.level = UI.LevelLimit(f, x, -226, function() return ns.Audience.FromValue(form.audValue) end)
 
     Label(-262, "Срок")
     form.dur = UI.Dropdown(f, 160, 26, function(v) form.durValue = v end)
@@ -350,7 +313,7 @@ local function BuildForm(parent)
     form.cancel:SetPoint("LEFT", form.save, "RIGHT", 8, 0)
     form.cancel:SetScript("OnClick", function() f:Hide() end)
     form.save:SetScript("OnClick", function()
-        local aud, audErr = form.Audience()
+        local aud, audErr = form.level:Audience()
         if not aud then
             form.status:SetText(audErr)
             return
@@ -378,10 +341,7 @@ function view.OpenForm()
     form.audValue = "all"
     form.aud:SetItems(ns.Audience.Items())
     form.aud:SetValue("all")
-    form.levelValue = ""
-    form.level:SetValue("")
-    form.levelBox:SetText("")
-    form.UpdateAudience()
+    form.level:Set(nil)
     form.durValue = 86400
     form.dur:SetValue(86400)
     form.multi:SetChecked(false)
@@ -606,4 +566,5 @@ ns.Listen("ROSTER", function() Changed() end)
 ns.Listen("GS_CHANGED", function() Changed() end)
 C_Timer.NewTicker(60, function() Changed() end)
 
+view.form = form
 ns.PollsView = view -- for debugging

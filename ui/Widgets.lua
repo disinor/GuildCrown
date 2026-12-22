@@ -802,3 +802,58 @@ function UI.CloseMenus()
     if menu then menu:Hide() end
     if openDropdown then openDropdown:Close() end
 end
+
+---------------------------------------------------------------------------
+-- Level limit of an audience (core/Audience.lua): "any / this level and higher /
+-- this level and lower", with the number of players it fits.
+--   l = UI.LevelLimit(parent, x, y, function() return audience without levels end)
+--   l:Set(audience or nil); l:Audience() -> audience, or nil and what is missing
+--   l:Update(): recount, after the audience itself has changed
+---------------------------------------------------------------------------
+
+function UI.LevelLimit(parent, x, y, getAudience)
+    local l = { value = "" }
+    l.pick = UI.Dropdown(parent, 180, 26, function(v)
+        l.value = v
+        l:Update()
+        if v ~= "" then l.box:SetFocus() end
+    end)
+    l.pick:SetPoint("TOPLEFT", x, y)
+    l.pick:SetItems({
+        { value = "", text = "Любой уровень" },
+        { value = "lo", text = "Этот уровень и выше" },
+        { value = "hi", text = "Этот уровень и ниже" },
+    })
+    l.box = UI.EditBox(parent, 44, 26, "ур.")
+    l.box:SetPoint("LEFT", l.pick, "RIGHT", 6, 0)
+    l.box:SetNumeric(true)
+    l.box:SetMaxLetters(2)
+    l.count = Text(parent, 11, C.dim)
+    l.count:SetPoint("LEFT", l.box, "RIGHT", 10, 0)
+    l.count:SetPoint("RIGHT", parent, "RIGHT", -8, 0)
+    l.count:SetJustifyH("LEFT")
+    l.count:SetWordWrap(false)
+
+    function l:Audience()
+        local aud = getAudience()
+        if self.value ~= "" then
+            local level = tonumber(self.box:GetText())
+            if not level or level < 1 then return nil, "Укажите уровень числом." end
+            aud[self.value] = level
+        end
+        return aud
+    end
+    function l:Update()
+        self.box:SetShown(self.value ~= "")
+        local aud = self:Audience()
+        self.count:SetText(aud and ("игроков: %d"):format(#ns.Audience.Members(aud)) or "")
+    end
+    function l:Set(aud)
+        self.value = aud and (aud.lo and "lo" or aud.hi and "hi") or ""
+        self.pick:SetValue(self.value)
+        self.box:SetText(self.value ~= "" and tostring(aud[self.value]) or "")
+        self:Update()
+    end
+    l.box:HookScript("OnTextChanged", function() l:Update() end)
+    return l
+end

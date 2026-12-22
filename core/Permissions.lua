@@ -8,7 +8,14 @@
 -- The guild master (rank 0) always has every right.
 -- Rights 1-8 are in that line; rights 9-16 are in a second one,
 -- [GuildCrown+:...], in the same format, so versions that know only the
--- first eight read their line unchanged.
+-- first eight read their line unchanged. A third one, [GuildCrown@:time.count],
+-- says when the table was saved and how many rights that version knew.
+--
+-- Every copy also keeps the last table it saw (GuildCrownSync.rights), so the
+-- rights survive updates and a guild info that somebody cleared or the game did
+-- not save. The guild master's copy hands its table straight to other copies;
+-- it is taken only from the guild master, never relayed. The newest one counts,
+-- the guild info when they are equally old.
 
 local _, ns = ...
 
@@ -36,6 +43,7 @@ local PATTERN = "%[GuildCrown:(%x*)%]"
 local EXT_PATTERN = "%[GuildCrown%+:(%x*)%]"
 -- Line written before the addon was renamed from GuildPilot; read, then
 -- replaced by the next save.
+local META_PATTERN = "%[GuildCrown@:(%x+)%.(%d+)%]"
 local LEGACY_PATTERN = "%[GuildPilot:(%x*)%]"
 
 -- Before the guild master saves a table: ranks 0 and 1 (usually officers) get
@@ -44,7 +52,7 @@ local function DefaultMask(rankIndex)
     return rankIndex <= 1 and ALL or 0
 end
 
-local masks, fromGuildInfo, loadedHex = {}, false, false
+local masks, source, loadedKey = {}, nil, false -- source: "info" | "kept" | nil (defaults)
 
 local function HasBit(mask, bit)
     return math.floor(mask / bit) % 2 == 1
@@ -61,29 +69,82 @@ local function GuildInfoText()
     return type(text) == "string" and text or ""
 end
 
-function Perms.Load()
+-- A table: { h = first line, e = second line or "", t = saved at, n = rights known then }
+local function ValidTable(d)
+    return type(d) == "table" and type(d.h) == "string" and #d.h <= 2 * MAX_RANKS and d.h:find("^%x+$") ~= nil
+        and type(d.e) == "string" and #d.e <= 2 * MAX_RANKS and d.e:find("^%x*$") ~= nil
+        and type(d.t) == "number" and d.t >= 0 and type(d.n) == "number"
+end
+
+local function InfoTable()
     local text = GuildInfoText()
     local hex = text:match(PATTERN) or text:match(LEGACY_PATTERN)
-    local ext = text:match(EXT_PATTERN)
-    local key = (hex or "") .. "+" .. (ext or "")
-    if loadedHex ~= false and loadedHex == key then return end
-    loadedHex = key
+    if not hex or hex == "" then return nil end
+    local t, n = text:match(META_PATTERN)
+    -- Saved by an older version: it cannot tell "added later" from "switched
+    -- off", so what is missing stays off.
+    local d = { h = hex, e = text:match(EXT_PATTERN) or "", t = tonumber(t or "0", 16) or 0, n = tonumber(n or "99") }
+    return ValidTable(d) and d or nil
+end
+
+local function KeptStore()
+    if type(GuildCrownSync) ~= "table" then GuildCrownSync = {} end
+    if type(GuildCrownSync.rights) ~= "table" then GuildCrownSync.rights = {} end
+    return GuildCrownSync.rights
+end
+
+local function Kept()
+    local key = ns.GuildKey()
+    local d = key and KeptStore()[key]
+    return ValidTable(d) and d or nil
+end
+
+local function Keep(d)
+    local key = ns.GuildKey()
+    if key then KeptStore()[key] = { h = d.h, e = d.e, t = d.t, n = d.n } end
+end
+
+local function Same(a, b)
+    return a ~= nil and b ~= nil and a.h == b.h and a.e == b.e
+end
+
+function Perms.Load()
+    local info, kept = InfoTable(), Kept()
+    local master = Perms.CanEditTable()
+    local d = info
+    if kept and (not info or kept.t > info.t) then d = kept end
+    if d and d == info and not (Same(info, kept) and kept.t >= info.t) then
+        -- The guild master's own copy of an undated table counts as dated, so it
+        -- can replace one that got lost.
+        Keep({ h = d.h, e = d.e, n = d.n, t = master and math.max(1, d.t) or d.t })
+    end
+    source = d and (Same(d, info) and "info" or "kept") or nil
+    local key = d and (d.h .. "+" .. d.e .. "@" .. d.n .. source) or ""
+    if loadedKey == key then return end
+    loadedKey = key
     masks = {}
-    fromGuildInfo = hex ~= nil
     for r = 0, MAX_RANKS - 1 do
         local default = DefaultMask(r)
-        -- A right missing from a saved table is off until the guild master turns it on:
-        -- the table cannot tell "added later" from "switched off".
-        local low = Byte(hex, r) or (hex and 0 or default % 256)
-        local high = Byte(ext, r) or (hex and 0 or math.floor(default / 256))
-        masks[r] = low + high * 256
+        if d then
+            local mask = (Byte(d.h, r) or 0) + (Byte(d.e, r) or 0) * 256
+            -- Rights added after the table was saved start with their defaults.
+            for i = d.n + 1, #Perms.LIST do
+                local bit = 2 ^ (i - 1)
+                if HasBit(default, bit) and not HasBit(mask, bit) then mask = mask + bit end
+            end
+            masks[r] = mask
+        else
+            masks[r] = default
+        end
     end
     masks[0] = ALL
     ns.Fire("PERMS")
 end
 
-function Perms.IsFromGuildInfo()
-    return fromGuildInfo
+-- "info": the table in the guild info; "kept": the one this copy remembers,
+-- because the guild info has none or an older one; nil: nobody saved a table.
+function Perms.Source()
+    return source
 end
 
 function Perms.Mask(rankIndex)
@@ -111,13 +172,11 @@ function Perms.CanEditTable()
 end
 
 -- Writes a new table (masks[rankIndex] = number) into the guild info text.
--- Returns true, or false and a reason to show.
+-- Returns true, or false and a reason to show. true with a text: saved here and
+-- for the players online, but not in the guild info.
 function Perms.Save(newMasks)
     if not Perms.CanEditTable() then
         return false, "Изменять права может только глава гильдии."
-    end
-    if CanEditGuildInfo and not CanEditGuildInfo() then
-        return false, "Игра не разрешает изменять информацию о гильдии."
     end
     local numRanks = math.min(MAX_RANKS, ns.Roster.NumRanks())
     local hex, ext = {}, {}
@@ -126,8 +185,23 @@ function Perms.Save(newMasks)
         hex[#hex + 1] = ("%02x"):format(mask % 256)
         ext[#ext + 1] = ("%02x"):format(math.floor(mask / 256) % 256)
     end
-    local line = "[GuildCrown:" .. table.concat(hex) .. "]"
-    local extLine = "[GuildCrown+:" .. table.concat(ext) .. "]"
+    local saved = { h = table.concat(hex), e = table.concat(ext), t = ns.Now(), n = #Perms.LIST }
+    Keep(saved)
+    local problem = Perms.WriteInfo(saved)
+    Perms.Load()
+    Perms.Share()
+    ns.Roster.Request(true)
+    return true, problem
+end
+
+-- Puts the table into the guild info. Returns nil, or why it did not work.
+function Perms.WriteInfo(d)
+    if CanEditGuildInfo and not CanEditGuildInfo() then
+        return "Игра не разрешает изменять информацию о гильдии."
+    end
+    local line = "[GuildCrown:" .. d.h .. "]"
+    local extLine = "[GuildCrown+:" .. d.e .. "]"
+    local metaLine = ("[GuildCrown@:%x.%d]"):format(d.t, d.n)
     local text = GuildInfoText()
     local newText
     if text:find(PATTERN) then
@@ -148,25 +222,58 @@ function Perms.Save(newMasks)
             newText = newText:sub(1, b) .. extLine .. newText:sub(b + 1)
         end
     end
+    if newText:find(META_PATTERN) then
+        newText = newText:gsub(META_PATTERN, metaLine, 1)
+    else
+        local _, b = newText:find(line, 1, true)
+        newText = newText:sub(1, b) .. metaLine .. newText:sub(b + 1)
+    end
     if #newText > INFO_LIMIT then
-        return false, ("В информации о гильдии не хватает места: сократите её на %d символов.")
-            :format(#newText - INFO_LIMIT)
+        return ("В информации о гильдии не хватает места: сократите её на %d символов."):format(#newText - INFO_LIMIT)
     end
-    if not SetGuildInfoText then
-        return false, "Игра не даёт аддонам изменять информацию о гильдии."
-    end
-    local ok = pcall(SetGuildInfoText, newText)
-    if not ok then
-        return false, "Игра отклонила изменение информации о гильдии."
-    end
-    -- Show the new table right away; the server confirms with the next roster.
-    for r = 0, MAX_RANKS - 1 do masks[r] = r < numRanks and (r == 0 and ALL or (newMasks[r] or 0)) or masks[r] end
-    fromGuildInfo = true
-    loadedHex = table.concat(hex) .. "+" .. (#Perms.LIST > 8 and table.concat(ext) or "")
-    ns.Fire("PERMS")
-    ns.Roster.Request(true)
-    return true
+    if not SetGuildInfoText then return "Игра не даёт аддонам изменять информацию о гильдии." end
+    if not pcall(SetGuildInfoText, newText) then return "Игра отклонила изменение информации о гильдии." end
 end
+
+-- For the guild master: is the table in use also in the guild info?
+function Perms.InfoIsCurrent()
+    local kept = Kept()
+    return kept == nil or Same(InfoTable(), kept)
+end
+
+---------------------------------------------------------------------------
+-- The guild master's copy hands the table to other copies
+---------------------------------------------------------------------------
+
+local sharedWith = {} -- [name] = time of the table they got
+
+function Perms.Share()
+    if not ns.Roster.loaded or not Perms.CanEditTable() then return end
+    local d = Kept()
+    if not d or d.t <= 0 then return end
+    for name in pairs(ns.Sync.peers) do
+        if sharedWith[name] ~= d.t then
+            sharedWith[name] = d.t
+            ns.Sync.SendTo(name, "rights", { h = d.h, e = d.e, t = d.t, n = d.n })
+        end
+    end
+end
+
+ns.On("PLAYER_LOGIN", function()
+    ns.Sync.OnDirect("rights", function(sender, d)
+        if ns.Roster.RankIndex(sender) ~= 0 or not ValidTable(d) or d.t > ns.Now() + 600 then return end
+        local kept = Kept()
+        if kept and kept.t >= d.t then return end
+        Keep(d)
+        Perms.Load()
+    end)
+end)
+ns.Listen("PEERS", function()
+    -- A player who left the game may have lost the table with their copy.
+    for name in pairs(sharedWith) do if not ns.Sync.peers[name] then sharedWith[name] = nil end end
+    Perms.Share()
+end)
+ns.Listen("ROSTER", function() Perms.Load() end) -- the guild name may come later than the guild info
 
 ns.On("GUILD_ROSTER_UPDATE", Perms.Load)
 ns.On("PLAYER_GUILD_UPDATE", Perms.Load)

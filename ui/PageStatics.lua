@@ -1029,8 +1029,9 @@ ns.Pages.statics = {
                     Status("Отправлено в «Общий».", true)
                 end },
                 { text = "Подставить в рекламу набора", disabled = not (ns.Recruit and ns.Perms.ICan("recruit")), func = function()
-                    ns.Recruit.SetAnnouncement(text)
-                    Status("Текст подставлен в объявление во вкладке «Набор».", true)
+                    ns.Recruit.SetAnnouncement(text, function()
+                        Status("Текст подставлен в объявление во вкладке «Набор».", true)
+                    end)
                 end },
             })
         end)

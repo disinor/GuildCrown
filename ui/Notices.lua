@@ -256,7 +256,7 @@ end)
 ns.Listen("EVENT_REMINDER", function(_, d, before)
     local E = ns.Events
     Notice.Banner(before >= 3600 and "Через час" or "Через 15 минут",
-        ("%s «%s» |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t %s"):format(E.KIND_NAMES[d.kind], d.title, E.WhenText(d.at)))
+        ("%s «%s» |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t %s"):format(E.KIND_NAMES[d.kind], d.title, E.DateText(d.at)))
 end)
 
 local ANSWER_COLORS = { { 0.35, 0.92, 0.30 }, { 1, 0.80, 0.18 }, { 0.95, 0.25, 0.18 } }
@@ -281,7 +281,7 @@ function Notice.CheckQuestions()
         Notice.Ask({
             key = "event|" .. id, glyph = "calendar",
             title = ("%s «%s»"):format(E.KIND_NAMES[d.kind], d.title),
-            text = E.WhenText(d.at) .. " (" .. E.LeftText(d.at) .. ")" .. (d.note ~= "" and ("\n" .. d.note) or ""),
+            text = E.DateText(d.at) .. " (" .. E.LeftText(d.at) .. ")" .. (d.note ~= "" and ("\n" .. d.note) or ""),
             options = { "Буду", "Опоздаю", "Не смогу" }, colors = ANSWER_COLORS,
             onAnswer = function(choices)
                 return E.Answer(id, me, ({ "Y", "L", "N" })[choices[1]])

@@ -59,6 +59,9 @@ local function FillRow(row, entry)
     if d.out then
         row.status:SetText("отказался (0)")
         row.status:SetTextColor(UI.Unpack(C.red))
+    elseif entry.gone then
+        row.status:SetText("больше не ждём")
+        row.status:SetTextColor(UI.Unpack(C.dim))
     elseif d.open then
         row.status:SetText("ждём ответа")
         row.status:SetTextColor(UI.Unpack(C.gold))
@@ -112,6 +115,68 @@ function S.Update()
         :format(totals.asked, totals.answered, totals.open, totals.out))
 end
 
+-- "Как это работает": who is written to, what exactly they get, what each reply does.
+local function HelpText()
+    local E, R = ns.Events, W.REPLIES
+    local function Head(t) return "|cffffcc44" .. t .. "|r" end
+    local function Quote(t) return "|cffeee4cc" .. t .. "|r" end
+    local t = date("*t", ns.Now() + 86400)
+    local at = time({ year = t.year, month = t.month, day = t.day, hour = 20, min = 0 })
+    local event = table.concat(W.Compose({
+        text = ("%s «%s»: %s."):format(E.KIND_NAMES.raid, "Вершина Хиджала", E.WhenText(at)),
+        options = { "буду", "опоздаю", "не смогу" },
+    }), " ")
+    local lines = {
+        Head("Кому приходит"),
+        "Игрокам гильдии без GuildCrown, когда они в сети. У кого аддон есть, видит окно с вопросом, шёпот ему не идёт.",
+        "Пишет один игрок: старший по рангу из тех, кто в сети и включил автошёпот. Игра при этом должна быть запущена.",
+        "",
+        Head("О чём спрашивает"),
+        "Опросы, события (за 7 дней до начала и ближе) и сборы статиков. Только тех, для кого они созданы: ранг, статик, уровень.",
+        "После включения спросит и по уже созданным опросам и событиям, если игрок ещё не ответил.",
+        "",
+        Head("Что видит игрок, например"),
+        Quote(event),
+        "",
+        Head("Что он может ответить"),
+        Quote("1, 2, 3...") .. " — номер варианта. Ответ сразу попадает в опрос, событие или сбор. Игроку придёт: " .. Quote(R.saved:format("буду")),
+        Quote("0") .. " — больше не писать, никто из отправителей его не побеспокоит. Придёт: " .. Quote(R.out),
+        Quote("+") .. " — после «0» снова получать вопросы. Придёт: " .. Quote(R.back),
+        "Цифра, которой нет среди вариантов. Придёт: " .. Quote(R.range:format(3)),
+        "Ответ, когда опрос или событие уже закрыты. Придёт: " .. Quote(R.closed),
+        "Любой другой текст — обычное личное сообщение: вы увидите его в чате, аддон на него не отвечает.",
+        "",
+        Head("Как часто"),
+        "Один вопрос за раз, следующий не раньше чем через 10 минут. Пока игрок не ответил, другой вопрос ждёт до 12 часов.",
+        "Один и тот же вопрос дважды не приходит, кроме «Спросить ещё раз» в опросе.",
+        "Если опрос, событие, сбор или статик удалили или закрыли, вопрос сразу уходит из очереди.",
+        "",
+        Head("Что ещё может прийти"),
+        "Объявление, если его отправили в ЛС, и ссылка на аддон новичкам, если это включено в «Статистика» > «Аддон».",
+    }
+    return table.concat(lines, "\n")
+end
+
+local function BuildHelp(frame, w, h)
+    local f = UI.Panel(frame, w, h - 34)
+    f:SetPoint("TOPLEFT", 0, -34)
+    f:SetFrameLevel(frame:GetFrameLevel() + 40)
+    f:EnableMouse(true)
+    UI.PanelHeader(f, "megaphone", "Как работает автошёпот")
+    local close = UI.Button(f, 110, 24, "Закрыть", "dark", "close")
+    close:SetPoint("TOPRIGHT", -10, -7)
+    close:SetScript("OnClick", function() f:Hide() end)
+    f.text = Text(f, 12, C.dim)
+    f.text:SetPoint("TOPLEFT", 14, -46)
+    f.text:SetPoint("RIGHT", -14, 0)
+    f.text:SetWordWrap(true)
+    f.text:SetJustifyH("LEFT")
+    f.text:SetSpacing(2)
+    f:SetScript("OnShow", function() f.text:SetText(HelpText()) end)
+    f:Hide()
+    V.help = f
+end
+
 function S.Build(frame)
     local w, h = frame:GetWidth(), frame:GetHeight()
     local topH = 168
@@ -126,8 +191,12 @@ function S.Build(frame)
     about:SetWordWrap(true)
     about:SetJustifyH("LEFT")
     about:SetText("Игрокам без GuildCrown вопросы гильдии (опросы, события, сборы) приходят шёпотом от одного "
-        .. "из включивших автошёпот. Отвечают одной цифрой, «0» — больше не писать. Каждому — один вопрос за раз "
-        .. "и не повторяясь (кроме «Спросить ещё раз» в опросе); списки общие для всех отправителей.")
+        .. "из включивших автошёпот. Они отвечают номером варианта, и ответ сам попадает в опрос или событие; "
+        .. "«0» — больше не писать, «+» — писать снова. Тексты сообщений и правила: «Подробнее».")
+
+    V.more = UI.Button(p, 130, 24, "Подробнее", "gold", "mail", C.gold)
+    V.more:SetPoint("TOPRIGHT", -10, -7)
+    V.more:SetScript("OnClick", function() V.help:Show() end)
 
     V.toggle = UI.Toggle(p, false, function(on)
         local ok, err = W.SetEnabled(on)
@@ -194,6 +263,8 @@ function S.Build(frame)
     V.list:SetPoint("TOPLEFT", 8, -62)
     V.list:SetPoint("RIGHT", -8, 0)
     V.empty = UI.EmptyText(j, "Пока никому ничего не отправляли.", -66)
+    BuildHelp(frame, w, h)
+    S.view = V -- for debugging
 end
 
 local function Changed()
@@ -202,3 +273,15 @@ end
 ns.Listen("WHISPER", Changed)
 ns.Listen("ROSTER", Changed)
 ns.Listen("PERMS", Changed)
+
+-- A poll, event or static was changed or deleted: its questions leave the queue
+-- at once. Records come in bunches, so the page is redrawn once for a bunch.
+local redraw = false
+ns.Listen("SYNC_CHANGED", function()
+    if redraw then return end
+    redraw = true
+    C_Timer.After(0.3, function()
+        redraw = false
+        Changed()
+    end)
+end)

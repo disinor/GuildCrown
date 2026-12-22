@@ -206,7 +206,7 @@ local function CommunityInviteLink(club)
     if not club then return nil, "Выбранное сообщество сейчас недоступно." end
     if communityRequest then return nil, "Игра загружает ссылки сообщества..." end
     if loadedCommunityID ~= club.clubId then
-        return nil, communityError or "Нажмите «Обновить ссылку»."
+        return nil, communityError or "Нажмите кнопку со стрелкой рядом с сообществом."
     end
 
     local newest
@@ -219,7 +219,7 @@ local function CommunityInviteLink(club)
         end
     end
     if not newest then
-        return nil, "Создайте ссылку в «Сообществах» и нажмите «Обновить ссылку»."
+        return nil, "Создайте ссылку в «Сообществах» и обновите её кнопкой со стрелкой."
     end
     if GetClubTicketLink then
         local ok, link = pcall(GetClubTicketLink, newest.ticketId, club.name, club.clubType)
@@ -228,47 +228,89 @@ local function CommunityInviteLink(club)
     return nil, "Игра не сформировала ссылку вступления."
 end
 
-local function AnnouncementDetails()
+-- Ready-made texts, the longest first: the first one that fits into a chat line
+-- with this guild's name (and the community link) is used.
+local LINK_BYTES = 130
+local READY_WHISPERS = {
+    "Привет! Гильдия «%s» ведёт набор. Рейды, статики, подземелья, и есть свой аддон GuildCrown для сборов и событий. Хочешь к нам?",
+    "Привет! Гильдия «%s» ведёт набор. У нас есть свой аддон для рейдов и событий. Хочешь к нам?",
+    "Привет! Гильдия «%s» ведёт набор. Хочешь к нам?",
+}
+local READY_ANNOUNCEMENTS = {
+    "Гильдия «%s» ведёт набор! Рейды, статики, подземелья, и есть свой аддон GuildCrown для сборов и событий. Пишите в личку!",
+    "Гильдия «%s» ведёт набор! Есть свой аддон для рейдов и событий. Пишите в личку!",
+    "Гильдия «%s» ведёт набор! Есть свой аддон. Пишите в ЛС!",
+    "Гильдия «%s» ведёт набор!",
+}
+
+-- nil while the game has not told the guild's name.
+local function ReadyText(variants, reserved)
+    local guild = GetGuildInfo and GetGuildInfo("player")
+    if not Readable(guild, "string") or guild == "" then return nil end
+    local text
+    for _, variant in ipairs(variants) do
+        text = variant:format(guild)
+        if #text + (reserved or 0) <= MAX_CHAT_BYTES then break end
+    end
+    return text
+end
+
+local function ReadyAnnouncement()
+    return ReadyText(READY_ANNOUNCEMENTS, db.communityID and LINK_BYTES or 0)
+end
+
+-- The announcement: saved text, why it cannot be sent (or nil), the line to send.
+local function AnnouncementLine()
     local guild = GetGuildInfo and GetGuildInfo("player")
     local message = db.announcementText
     if not IsInGuild() or not Readable(guild, "string") or guild == "" then
-        return message, nil, "Название вашей гильдии пока недоступно."
+        return message, "Название вашей гильдии пока недоступно."
     end
     if message == nil then
-        message = ("Гильдия «%s» набирает игроков! Хотите вступить? Напишите мне в личку."):format(guild)
+        message = ReadyAnnouncement()
     end
     if not message:find("%S") then
-        return message, nil, "Введите текст объявления."
+        return message, "Введите текст объявления."
     end
     local outgoing = message
     if db.communityID then
         local link, unavailable = CommunityInviteLink(SelectedCommunity())
-        if not link then return message, nil, unavailable end
+        if not link then return message, unavailable end
         outgoing = message .. " " .. link
     end
     if #outgoing > MAX_CHAT_BYTES then
-        if db.communityID then return message, nil, "Сократите текст, чтобы поместилась ссылка." end
-        return message, nil, ("Сократите текст до %d байт."):format(MAX_CHAT_BYTES)
+        if db.communityID then return message, "Сократите текст, чтобы поместилась ссылка." end
+        return message, ("Сократите текст до %d байт."):format(MAX_CHAT_BYTES)
     end
+    if C_ChatInfo.InChatMessagingLockdown() then
+        return message, "Отправка в чат сейчас ограничена игрой."
+    end
+    return message, nil, outgoing
+end
+
+-- The same for the General channel: text, channel or nil, why not, the line.
+local function AnnouncementDetails()
+    local message, problem, outgoing = AnnouncementLine()
+    if problem then return message, nil, problem end
     local channel = C_ChatInfo.GetGeneralChannelLocalID()
     if not Readable(channel, "number") or channel <= 0 then
         return message, nil, "Сначала подключитесь к каналу «Общий»."
     end
-    if C_ChatInfo.InChatMessagingLockdown() then
-        return message, nil, "Отправка в чат сейчас ограничена игрой."
-    end
     return message, channel, nil, outgoing
 end
+
+local UNSAVED = "Не сохранено: нажмите галочку или Enter."
 
 local function RefreshAnnouncement()
     if not window then return end
     local announcement, channel, unavailable = AnnouncementDetails()
-    local preview = announcement or ""
-    if window.announcementText:GetText() ~= preview then
-        window.announcementText:SetText(preview)
-    end
-    SetEnabled(window.announce, channel ~= nil)
-    window.announcementStatus:SetText(unavailable or announcementMessage or "")
+    local box = window.announcementText
+    local shown = announcement or ""
+    if not box.editing and box:GetText() ~= shown then box:SetText(shown) end
+    -- Not while the text is being changed: the old one would go out.
+    SetEnabled(window.announce, channel ~= nil and not box.editing)
+    SetEnabled(window.yell, select(3, AnnouncementLine()) ~= nil and not box.editing)
+    window.announcementStatus:SetText(box.editing and (box.problem or UNSAVED) or unavailable or announcementMessage or "")
     local club = SelectedCommunity()
     window.community:SetLabel(club and club.name or (db.communityID and "Сообщество недоступно" or "Без ссылки"))
     SetEnabled(window.reloadCommunity, club ~= nil and communityRequest == nil)
@@ -298,7 +340,7 @@ local function RequestCommunityTickets()
         C_Timer.After(10, function()
             if communityRequest ~= request then return end
             communityRequest = nil
-            communityError = "Игра не вернула ссылки. Нажмите «Обновить ссылку»."
+            communityError = "Игра не вернула ссылки. Обновите их кнопкой со стрелкой."
             if window and window:IsShown() then RefreshAnnouncement() end
         end)
     end
@@ -308,11 +350,8 @@ end
 local function WhisperDetails()
     local message = db.whisperText
     if message == nil then
-        local guild = GetGuildInfo and GetGuildInfo("player")
-        if not Readable(guild, "string") or guild == "" then
-            return "", "Название гильдии пока недоступно."
-        end
-        message = ("Привет! Гильдия «%s» набирает игроков. Хочешь к нам?"):format(guild)
+        message = ReadyText(READY_WHISPERS)
+        if not message then return "", "Название гильдии пока недоступно." end
     end
     if not message:find("%S") then
         return message, "Личное сообщение отключено."
@@ -326,10 +365,9 @@ end
 local function RefreshWhisperText()
     if not window then return end
     local message, issue = WhisperDetails()
-    if window.whisperText:GetText() ~= message then
-        window.whisperText:SetText(message)
-    end
-    window.whisperTextStatus:SetText(issue or "")
+    local box = window.whisperText
+    if not box.editing and box:GetText() ~= message then box:SetText(message) end
+    window.whisperTextStatus:SetText(box.editing and (box.problem or UNSAVED) or issue or "")
 end
 
 local function Refresh(advanceSelection)
@@ -442,6 +480,26 @@ local function SendAnnouncement()
             or "Игра отклонила объявление со ссылкой."
     else
         announcementMessage = "Отправить не удалось. Скопируйте текст в «Общий»."
+    end
+    RefreshAnnouncement()
+end
+
+-- The same text as a yell, for the players around.
+local function YellAnnouncement()
+    local _, _, outgoing = AnnouncementLine()
+    if not outgoing then
+        RefreshAnnouncement()
+        return
+    end
+    if SendChat(outgoing, "YELL") then
+        announcementMessage = "Крикнули."
+    elseif db.communityID then
+        local command = ("%s %s"):format(SLASH_YELL1 or "/y", outgoing)
+        local opened = ChatFrameUtil and ChatFrameUtil.OpenChat and pcall(ChatFrameUtil.OpenChat, command)
+        announcementMessage = opened and "Нажмите Enter, чтобы крикнуть объявление со ссылкой."
+            or "Игра отклонила объявление со ссылкой."
+    else
+        announcementMessage = "Крикнуть не удалось: игра отклонила сообщение."
     end
     RefreshAnnouncement()
 end
@@ -798,6 +856,93 @@ local function CommunityMenu()
     ns.UI.ContextMenu("Ссылка на сообщество", items)
 end
 
+-- Asks before a recruiting text is replaced: shows the old one and the new one.
+local function ConfirmText(question, old, new, onYes)
+    local function Shown(text) return text:find("%S") and ("«" .. text .. "»") or "пусто" end
+    ns.UI.Confirm(("%s\n\n|cffa39780Было:|r %s\n\n|cffffcc44Станет:|r %s"):format(question, Shown(old), Shown(new)),
+        "Сохранить", onYes)
+end
+
+-- A text field that changes nothing until the player confirms it. Editing starts
+-- with the pencil or a click into the field; the check mark (or Enter) asks and
+-- saves, the cross puts the saved text back.
+--   spec = { y, x, w, placeholder, question, saved = fn() -> text, check = fn(text) -> problem or nil,
+--            save = fn(text), refresh = fn(), ready = fn() -> ready-made text or nil }
+local function TextEditor(parent, spec)
+    local UI = ns.UI
+    local box = UI.EditBox(parent, spec.w - 68 - 116, 26, spec.placeholder)
+    box:SetPoint("TOPLEFT", spec.x, spec.y)
+    box.edit = UI.Button(parent, 62, 26, nil, "dark", "pencil", UI.C.gold)
+    box.edit:SetPoint("LEFT", box, "RIGHT", 6, 0)
+    box.save = UI.Button(parent, 28, 26, nil, "green", "check")
+    box.save:SetPoint("LEFT", box, "RIGHT", 6, 0)
+    box.cancel = UI.Button(parent, 28, 26, nil, "dark", "close")
+    box.cancel:SetPoint("LEFT", box.save, "RIGHT", 6, 0)
+    box.fill = UI.Button(parent, 110, 26, "Подставить", "dark", "pencil", UI.C.gold)
+    box.fill:SetPoint("LEFT", box, "RIGHT", 74, 0)
+    UI.Tooltip(box.fill, "Подставить готовый текст",
+        "Приглашение с названием вашей гильдии и упоминанием аддона. Перед заменой покажем старый и новый текст.")
+    UI.Tooltip(box.edit, "Изменить", "Новый текст начнёт действовать после подтверждения.")
+    UI.Tooltip(box.save, "Сохранить", "Показать старый и новый текст и сохранить.")
+    UI.Tooltip(box.cancel, "Отменить", "Вернуть сохранённый текст.")
+
+    function box:SetEditing(on)
+        self.editing, self.problem = on, nil
+        self.edit:SetShown(not on)
+        self.save:SetShown(on)
+        self.cancel:SetShown(on)
+        local color = on and UI.C.text or UI.C.dim
+        self:SetTextColor(UI.Unpack(color))
+        if not on then self:ClearFocus() end
+        spec.refresh()
+    end
+    function box:Submit()
+        local text = self:GetText()
+        if text == spec.saved() then
+            self:SetEditing(false)
+            return
+        end
+        self.problem = spec.check(text)
+        if self.problem then
+            spec.refresh()
+            return
+        end
+        self:ClearFocus()
+        ConfirmText(spec.question, spec.saved(), text, function()
+            spec.save(text)
+            self:SetEditing(false)
+        end)
+    end
+
+    box.edit:SetScript("OnClick", function() box:SetFocus() end)
+    box.fill:SetScript("OnClick", function()
+        local text = spec.ready()
+        if not text then return end
+        box:SetEditing(true)
+        box:SetText(text)
+        box:Submit()
+    end)
+    box.save:SetScript("OnClick", function() box:Submit() end)
+    box.cancel:SetScript("OnClick", function() box:SetEditing(false) end)
+    box:SetScript("OnEnterPressed", function() box:Submit() end)
+    box:HookScript("OnEditFocusGained", function()
+        if not box.editing then box:SetEditing(true) end
+    end)
+    -- Clicked into the field and left it without a change.
+    box:HookScript("OnEditFocusLost", function()
+        if box.editing and box:GetText() == spec.saved() then box:SetEditing(false) end
+    end)
+    box:HookScript("OnTextChanged", function(_, userInput)
+        if not userInput then return end
+        box.problem = nil
+        spec.refresh()
+    end)
+    box.save:Hide()
+    box.cancel:Hide()
+    box:SetTextColor(UI.Unpack(UI.C.dim))
+    return box
+end
+
 -- Builds the recruiting page inside `host` (the "Набор" page of the main window).
 local function BuildWindow(host)
     local UI = ns.UI
@@ -958,36 +1103,52 @@ local function BuildWindow(host)
         t:SetText(text)
     end
     Label(-42, "Личное сообщение")
-    window.whisperText = UI.EditBox(tp, fw, 26, "пусто — личку не отправлять")
-    window.whisperText:SetPoint("TOPLEFT", x, -42)
-    window.whisperText:HookScript("OnTextChanged", function(box, userInput)
-        if not userInput then return end
-        db.whisperText = box:GetText()
-        RefreshWhisperText()
-    end)
+    window.whisperText = TextEditor(tp, {
+        x = x, y = -42, w = fw, placeholder = "пусто — личку не отправлять",
+        question = "Изменить личное сообщение?",
+        saved = function() return (WhisperDetails()) end,
+        check = function(text)
+            if #text > MAX_CHAT_BYTES then return ("Сократите текст до %d байт."):format(MAX_CHAT_BYTES) end
+        end,
+        save = function(text) db.whisperText = text end,
+        refresh = RefreshWhisperText,
+        ready = function() return ReadyText(READY_WHISPERS) end,
+    })
     UI.Tooltip(window.whisperText, "Личное сообщение",
         "Уходит игроку по кнопке «Личка и /ginvite», не чаще раза в 2 недели одному игроку.")
 
     Label(-76, "Объявление")
-    window.announcementText = UI.EditBox(tp, fw, 26, "текст для канала «Общий»")
-    window.announcementText:SetPoint("TOPLEFT", x, -76)
-    window.announcementText:HookScript("OnTextChanged", function(box, userInput)
-        if not userInput then return end
-        db.announcementText = box:GetText()
-        announcementMessage = nil
-        RefreshAnnouncement()
-    end)
+    window.announcementText = TextEditor(tp, {
+        x = x, y = -76, w = fw, placeholder = "текст для канала «Общий»",
+        question = "Изменить объявление?",
+        saved = function() return (AnnouncementDetails()) or "" end,
+        check = function(text)
+            if not text:find("%S") then return "Введите текст объявления." end
+            if #text > MAX_CHAT_BYTES then return ("Сократите текст до %d байт."):format(MAX_CHAT_BYTES) end
+        end,
+        save = function(text)
+            db.announcementText = text
+            announcementMessage = nil
+        end,
+        refresh = RefreshAnnouncement,
+        ready = ReadyAnnouncement,
+    })
 
-    window.announce = UI.Button(tp, 200, 28, "Объявить в «Общий»", "gold", "megaphone", C.gold)
+    window.announce = UI.Button(tp, 190, 28, "Объявить в «Общий»", "gold", "megaphone", C.gold)
     window.announce:SetPoint("TOPRIGHT", -12, -110)
     Label(-110, "Сообщество")
     window.announce:SetScript("OnClick", SendAnnouncement)
+    window.yell = UI.Button(tp, 130, 28, "Крикнуть", "gold", "megaphone", C.gold)
+    window.yell:SetPoint("RIGHT", window.announce, "LEFT", -6, 0)
+    window.yell:SetScript("OnClick", YellAnnouncement)
+    UI.Tooltip(window.yell, "Крикнуть", "Тот же текст объявления криком: его услышат игроки рядом с вами.")
     window.community = UI.Button(tp, 230, 28, "Без ссылки", "dark", "arrow_down", C.gold)
     window.community:SetPoint("TOPLEFT", x, -110)
     window.community:SetScript("OnClick", CommunityMenu)
     UI.Tooltip(window.community, "Ссылка на сообщество",
         "Добавить к объявлению ссылку-приглашение в сообщество (создаётся в окне «Сообщества»).")
-    window.reloadCommunity = UI.Button(tp, 160, 28, "Обновить ссылку", "dark", "refresh")
+    window.reloadCommunity = UI.Button(tp, 32, 28, nil, "dark", "refresh", C.gold)
+    UI.Tooltip(window.reloadCommunity, "Обновить ссылку", "Заново получить у игры ссылку на сообщество.")
     window.reloadCommunity:SetPoint("LEFT", window.community, "RIGHT", 6, 0)
     window.reloadCommunity:SetScript("OnClick", RequestCommunityTickets)
 
@@ -1023,10 +1184,14 @@ ns.Recruit = {
         Refresh()
     end,
     Refresh = function() Refresh() end,
-    SetAnnouncement = function(text)
-        db.announcementText = text
-        announcementMessage = nil
-        if window then RefreshAnnouncement() end
+    -- Asks first; onDone() after the player agreed.
+    SetAnnouncement = function(text, onDone)
+        ConfirmText("Заменить объявление в наборе?", (AnnouncementDetails()) or "", text, function()
+            db.announcementText = text
+            announcementMessage = nil
+            if window then window.announcementText:SetEditing(false) end
+            if onDone then onDone() end
+        end)
     end,
     Window = function() return window end, -- for debugging
     Auto = auto, AutoWhisper = AutoWhisper, AutoScan = AutoScan, -- for tests

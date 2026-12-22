@@ -213,6 +213,15 @@ local function Cut(text, limit)
     return text:sub(1, cut)
 end
 
+-- What a player gets in reply; Настройки > Автошёпот shows the same texts.
+W.REPLIES = {
+    saved = "Спасибо! Записал: %s.",
+    closed = "Спасибо! Этот вопрос уже закрыт.",
+    range = "Ответьте одной цифрой от 1 до %d (0 — больше не писать).",
+    out = "Хорошо, больше не буду писать. Передумаете — напишите мне «+».",
+    back = "Хорошо, снова буду присылать вопросы гильдии.",
+}
+
 function W.Compose(item)
     local head = ("[%s] %s"):format(ns.GuildName() or "Гильдия", item.text)
     local opts = {}
@@ -273,7 +282,7 @@ local function Ready(item, pending, now)
     if ns.IsMe(name) then return false end
     local m = ns.Roster.Get(name)
     if not m or not m.online then return false, "не в сети" end
-    if ns.Sync.HasAddon(name) then return false, "есть аддон" end
+    if ns.AddonUsers.Uses(name) then return false, "есть аддон" end
     if not onlineSince[name] or now - onlineSince[name] < GRACE then return false, "только зашёл" end
     local log = W.Log(name)
     if log then
@@ -376,7 +385,7 @@ local function Process(text, sender, guid)
         local d = CopyLog(log)
         d.out, d.open = nil, nil
         if SaveLog(name, d) then
-            Reply(name, "Хорошо, снова буду присылать вопросы гильдии.")
+            Reply(name, W.REPLIES.back)
             ns.Print(("%s снова разрешил автошёпот."):format(name))
             ns.Fire("WHISPER")
         end
@@ -390,14 +399,14 @@ local function Process(text, sender, guid)
     if digit == 0 then
         d.out, d.open = true, nil
         if SaveLog(name, d) then
-            Reply(name, "Хорошо, больше не буду писать. Передумаете — напишите мне «+».")
+            Reply(name, W.REPLIES.out)
             ns.Print(("%s отказался от автошёпота."):format(name))
             ns.Fire("WHISPER")
         end
         return true
     end
     if digit > (log.n or 9) then
-        Reply(name, ("Ответьте одной цифрой от 1 до %d (0 — больше не писать)."):format(log.n or 9))
+        Reply(name, W.REPLIES.range:format(log.n or 9))
         return true
     end
     local src = SourceOf(log.k)
@@ -407,10 +416,10 @@ local function Process(text, sender, guid)
     if ok then
         d.a = answer
         d.h[log.k] = { digit, ns.Now() }
-        Reply(name, ("Спасибо! Записал: %s."):format(answer or digit))
+        Reply(name, W.REPLIES.saved:format(answer or digit))
         ns.Print(("%s ответил шёпотом: %s — %s."):format(name, log.q or "вопрос", answer or digit))
     else
-        Reply(name, "Спасибо! Этот вопрос уже закрыт.")
+        Reply(name, W.REPLIES.closed)
     end
     SaveLog(name, d)
     ns.Fire("WHISPER")
@@ -451,17 +460,22 @@ end
 -- Journal for the UI
 ---------------------------------------------------------------------------
 
--- List of { name, d } sorted by time, newest first, and totals.
+-- List of { name, d, gone } sorted by time, newest first, and totals. gone: the
+-- question still has no reply, but there is nothing to wait for: the poll, event
+-- or static was deleted or closed, or the player has answered in the addon.
 function W.Journal()
     local list = {}
     local totals = { asked = 0, answered = 0, open = 0, out = 0 }
+    local waiting = {}
+    for _, item in ipairs(AllPending()) do waiting[item.key .. "\n" .. item.to] = true end
     for name, d in ns.Sync.Each(W.LOG) do
-        list[#list + 1] = { name = name, d = d }
+        local gone = d.open and not waiting[(d.k or "") .. "\n" .. name] or false
+        list[#list + 1] = { name = name, d = d, gone = gone }
         for _, v in pairs(d.h or {}) do
             totals.asked = totals.asked + 1
             if v[1] > 0 then totals.answered = totals.answered + 1 end
         end
-        if d.open then totals.open = totals.open + 1 end
+        if d.open and not gone then totals.open = totals.open + 1 end
         if d.out then totals.out = totals.out + 1 end
     end
     table.sort(list, function(a, b) return (a.d.at or 0) > (b.d.at or 0) end)

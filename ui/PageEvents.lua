@@ -106,7 +106,7 @@ function view.UpdateDetail()
     if not d then return end
     local id, me = view.selected, ns.PlayerName()
     view.title:SetText(d.title)
-    view.when:SetText(("%s  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  %s  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  %s"):format(E.KIND_NAMES[d.kind], E.WhenText(d.at), E.LeftText(d.at)))
+    view.when:SetText(("%s  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  %s  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  %s"):format(E.KIND_NAMES[d.kind], E.DateText(d.at), E.LeftText(d.at)))
     view.meta:SetText(("Для: %s  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  создал %s"):format(ns.Audience.Text(d.aud), d.by))
     view.note:SetText(d.note ~= "" and d.note or "")
     local manage = E.CanManage(d)
@@ -157,6 +157,14 @@ local function FormTime()
     return time({ year = t.year, month = t.month, day = t.day, hour = form.hour or 20, min = form.min or 0, sec = 0 })
 end
 
+-- The chosen start in words, under the pickers.
+local function UpdateWhen()
+    local at = FormTime()
+    local past = at < ns.Now()
+    form.whenText:SetText(E.DateText(at) .. (past and " (это время уже прошло)" or (" (" .. E.LeftText(at) .. ")")))
+    form.whenText:SetTextColor(UI.Unpack(past and C.red or C.gold))
+end
+
 local function BuildForm(parent)
     local f = UI.Panel(parent, parent:GetWidth(), parent:GetHeight())
     f:SetPoint("TOPLEFT")
@@ -184,32 +192,43 @@ local function BuildForm(parent)
     form.kind:SetItems(kinds)
 
     Label(-124, "Когда")
-    form.dayPick = UI.Dropdown(f, 190, 26, function(v) form.day = v end)
+    form.dayPick = UI.Dropdown(f, 190, 26, function(v) form.day = v UpdateWhen() end)
     form.dayPick:SetPoint("TOPLEFT", x, -124)
-    form.hourPick = UI.Dropdown(f, 70, 26, function(v) form.hour = v end)
+    form.hourPick = UI.Dropdown(f, 70, 26, function(v) form.hour = v UpdateWhen() end)
     form.hourPick:SetPoint("LEFT", form.dayPick, "RIGHT", 6, 0)
     local hours = {}
     for h = 0, 23 do hours[#hours + 1] = { value = h, text = ("%02d"):format(h) } end
     form.hourPick:SetItems(hours)
-    form.minPick = UI.Dropdown(f, 70, 26, function(v) form.min = v end)
+    form.minPick = UI.Dropdown(f, 70, 26, function(v) form.min = v UpdateWhen() end)
     form.minPick:SetPoint("LEFT", form.hourPick, "RIGHT", 6, 0)
     form.minPick:SetItems({ { value = 0, text = ":00" }, { value = 15, text = ":15" },
         { value = 30, text = ":30" }, { value = 45, text = ":45" } })
     local tz = Text(f, 11, C.dim)
     tz:SetPoint("LEFT", form.minPick, "RIGHT", 8, 0)
     tz:SetText("по вашим часам")
+    form.whenText = Text(f, 13, C.gold)
+    form.whenText:SetPoint("TOPLEFT", x + 2, -157)
+    form.whenText:SetPoint("RIGHT", -8, 0)
+    form.whenText:SetJustifyH("LEFT")
+    form.whenText:SetWordWrap(false)
 
-    Label(-160, "Кому")
-    form.aud = UI.Dropdown(f, w, 26, function(v) form.audValue = v end)
-    form.aud:SetPoint("TOPLEFT", x, -160)
+    Label(-184, "Кому")
+    form.aud = UI.Dropdown(f, w, 26, function(v)
+        form.audValue = v
+        form.level:Update()
+    end)
+    form.aud:SetPoint("TOPLEFT", x, -184)
 
-    Label(-196, "Заметка")
+    Label(-220, "Уровень")
+    form.level = UI.LevelLimit(f, x, -220, function() return ns.Audience.FromValue(form.audValue) end)
+
+    Label(-256, "Заметка")
     form.note = UI.EditBox(f, w, 26, "сбор, требования, что взять с собой...")
-    form.note:SetPoint("TOPLEFT", x, -196)
+    form.note:SetPoint("TOPLEFT", x, -256)
     form.note:SetMaxLetters(200)
 
     local about = Text(f, 11, C.dim)
-    about:SetPoint("TOPLEFT", 16, -236)
+    about:SetPoint("TOPLEFT", 16, -296)
     about:SetPoint("RIGHT", -16, 0)
     about:SetWordWrap(true)
     about:SetJustifyH("LEFT")
@@ -217,18 +236,23 @@ local function BuildForm(parent)
         .. "до начала — напоминание в центре экрана. Остальных спросит автошёпот (Настройки > Автошёпот).")
 
     form.status = Text(f, 12, C.red)
-    form.status:SetPoint("TOPLEFT", 16, -282)
+    form.status:SetPoint("TOPLEFT", 16, -342)
     form.status:SetPoint("RIGHT", -16, 0)
 
     form.save = UI.Button(f, 180, 30, "Сохранить", "green", "check")
-    form.save:SetPoint("TOPLEFT", 16, -306)
+    form.save:SetPoint("TOPLEFT", 16, -366)
     form.cancel = UI.Button(f, 140, 30, "Отмена", "dark", "close")
     form.cancel:SetPoint("LEFT", form.save, "RIGHT", 8, 0)
     form.cancel:SetScript("OnClick", function() f:Hide() end)
     form.save:SetScript("OnClick", function()
+        local aud, audErr = form.level:Audience()
+        if not aud then
+            form.status:SetText(audErr)
+            return
+        end
         local ok, err, id = E.Save(form.id, {
             title = form.title:GetText(), kind = form.kindValue, at = FormTime(),
-            note = form.note:GetText(), aud = ns.Audience.FromValue(form.audValue),
+            note = form.note:GetText(), aud = aud,
         })
         if not ok then
             form.status:SetText(err or "Не получилось сохранить.")
@@ -263,9 +287,11 @@ function view.OpenForm(id)
     form.dayPick:SetValue(offset)
     form.hourPick:SetValue(hour)
     form.minPick:SetValue(min)
+    UpdateWhen()
     form.audValue = ns.Audience.ToValue(d and d.aud)
     form.aud:SetItems(ns.Audience.Items())
     form.aud:SetValue(form.audValue)
+    form.level:Set(d and d.aud)
     form.note:SetText(d and d.note or "")
     form.status:SetText("")
     form.frame:Show()
@@ -587,5 +613,6 @@ ns.Listen("ANNOUNCE_QUEUE", UpdateAnnForm)
 ns.Listen("PEERS", UpdateAnnForm)
 ns.Listen("ROSTER", UpdateAnnForm)
 
+view.form = form
 view.annForm = annForm
 ns.EventsView = view -- for debugging
