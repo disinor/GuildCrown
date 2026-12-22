@@ -15,20 +15,22 @@ local UpdateCard -- defined with the member card below
 -- x, w: the usual place; sx, sw: with the "Наиграно" column, which only players
 -- with the right to see the statistics have.
 local COLUMNS = {
-    { key = "name", label = "Имя", x = 30, w = 150, sx = 30, sw = 140 },
-    { key = "level", label = "Ур.", x = 186, w = 34, sx = 174, sw = 30 },
-    { key = "gs", label = "ГС", x = 224, w = 44, sx = 208, sw = 42 },
-    { key = "class", label = "Класс", x = 272, w = 88, sx = 254, sw = 84 },
-    { key = "rank", label = "Ранг", x = 364, w = 104, sx = 342, sw = 94 },
-    { key = "online", label = "Наиграно", sx = 440, sw = 70 },
-    { key = "zone", label = "Где / когда был", x = 472, w = 134, sx = 518, sw = 104 },
-    { key = "note", label = "Заметка", x = 610, w = 98, sx = 626, sw = 84 },
+    { key = "name", label = "Имя", x = 30, w = 142, sx = 30, sw = 126 },
+    { key = "level", label = "Ур.", x = 176, w = 30, sx = 160, sw = 26 },
+    { key = "gs", label = "ГС", x = 210, w = 42, sx = 190, sw = 38 },
+    { key = "class", label = "Класс", x = 256, w = 84, sx = 232, sw = 74 },
+    { key = "rank", label = "Ранг", x = 344, w = 94, sx = 310, sw = 70 },
+    { key = "online", label = "Наиграно", sx = 384, sw = 74 },
+    { key = "visit", label = "Вход", x = 442, w = 62, sx = 462, sw = 58 },
+    { key = "zone", label = "Где / когда был", x = 508, w = 122, sx = 524, sw = 104 },
+    { key = "note", label = "Заметка", x = 634, w = 76, sx = 632, sw = 78 },
 }
 
 local function SortValue(m, key)
     if key == "level" then return m.level end
     if key == "gs" then return ns.GS.Get(m.name) or -1 end
-    if key == "online" then return ns.Playtime.Played(m) or -1 end
+    if key == "online" then return ns.Playtime.Shown(m) or -1 end
+    if key == "visit" then return ns.Visits.SortValue(m) end
     if key == "class" then return m.className:lower() end
     if key == "rank" then return m.rankIndex end
     if key == "zone" then
@@ -70,6 +72,7 @@ local function Update()
         local sorted = h.key == state.sortKey
         h.text:SetTextColor(UI.Unpack(sorted and C.text or C.gold))
         h.arrow:SetShown(sorted)
+        if h.key == "online" then h.text:SetText(ns.Playtime.Mode() == "rec" and "Записано" or "Наиграно") end
         if state.sortDesc then h.arrow:SetTexCoord(0, 1, 0, 1) else h.arrow:SetTexCoord(0, 1, 1, 0) end
     end
     view.empty:SetShown(#items == 0)
@@ -82,7 +85,7 @@ end
 -- Member card: rank, notes and actions for the selected member
 ---------------------------------------------------------------------------
 
-local CARD_W, CARD_H = 300, 352
+local CARD_W, CARD_H = 300, 436
 local card
 
 local function Selected()
@@ -132,8 +135,11 @@ function UpdateCard()
     card.sub:SetText(("%d ур. %s%s"):format(m.level, m.className, gs and ("  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  ГС " .. ns.GS.Text(m.name)) or ""))
     card.rank:SetText(m.rank)
     card.where:SetText(m.online and ("|cff59eb4dВ сети|r — " .. m.zone) or ("Был в сети " .. (m.lastOnlineText or "?")))
-    card.addon:SetText(ns.Sync.HasAddon(m.name) and m.online and "|cffffcc44Стоит GuildCrown|r" or "")
-
+    card.visits:SetText(ns.Visits.Describe(m))
+    local addon = ns.AddonUsers.State(m.name)
+    card.addon:SetText(addon == "online" and "|cffffcc44GuildCrown включён|r"
+        or addon == "silent" and "|cffff8c33GuildCrown не отвечает|r"
+        or addon and "|cffa39780GuildCrown есть|r" or "")
 
     card.note:SetNote(m.note)
 
@@ -185,16 +191,24 @@ local function BuildCard(panel)
     card.addon = Text(card, 11, C.gold)
     card.addon:SetPoint("TOPLEFT", 12, -126)
 
-    card.note = NoteBox(card, -146, false)
-    card.officer, card.officerLabel = NoteBox(card, -194, true)
+    card.visits = Text(card, 12, C.text)
+    card.visits:SetPoint("TOPLEFT", 12, -146)
+    card.visits:SetWidth(CARD_W - 24)
+    card.visits:SetHeight(78)
+    card.visits:SetJustifyH("LEFT")
+    card.visits:SetJustifyV("TOP")
+    card.visits:SetSpacing(3)
+
+    card.note = NoteBox(card, -230, false)
+    card.officer, card.officerLabel = NoteBox(card, -278, true)
 
     card.status = Text(card, 12, C.dim)
-    card.status:SetPoint("TOPLEFT", 12, -244)
+    card.status:SetPoint("TOPLEFT", 12, -328)
     card.status:SetWidth(CARD_W - 24)
 
     local half = (CARD_W - 24 - 6) / 2
     card.whisper = UI.Button(card, half, 28, "Написать", "dark", "mail", C.gold)
-    card.whisper:SetPoint("TOPLEFT", 12, -266)
+    card.whisper:SetPoint("TOPLEFT", 12, -350)
     card.whisper:SetScript("OnClick", function()
         local m = Selected()
         if m then A.Whisper(m) end
@@ -206,7 +220,7 @@ local function BuildCard(panel)
         if m then Feedback(A.InviteToGroup(m)) end
     end)
     card.message = UI.Button(card, half, 28, "Сообщение", "dark", "mail", C.gold)
-    card.message:SetPoint("TOPLEFT", 12, -302)
+    card.message:SetPoint("TOPLEFT", 12, -386)
     card.message:SetScript("OnClick", function()
         local m = Selected()
         if m then ns.OpenMessages(m.name) end
@@ -259,13 +273,18 @@ local function MakeRow(row)
         if not m then return end
         local lines = { ("%d ур. %s, %s"):format(m.level, m.className, m.rank) }
         lines[#lines + 1] = m.online and ("Сейчас: " .. m.zone) or ("Был в сети: " .. (m.lastOnlineText or "?"))
+        lines[#lines + 1] = ns.Visits.Describe(m)
         if m.note ~= "" then lines[#lines + 1] = "Заметка: " .. m.note end
         if m.officerNote ~= "" and ns.GuildActions.CanViewOfficerNote() then
             lines[#lines + 1] = "Заметка офицера: " .. m.officerNote
         end
         lines[#lines + 1] = ns.GS.Describe(m.name)
         if ns.Stats.CanSee() then lines[#lines + 1] = ns.Playtime.Describe(m) end
-        if ns.Sync.HasAddon(m.name) then lines[#lines + 1] = "Стоит GuildCrown" end
+        local addon = ns.AddonUsers.State(m.name)
+        if addon then
+            lines[#lines + 1] = addon == "online" and "GuildCrown включён" or addon == "silent" and "|cffff8c33GuildCrown не отвечает|r"
+                or "GuildCrown есть"
+        end
         lines[#lines + 1] = "|cff999999Клик — карточка игрока, правый клик — написать|r"
         return table.concat(lines, "\n")
     end)
@@ -284,7 +303,8 @@ local function FillRow(row, m)
     end
     cells.level:SetText(m.level)
     cells.gs:SetText(ns.GS.Text(m.name))
-    cells.online:SetText(ns.Stats.CanSee() and ns.Playtime.PlayedText(m) or "")
+    cells.online:SetText(ns.Stats.CanSee() and ns.Playtime.ShownText(m) or "")
+    cells.visit:SetText(ns.Visits.Text(m))
     cells.class:SetText(m.className)
     cells.class:SetTextColor(UI.Unpack(m.online and UI.ClassColor(m.classFile) or C.dim))
     cells.rank:SetText(m.rank)
@@ -302,6 +322,7 @@ local function Layout()
     local wide = ns.Stats.CanSee()
     if view.wide == wide then return end
     view.wide = wide
+    view.timeMode:SetShown(wide)
     if not wide and state.sortKey == "online" then state.sortKey, state.sortDesc = "name", false end
     for _, h in ipairs(view.headers) do
         local col = h.col
@@ -328,7 +349,7 @@ ns.Pages.guild = {
     Build = function(page)
         UI.PageTitle(page, "Гильдия")
 
-        local search = UI.EditBox(page, 220, 26, "Поиск: имя, ранг, заметка")
+        local search = UI.EditBox(page, 190, 26, "Поиск: имя, ранг, заметка")
         search:SetPoint("TOPLEFT", 0, -38)
         search:HookScript("OnTextChanged", function(self)
             state.search = self:GetText() or ""
@@ -342,6 +363,13 @@ ns.Pages.guild = {
         local toggleLabel = Text(page, 13, C.text)
         toggleLabel:SetPoint("LEFT", toggle, "RIGHT", 8, 0)
         toggleLabel:SetText("Только онлайн")
+        view.timeMode = UI.Dropdown(page, 124, 26, function(v)
+            ns.Playtime.SetMode(v)
+            Update()
+        end)
+        view.timeMode:SetPoint("LEFT", toggleLabel, "RIGHT", 14, 0)
+        view.timeMode:SetItems({ { value = "played", text = "По /played" }, { value = "rec", text = "Записанное" } })
+        view.timeMode:SetValue(ns.Playtime.Mode())
         view.count = Text(page, 12, C.dim)
         view.count:SetPoint("TOPRIGHT", -4, -45)
         view.count:SetJustifyH("RIGHT")
@@ -364,12 +392,19 @@ ns.Pages.guild = {
                 if state.sortKey == col.key then
                     state.sortDesc = not state.sortDesc
                 else
-                    state.sortKey, state.sortDesc = col.key, col.key == "level" or col.key == "gs" or col.key == "online"
+                    state.sortKey, state.sortDesc = col.key, col.key == "level" or col.key == "gs" or col.key == "online" or col.key == "visit"
                 end
                 Update()
             end)
             if col.key == "online" then
-                UI.Tooltip(h, "Наиграно", ns.Playtime.PLAYED_NOTE .. " Подробности — при наведении на игрока.")
+                UI.Tooltip(h, function() return h.text:GetText() end, function()
+                    return (ns.Playtime.Mode() == "rec" and ns.Playtime.RECORDED_NOTE or ns.Playtime.PLAYED_NOTE)
+                        .. " Что показывать, выбирают в списке над таблицей. Подробности — при наведении на игрока."
+                end)
+            end
+            if col.key == "visit" then
+                UI.Tooltip(h, "Вход и выход", "«с 19:20» — в игре с этого времени, «до 18:05» — вышел в это время. "
+                    .. "Если не сегодня, показана дата. Время записывается, пока в игре есть кто-то с GuildCrown 1.40 или новее.")
             end
             view.headers[#view.headers + 1] = h
         end
@@ -400,10 +435,12 @@ end
 ns.Listen("ROSTER", Changed)
 ns.Listen("PEERS", Changed)
 ns.Listen("GS_CHANGED", Changed)
-ns.Listen("SYNC_CHANGED", function(coll) if coll == "gs" or coll == ns.Playtime.COLL or coll == ns.Playtime.PLAYED then Changed() end end)
+ns.Listen("SYNC_CHANGED", function(coll) if coll == "gs" or coll == ns.Visits.COLL or coll == ns.Playtime.COLL or coll == ns.Playtime.ALL or coll == ns.Playtime.PLAYED then Changed() end end)
 ns.Listen("PERMS", function()
     Layout()
     Changed()
 end)
 
 ns.GuildView = view -- for debugging
+function view.Card() return card end
+function view.Select(m) Select(m) end

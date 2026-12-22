@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="512" height="512" viewBox="-256 -256 512 512">
+<defs>
+<radialGradient id="glow"><stop offset="0" stop-color="#2f6fd8" stop-opacity=".55"/><stop offset=".6" stop-color="#17408f" stop-opacity=".28"/><stop offset="1" stop-color="#0a1c44" stop-opacity="0"/></radialGradient>
+<linearGradient id="gold" gradientUnits="userSpaceOnUse" x1="0" y1="-230" x2="0" y2="235"><stop offset="0" stop-color="#ffe08a"/><stop offset=".45" stop-color="#d99a24"/><stop offset="1" stop-color="#8a5210"/></linearGradient>
+<radialGradient id="field" gradientUnits="userSpaceOnUse" cx="0" cy="-40" r="230"><stop offset="0" stop-color="#2563c9"/><stop offset=".6" stop-color="#123a86"/><stop offset="1" stop-color="#071a44"/></radialGradient>
+<filter id="metal" x="-10%" y="-10%" width="120%" height="120%">
+ <feTurbulence type="fractalNoise" baseFrequency=".11" numOctaves="4" seed="7" result="n"/>
+ <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.5 .8" result="dirt"/>
+ <feComposite in="dirt" in2="SourceAlpha" operator="in" result="d"/>
+ <feGaussianBlur in="SourceAlpha" stdDeviation="2.2" result="b"/>
+ <feSpecularLighting in="b" surfaceScale="4" specularConstant=".9" specularExponent="26" lighting-color="#fff0c8" result="s"><feDistantLight azimuth="235" elevation="28"/></feSpecularLighting>
+ <feComposite in="s" in2="SourceAlpha" operator="in" result="sp"/>
+ <feOffset in="SourceAlpha" dx="0" dy="4" result="o"/><feGaussianBlur in="o" stdDeviation="4" result="sh"/>
+ <feMerge><feMergeNode in="sh"/><feMergeNode in="SourceGraphic"/><feMergeNode in="d"/><feMergeNode in="sp"/></feMerge>
+</filter>
+<g id="half">
+ <path fill-rule="evenodd" d="M0,-232 L20,-192 Q48,-190 82,-212 Q78,-188 66,-176 Q104,-172 146,-192 Q138,-160 112,-146 Q152,-134 202,-150 Q188,-112 150,-100 Q178,-84 222,-84 Q206,-52 172,-46 Q190,-24 222,-14 Q200,10 168,10 Q182,34 208,50 Q182,66 154,60 Q162,86 180,104 Q152,112 132,104 Q134,130 144,152 Q116,152 102,142 Q92,170 88,196 Q64,180 54,180 Q34,206 0,236 Z
+ M0,-162 Q66,-158 104,-116 Q142,-74 138,-6 Q132,74 88,128 Q52,172 0,200 Z"/>
+ <!-- brow, cheek, muzzle -->
+ <path d="M10,-74 Q40,-112 86,-116 Q104,-92 98,-62 Q92,-34 66,-28 Q58,-6 66,20 Q92,48 82,82 Q66,116 34,112 Q12,104 10,80 Q34,48 38,14 Q42,-20 26,-46 Z M34,-66 Q46,-46 72,-54 Q80,-68 78,-84 Q52,-86 34,-66 Z" fill-rule="evenodd"/>
+ <path d="M0,-44 L16,-34 Q26,0 24,18 Q14,30 0,30 Z"/>
+ <path d="M0,42 L20,40 Q18,60 0,74 Z"/>
+ <path d="M0,120 Q22,128 40,122 Q38,146 24,160 L18,148 L10,168 L6,154 L0,176 Z"/>
+ <!-- small crown on the forehead -->
+ <path d="M0,-146 L8,-124 L24,-138 L20,-100 L0,-94 Z"/>
+</g>
+</defs>
+<circle r="254" fill="url(#glow)"/>
+<path d="M0,-176 Q72,-172 114,-126 Q156,-78 150,-6 Q144,80 96,136 Q56,184 0,212 Q-56,184 -96,136 Q-144,80 -150,-6 Q-156,-78 -114,-126 Q-72,-172 0,-176Z" fill="url(#field)"/>
+<g filter="url(#metal)" fill="url(#gold)"><use xlink:href="#half"/><use xlink:href="#half" transform="scale(-1,1)"/><path d="M-.6,-232 h1.2 v66 h-1.2z"/></g>
+</svg>

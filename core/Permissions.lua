@@ -1,21 +1,17 @@
 -- GuildCrown permissions: what each guild rank may do.
 --
--- The table lives in the guild's info text (the "Guild Information" the game
--- stores on its server) as one line: [GuildCrown:7f7f0100...], two hex digits
--- per rank, one bit per right. Only players the game lets edit the guild info
--- can change it, everyone in the guild can read it, and it stays when the
--- guild master is offline, so no addon copy can forge it.
--- The guild master (rank 0) always has every right.
--- Rights 1-8 are in that line; rights 9-16 are in a second one,
--- [GuildCrown+:...], in the same format, so versions that know only the
--- first eight read their line unchanged. A third one, [GuildCrown@:time.count],
--- says when the table was saved and how many rights that version knew.
+-- The guild master's copy keeps the table (GuildCrownSync.rights) and hands it
+-- straight to the other copies, which keep it too. It is taken only from the
+-- guild master and never relayed, so nobody else can forge it.
 --
--- Every copy also keeps the last table it saw (GuildCrownSync.rights), so the
--- rights survive updates and a guild info that somebody cleared or the game did
--- not save. The guild master's copy hands its table straight to other copies;
--- it is taken only from the guild master, never relayed. The newest one counts,
--- the guild info when they are equally old.
+-- The game does not let addons write the guild info ("action blocked"), but the
+-- guild master may paste the table there by hand: then every member's copy reads
+-- it, also while the guild master is offline. It is one line of three parts:
+--   [GuildCrown:7f7f0100...]  two hex digits per rank, one bit per right (1-8)
+--   [GuildCrown+:...]         rights 9-16 in the same format
+--   [GuildCrown@:time.count]  when it was saved, how many rights were known then
+-- The newest table counts, the guild info when they are equally old.
+-- The guild master (rank 0) always has every right.
 
 local _, ns = ...
 
@@ -38,7 +34,6 @@ for i, p in ipairs(Perms.LIST) do Perms.BIT[p.key] = 2 ^ (i - 1) end
 
 local ALL = 2 ^ #Perms.LIST - 1
 local MAX_RANKS = 10
-local INFO_LIMIT = 500
 local PATTERN = "%[GuildCrown:(%x*)%]"
 local EXT_PATTERN = "%[GuildCrown%+:(%x*)%]"
 -- Line written before the addon was renamed from GuildPilot; read, then
@@ -64,9 +59,13 @@ local function Byte(hex, r)
     return pair and #pair == 2 and tonumber(pair, 16) or nil
 end
 
+-- In combat the game blocks even reading it: the last text is used then.
+local lastInfo = ""
 local function GuildInfoText()
+    if InCombatLockdown and InCombatLockdown() then return lastInfo end
     local text = GetGuildInfoText and GetGuildInfoText()
-    return type(text) == "string" and text or ""
+    lastInfo = type(text) == "string" and text or ""
+    return lastInfo
 end
 
 -- A table: { h = first line, e = second line or "", t = saved at, n = rights known then }
@@ -171,13 +170,13 @@ function Perms.CanEditTable()
     return IsGuildLeader and IsGuildLeader() or false
 end
 
--- Writes a new table (masks[rankIndex] = number) into the guild info text.
--- Returns true, or false and a reason to show. true with a text: saved here and
--- for the players online, but not in the guild info.
+-- Saves a new table (masks[rankIndex] = number) in this copy and hands it to the
+-- players online. Returns true, or false and a reason to show.
 function Perms.Save(newMasks)
     if not Perms.CanEditTable() then
         return false, "Изменять права может только глава гильдии."
     end
+    if not ns.GuildKey() then return false, "Название гильдии пока недоступно. Повторите через минуту." end
     local numRanks = math.min(MAX_RANKS, ns.Roster.NumRanks())
     local hex, ext = {}, {}
     for r = 0, numRanks - 1 do
@@ -185,57 +184,22 @@ function Perms.Save(newMasks)
         hex[#hex + 1] = ("%02x"):format(mask % 256)
         ext[#ext + 1] = ("%02x"):format(math.floor(mask / 256) % 256)
     end
-    local saved = { h = table.concat(hex), e = table.concat(ext), t = ns.Now(), n = #Perms.LIST }
-    Keep(saved)
-    local problem = Perms.WriteInfo(saved)
+    local old = Kept()
+    local t = math.max(ns.Now(), old and old.t + 1 or 0) -- always newer than the one before
+    Keep({ h = table.concat(hex), e = table.concat(ext), t = t, n = #Perms.LIST })
     Perms.Load()
     Perms.Share()
     ns.Roster.Request(true)
-    return true, problem
+    return true
 end
 
--- Puts the table into the guild info. Returns nil, or why it did not work.
-function Perms.WriteInfo(d)
-    if CanEditGuildInfo and not CanEditGuildInfo() then
-        return "Игра не разрешает изменять информацию о гильдии."
-    end
-    local line = "[GuildCrown:" .. d.h .. "]"
-    local extLine = "[GuildCrown+:" .. d.e .. "]"
-    local metaLine = ("[GuildCrown@:%x.%d]"):format(d.t, d.n)
-    local text = GuildInfoText()
-    local newText
-    if text:find(PATTERN) then
-        newText = text:gsub(PATTERN, line, 1)
-    elseif text:find(LEGACY_PATTERN) then
-        newText = text:gsub(LEGACY_PATTERN, line, 1)
-    elseif text == "" then
-        newText = line
-    else
-        newText = text .. "\n" .. line
-    end
-    if #Perms.LIST > 8 then
-        if newText:find(EXT_PATTERN) then
-            newText = newText:gsub(EXT_PATTERN, extLine, 1)
-        else
-            -- Right after the first line, on the same line.
-            local a, b = newText:find(line, 1, true)
-            newText = newText:sub(1, b) .. extLine .. newText:sub(b + 1)
-        end
-    end
-    if newText:find(META_PATTERN) then
-        newText = newText:gsub(META_PATTERN, metaLine, 1)
-    else
-        local _, b = newText:find(line, 1, true)
-        newText = newText:sub(1, b) .. metaLine .. newText:sub(b + 1)
-    end
-    if #newText > INFO_LIMIT then
-        return ("В информации о гильдии не хватает места: сократите её на %d символов."):format(#newText - INFO_LIMIT)
-    end
-    if not SetGuildInfoText then return "Игра не даёт аддонам изменять информацию о гильдии." end
-    if not pcall(SetGuildInfoText, newText) then return "Игра отклонила изменение информации о гильдии." end
+-- The line for the guild info, to be pasted there by hand; nil without a table.
+function Perms.InfoLine()
+    local d = Kept()
+    return d and ("[GuildCrown:%s][GuildCrown+:%s][GuildCrown@:%x.%d]"):format(d.h, d.e, d.t, d.n) or nil
 end
 
--- For the guild master: is the table in use also in the guild info?
+-- Is the table in use also in the guild info?
 function Perms.InfoIsCurrent()
     local kept = Kept()
     return kept == nil or Same(InfoTable(), kept)
@@ -278,3 +242,16 @@ ns.Listen("ROSTER", function() Perms.Load() end) -- the guild name may come late
 ns.On("GUILD_ROSTER_UPDATE", Perms.Load)
 ns.On("PLAYER_GUILD_UPDATE", Perms.Load)
 ns.On("PLAYER_LOGIN", Perms.Load)
+ns.On("PLAYER_REGEN_ENABLED", Perms.Load)
+
+-- The guild master learns at once that the guild lives by the defaults.
+local reminded = false
+ns.Listen("ROSTER", function()
+    if reminded or not ns.Roster.loaded then return end
+    reminded = true
+    C_Timer.After(30, function()
+        if Perms.CanEditTable() and not Perms.Source() then
+            ns.Print("права по рангам ещё не сохранены, действуют права по умолчанию. Откройте Настройки > Права GuildCrown и нажмите «Сохранить права».")
+        end
+    end)
+end)

@@ -10,6 +10,7 @@
 ## Разработка
 
     sh dev/run_tests.sh                    # тесты аддона (Lua) и генератора данных (Python)
+    python3 dev/art/build.py ПАПКА         # перерисовать фон окна из dev/art/*.svg (нужен Chrome)
     python3 dev/datagen/build.py           # обновить data/*.lua из таблиц клиента
 
 Папка `dev/` в релиз не входит (см. `.pkgmeta`). Как устроен генератор игровых данных —

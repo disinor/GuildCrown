@@ -101,4 +101,63 @@ ns.Stats.CanSee = function() return false end
 ns.Fire("PERMS")
 check("no right, no column", not header():IsShown() and not g.list.rows[1].cells.online:IsShown() and g.list.rows[1].cells.online:GetText() == "")
 ns.Stats.CanSee = can; ns.Fire("PERMS"); check("right back, column back", header():IsShown())
+
+-- logins and logouts from the chat, to the second
+do
+  _G.ERR_FRIEND_ONLINE_SS = "|Hplayer:%s|h[%s]|h входит в игровой мир."
+  _G.ERR_FRIEND_OFFLINE_S = "%s выходит из игрового мира."
+  local function on(n) FireEvent("CHAT_MSG_SYSTEM", ("|Hplayer:%s-Realm|h[%s]|h входит в игровой мир."):format(n, n)) end
+  local function off(n) FireEvent("CHAT_MSG_SYSTEM", n .. " выходит из игрового мира.") end
+  local function sec(id) return GuildCrownSync.playtime[ns.GuildKey() .. "|" .. GM].p[id] or 0 end
+  R[3][9] = false; FireEvent("GUILD_ROSTER_UPDATE"); run(2)
+  local a = sec("0CCC")
+  NOW = NOW + 20; on(RY); NOW = NOW + 25; off(RY)
+  check("a visit between two looks", sec("0CCC") == a + 25)
+  NOW = NOW + 15; T.Tick(); check("nothing more after leaving", sec("0CCC") == a + 25)
+  NOW = NOW + 10; on(RY); on(RY); NOW = NOW + 50; T.Tick()
+  check("from the login, the roster is late", sec("0CCC") == a + 75)
+  R[3][9] = true; FireEvent("GUILD_ROSTER_UPDATE"); run(2); check("then as usual", sec("0CCC") == a + 195)
+  NOW = NOW + 30; off(RY); NOW = NOW + 30; T.Tick(); check("up to the logout", sec("0CCC") == a + 225)
+  R[3][9] = false; FireEvent("GUILD_ROSTER_UPDATE"); run(1); check("gone", sec("0CCC") == a + 225)
+  on("Чужой"); off("Чужой"); FireEvent("CHAT_MSG_SYSTEM", "Что-то ещё"); check("strangers and other lines ignored", sec("0CCC") == a + 225)
+  R[3][9] = true; FireEvent("GUILD_ROSTER_UPDATE"); run(1); check("no line (switched off): the roster is enough", sec("0CCC") == a + 285)
+  local b = sec("0AAA"); run(3); check("others not disturbed", sec("0AAA") == b + 180)
+end
+
+-- the whole recorded time outlives the days
+do
+  T.Save(); T.SumUp()
+  local function total(n) return math.floor((T.Recorded(M(n)) or 0) / 60 + 0.5) end
+  local gm, day0 = total(GM), date("!%Y%m%d", NOW)
+  check("total covers all the days", gm >= T.Minutes(M(GM)))
+  T.SumUp(); check("summing twice changes nothing", total(GM) == gm)
+  local sum = S.Get(T.ALL, GM); check("today is not in the sum", sum and sum.u < day0)
+  NOW = NOW + 86400; T.Tick(); T.Save(); T.SumUp()
+  check("the next day: the same total", total(GM) == gm and S.Get(T.ALL, GM).u == day0)
+  local anya
+  for id in S.Each(T.COLL) do if id:find("|Аня", 1, true) and (not anya or id > anya) then anya = id end end
+  NOW = NOW + 45 * 86400
+  S.Forget(T.COLL, function(id) return not S.collections[T.COLL].canWrite(id:sub(10), { s = 1, p = "" }, nil, id) end)
+  check("own old days dropped, the other's wait for their owner", S.Get(T.COLL, day0 .. "|" .. GM) == nil and S.Get(T.COLL, anya) ~= nil)
+  check("the total stays after 45 days", total(GM) == gm and T.Get(M(GM)) == nil)
+  recv({ t = "PUT", c = "ptall", i = GM, r = { v = NOW * 1000 + 9e5, a = "Рядовой", d = { u = day0, f = day0, p = "0AAA:1," } } }, "Рядовой")
+  check("nobody else writes my sum", total(GM) == gm)
+  print(T.Describe(M(GM)))
+end
+
+-- the tab and the switch
+ns.OpenMain("stats"); local tv = ns.StatsTime
+v.tabButtons.time:GetScript("OnClick")(v.tabButtons.time)
+check("tab shown alone", tv.frame:IsShown() and not v.content:IsShown() and not ns.StatsAddon.frame:IsShown())
+check("both times", tv.list.rows[1].cells.played:GetText() == "10 д 4 ч" and tv.list.items[1].rec > 0 and #tv.list.items == 4)
+for _, h in ipairs(tv.headers) do h:GetScript("OnClick")(h) end
+tv.search:SetText("рядовой"); tv.Update(); check("search", #tv.list.items == 1); tv.search:SetText("")
+print(tv.note:GetText())
+v.tabButtons.activity:GetScript("OnClick")(v.tabButtons.activity); check("back", not tv.frame:IsShown())
+ns.OpenMain("guild")
+check("guild starts with /played", header().text:GetText() == "Наиграно" and g.timeMode:IsShown())
+T.SetMode("rec"); ns.Fire("ROSTER")
+check("guild shows the recorded one", header().text:GetText() == "Записано" and g.list.rows[1].cells.online:GetText() == T.RecordedText(g.list.items[1]))
+ns.Stats.CanSee = function() return false end; ns.Fire("PERMS"); check("no right, no switch", not g.timeMode:IsShown())
+ns.Stats.CanSee = can; ns.Fire("PERMS")
 print("ERRORS", ERRORS)

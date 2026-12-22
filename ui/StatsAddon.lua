@@ -44,6 +44,8 @@ local function FillRow(row, item)
     c[4]:SetText(m.online and "|cff59eb4dв сети|r" or m.lastOnlineText or "")
     if item.state == "online" then
         c[5]:SetText("|cff59eb4dвключён|r " .. (item.ver or ""))
+    elseif item.state == "silent" then
+        c[5]:SetText("|cffff8c33не отвечает|r " .. (item.ver or ""))
     elseif item.state then
         c[5]:SetText(("|cffffcc2eесть|r %s"):format(item.ver or ("с " .. date("%d.%m", item.at))))
     else
@@ -167,7 +169,14 @@ function V.Build(parent, w, h)
         row:SetScript("OnClick", function(self, button)
             if button == "RightButton" and self.item then OpenMenu(self.item.m) end
         end)
-        UI.Tooltip(row, nil, "Правый клик — написать в ЛС или отправить ссылку на аддон.")
+        UI.Tooltip(row, function(self) return self.item and self.item.m.name end, function(self)
+            local state = self.item and self.item.state
+            local what = state == "online" and "Аддон включён и отвечает."
+                or state == "silent" and "Игрок в сети, аддон у него был, но сейчас не отвечает: выключен, удалён или сломался."
+                or state and "Аддон у игрока есть, но сейчас игрок не в сети или только что зашёл."
+                or "GuildCrown у этого игрока ещё ни разу не видели."
+            return what .. "\n|cff999999Правый клик — написать в ЛС или отправить ссылку на аддон.|r"
+        end)
     end, FillRow)
     V.list:SetPoint("TOPLEFT", 6, -54)
     V.list:SetPoint("RIGHT", -6, 0)

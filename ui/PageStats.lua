@@ -98,6 +98,7 @@ function view.Update()
     view.content:SetShown(allowed and tab == "activity")
     if view.comp then view.comp:SetShown(allowed and tab == "comp") end
     ns.StatsAddon.frame:SetShown(allowed and tab == "addon")
+    ns.StatsTime.frame:SetShown(allowed and tab == "time")
     view.locked:SetShown(not allowed)
     if not allowed then return end
     if tab == "comp" then
@@ -105,6 +106,9 @@ function view.Update()
         return
     elseif tab == "addon" then
         ns.StatsAddon.Update()
+        return
+    elseif tab == "time" then
+        ns.StatsTime.Update()
         return
     end
 
@@ -397,7 +401,7 @@ ns.Pages.stats = {
 
         view.tabButtons = {}
         local x = 0
-        for _, t in ipairs({ { "addon", "Аддон" }, { "comp", "Состав" }, { "activity", "Активность" } }) do
+        for _, t in ipairs({ { "addon", "Аддон" }, { "time", "Время" }, { "comp", "Состав" }, { "activity", "Активность" } }) do
             local b = UI.Button(page, 130, 26, t[2], "dark")
             b:SetPoint("TOPRIGHT", -x, -2)
             b.sel = UI.Solid(b, "BORDER", 1, 0.75, 0.3, 0.22)
@@ -409,6 +413,7 @@ ns.Pages.stats = {
         end
         BuildComposition(page, w, h)
         ns.StatsAddon.Build(page, w, h)
+        ns.StatsTime.Build(page, w, h)
 
         -- Cards
         local cw = math.floor((w - 4 * 8) / 5)
@@ -566,7 +571,7 @@ ns.Pages.stats = {
 }
 
 local function Changed(coll)
-    if coll and coll ~= S.ONLINE and coll ~= S.MEMBERS and coll ~= S.RAIDS and coll ~= ns.Playtime.COLL and coll ~= ns.Playtime.PLAYED
+    if coll and coll ~= S.ONLINE and coll ~= S.MEMBERS and coll ~= S.RAIDS and coll ~= ns.Playtime.COLL and coll ~= ns.Playtime.ALL and coll ~= ns.Playtime.PLAYED
         and coll ~= ns.Events.SIGNUP and coll ~= ns.Events.COLL then
         return
     end

@@ -50,10 +50,14 @@ GuildCrownSync.rights = nil; ns.Sync.peers = {}
 local sent = {}
 ns.Sync.SendTo = function(name, kind, p) if kind == "rights" then sent[#sent + 1] = { name, p } end end
 GUILD_INFO = "Привет"; P.Load()
-check("master saves", P.Save({ [1] = 7, [4] = 8 }) and P.Source() == "info" and P.InfoIsCurrent())
+check("master saves", P.Save({ [1] = 7, [4] = 8 }) and P.Source() == "kept" and GUILD_INFO == "Привет")
 recv({ t = "HI", ver = "1.33.0" }, RY); recv({ t = "HI", ver = "1.33.0" }, RY)
 check("handed over once", #sent == 1 and sent[1][1] == RY and sent[1][2].h:sub(1, 4) == "ff07")
 NOW = NOW + 5; P.Save({ [1] = 3 }); check("a new table is handed over at once", #sent == 2 and sent[2][2].h:sub(1, 4) == "ff03")
 GUILD_INFO = "Кто-то стёр"; P.Load(); ns.OpenMain("settings")
 check("cleared info: rights stay", P.Mask(1) == 3 and not P.InfoIsCurrent())
+local copied; ns.UI.CopyWindow = function(_, text) copied = text end
+local real = ns.PageSettingsView; if real then real.copy:GetScript("OnClick")(real.copy); check("line to paste", copied == P.InfoLine()) end
+GuildCrownSync.rights = nil; P.Load(); ns.OpenMain("settings")
+if real then check("the defaults can be saved as they are", P.Source() == nil and real.status:GetText():find("закрепить", 1, true)); real.save:GetScript("OnClick")(real.save); check("saved", P.Source() == "kept" and P.Mask(1) == 511) end
 print("ERRORS", ERRORS)

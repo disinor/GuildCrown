@@ -17,6 +17,12 @@ local FACTION_COLORS = {
     Alliance = { 0.10, 0.24, 0.62 },
 }
 
+-- The window's look by faction: our own drawings, sources in dev/art.
+local ART = { Horde = "bg_horde", Alliance = "bg_alliance" }
+local SIDE_ART = { Horde = "side_horde", Alliance = "side_alliance" }
+local ART_SIZE = 540
+local ART_ALPHA = 0.14
+
 local MENU = {
     { key = "home", glyph = "home", label = "Главная" },
     { key = "guild", glyph = "shield", label = "Гильдия" },
@@ -143,6 +149,7 @@ local function SelectPage(key)
         end
     end
     for k, b in pairs(menuButtons) do b:SetSelected(k == key) end
+    UI.PlaceArt()
 end
 
 local function MenuButton(parent, info)
@@ -237,6 +244,17 @@ local function TitleButton(parent, glyph, style, tip, body)
     return b
 end
 
+-- The faction's emblem is in the side menu; behind the pages too when the
+-- player switches it on in the settings.
+function ns.ArtOn()
+    return GuildCrownDB ~= nil and GuildCrownDB.pageArt == true
+end
+
+function ns.SetArtOn(on)
+    if GuildCrownDB then GuildCrownDB.noArt, GuildCrownDB.pageArt = nil, on or nil end
+    UI.SetArt(ns.ArtOn() and ART[UnitFactionGroup("player")] or nil)
+end
+
 local function BuildMain()
     main = CreateFrame("Frame", "GuildCrownMainFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
     main:SetSize(WIDTH, HEIGHT)
@@ -263,6 +281,20 @@ local function BuildMain()
     inner:SetPoint("BOTTOMRIGHT", -INSET, INSET)
     inner:SetSize(WIDTH - 2 * INSET, HEIGHT - 2 * INSET)
     UI.Noise(inner, 0.08)
+    local place = CreateFrame("Frame", nil, inner)
+    place:SetSize(ART_SIZE, ART_SIZE)
+    place:SetPoint("CENTER", inner, "CENTER", SIDEBAR_W / 2, -TITLE_H / 2)
+    UI.SetArtPlace(inner, place, ART_ALPHA)
+    UI.AddArt(inner)
+    ns.SetArtOn(ns.ArtOn())
+    local passed = 0
+    inner:SetScript("OnUpdate", function(_, delta)
+        passed = passed + delta
+        if passed >= 0.3 then
+            passed = 0
+            UI.PlaceArt()
+        end
+    end)
 
     -- Title bar
     local titleBar = CreateFrame("Frame", nil, inner)
@@ -313,10 +345,15 @@ local function BuildMain()
     sbg:SetAllPoints()
     Gradient(sbg, "VERTICAL", 0.10, 0.03, 0.02, 1, 0.05, 0.035, 0.025, 1)
     local art = sidebar:CreateTexture(nil, "BACKGROUND", nil, 2)
-    art:SetTexture(UI.MEDIA .. "sidebar_art")
-    art:SetPoint("BOTTOMLEFT")
-    art:SetPoint("BOTTOMRIGHT")
-    art:SetHeight(SIDEBAR_W * 2)
+    local side = SIDE_ART[UnitFactionGroup("player")]
+    art:SetTexture(UI.MEDIA .. (side or "sidebar_art"))
+    if side then
+        art:SetAllPoints()
+    else -- no faction yet: the flags at the bottom
+        art:SetPoint("BOTTOMLEFT")
+        art:SetPoint("BOTTOMRIGHT")
+        art:SetHeight(SIDEBAR_W * 2)
+    end
     local sline = Solid(sidebar, "BORDER", C.bronze[1], C.bronze[2], C.bronze[3], 1)
     sline:SetWidth(1)
     sline:SetPoint("TOPRIGHT")

@@ -69,20 +69,22 @@ local function UpdateMatrix()
 
     view.save:SetShown(canEdit)
     view.cancel:SetShown(canEdit)
-    -- Also when the guild info has lost the table: saving puts it back.
-    local lost = canEdit and not ns.Perms.InfoIsCurrent()
-    view.save:SetActive(view.dirty or lost)
+    -- The defaults can be saved as they are, too.
+    local none = canEdit and not ns.Perms.Source()
+    view.save:SetActive(view.dirty or none)
+    view.copy:SetShown(canEdit and ns.Perms.InfoLine() ~= nil)
+    view.copy:SetActive(not view.dirty)
     view.cancel:SetActive(view.dirty)
     local from = ns.Perms.Source()
-    local source = from == "info" and "Права загружены из информации о гильдии."
+    local source = from == "info" and "Действуют права из информации о гильдии."
         or from == "kept" and "Действуют последние сохранённые права."
         or "Действуют права по умолчанию: всё могут глава гильдии и следующий за ним ранг."
     if not IsInGuild() then
         view.status:SetText("Персонаж не состоит в гильдии.")
     elseif view.message then
         view.status:SetText(view.message)
-    elseif lost and not view.dirty then
-        view.status:SetText(source .. " В информации о гильдии их нет или там старые: нажмите «Сохранить права», чтобы записать их туда.")
+    elseif none and not view.dirty then
+        view.status:SetText(source .. " Нажмите «Сохранить права», чтобы их закрепить.")
     elseif canEdit then
         view.status:SetText(source .. " Отметьте права и нажмите «Сохранить».")
     else
@@ -146,17 +148,8 @@ local function BuildMatrix(page)
     view.save:SetPoint("BOTTOMLEFT", 12, 12)
     view.save:SetScript("OnClick", function()
         local ok, err = ns.Perms.Save(view.draft)
-        local partly = " Права сохранены у вас; игроки с GuildCrown получат их, когда будут в сети вместе с вами."
-        view.message = not ok and err or (err and (err .. partly)) or "Права сохранены. После обновлений аддона выставлять их заново не нужно."
+        view.message = ok and "Права сохранены у вас. Игроки с GuildCrown получат их, как только окажутся в сети вместе с вами." or err
         if ok then LoadDraft() end
-        if ok and not err then
-            -- Did the game really keep the text? Ask it again a little later.
-            C_Timer.After(10, function()
-                if ns.Perms.InfoIsCurrent() or view.dirty then return end
-                view.message = "Игра не записала права в информацию о гильдии." .. partly
-                if ns.IsPageShown("settings") then UpdateMatrix() end
-            end)
-        end
         UpdateMatrix()
     end)
     view.cancel = UI.Button(p, 170, 28, "Отменить изменения", "dark", "close")
@@ -166,6 +159,15 @@ local function BuildMatrix(page)
         view.message = nil
         UpdateMatrix()
     end)
+    view.copy = UI.Button(p, 210, 28, "Строка для инфо гильдии", "dark", "shield", C.gold)
+    view.copy:SetPoint("LEFT", view.cancel, "RIGHT", 8, 0)
+    view.copy:SetScript("OnClick", function()
+        local line = ns.Perms.InfoLine()
+        if line then UI.CopyWindow("Права для информации о гильдии", line) end
+    end)
+    UI.Tooltip(view.copy, "Строка для информации о гильдии", "Необязательно. Скопируйте строку и сами вставьте её в «Информацию о гильдии» "
+        .. "в окне игры: тогда права узнают все, даже когда вас нет в сети. Старую строку [GuildCrown...] замените новой. "
+        .. "Аддон не может сделать это сам: игра запрещает.")
     view.status = Text(p, 12, C.dim)
     view.status:SetPoint("BOTTOMLEFT", 12, 50)
     view.status:SetPoint("RIGHT", -12, 0)
@@ -224,6 +226,13 @@ local function BuildWindowPanel(page, x, y, w, h)
     local b = UI.Button(p, 170, 26, "Сбросить масштаб", "dark", "refresh", C.gold)
     b:SetPoint("BOTTOMLEFT", 12, 12)
     b:SetScript("OnClick", function() ns.ResetScale() end)
+    local art = UI.Toggle(p, ns.ArtOn(), function(on) ns.SetArtOn(on) end)
+    art:SetPoint("TOPRIGHT", -12, -9)
+    local label = Text(p, 13, C.text)
+    label:SetPoint("RIGHT", art, "LEFT", -8, 0)
+    label:SetText("Эмблема за страницами")
+    UI.Tooltip(art, "Эмблема за страницами", "Бледный рисунок вашей фракции за таблицами, вдобавок к боковому меню.")
+    view.artToggle = art
 end
 
 ---------------------------------------------------------------------------
@@ -320,3 +329,5 @@ end)
 ns.Listen("PEERS", function()
     if ns.IsPageShown("settings") then UpdateSync() end
 end)
+
+ns.PageSettingsView = view -- for debugging

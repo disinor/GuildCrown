@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="512" height="512" viewBox="-256 -256 512 512">
+<defs>
+<radialGradient id="glow"><stop offset="0" stop-color="#d8391c" stop-opacity=".5"/><stop offset=".6" stop-color="#86180c" stop-opacity=".28"/><stop offset="1" stop-color="#3a0804" stop-opacity="0"/></radialGradient>
+<linearGradient id="red" gradientUnits="userSpaceOnUse" x1="0" y1="-230" x2="0" y2="240"><stop offset="0" stop-color="#f0402a"/><stop offset=".5" stop-color="#b3160e"/><stop offset="1" stop-color="#5e0805"/></linearGradient>
+<filter id="metal" x="-10%" y="-10%" width="120%" height="120%">
+ <feTurbulence type="fractalNoise" baseFrequency=".11" numOctaves="4" seed="11" result="n"/>
+ <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.5 .8" result="dirt"/>
+ <feComposite in="dirt" in2="SourceAlpha" operator="in" result="d"/>
+ <feGaussianBlur in="SourceAlpha" stdDeviation="2.4" result="b"/>
+ <feSpecularLighting in="b" surfaceScale="4" specularConstant=".8" specularExponent="26" lighting-color="#ffd8c0" result="s"><feDistantLight azimuth="235" elevation="28"/></feSpecularLighting>
+ <feComposite in="s" in2="SourceAlpha" operator="in" result="sp"/>
+ <feOffset in="SourceAlpha" dx="0" dy="4" result="o"/><feGaussianBlur in="o" stdDeviation="4" result="sh"/>
+ <feMerge><feMergeNode in="sh"/><feMergeNode in="SourceGraphic"/><feMergeNode in="d"/><feMergeNode in="sp"/></feMerge>
+</filter>
+<path id="half" d="M0,-236 L34,-184 L92,-148 L134,-196 L142,-118 L204,-40 Q150,-30 142,14 Q180,18 228,-22 L172,104 Q118,70 86,108 Q70,130 78,154 Q98,162 128,140 L42,240 Q14,176 34,122 Q46,92 72,56 Q100,14 94,-34 Q80,-112 0,-122 Z"/>
+<g id="gem"><path d="M0,-92 L44,-26 L0,56 L-44,-26 Z"/></g>
+</defs>
+<circle r="254" fill="url(#glow)"/>
+<g filter="url(#metal)">
+ <g fill="#b9a79a" stroke="#b9a79a" stroke-width="9" stroke-linejoin="round"><use xlink:href="#half"/><use xlink:href="#half" transform="scale(-1,1)"/><use xlink:href="#gem"/></g>
+</g>
+<g filter="url(#metal)" fill="url(#red)"><use xlink:href="#half"/><use xlink:href="#half" transform="scale(-1,1)"/><path d="M-.6,-234 h1.2 v112 h-1.2z"/><use xlink:href="#gem"/></g>
+<path d="M0,-92 L0,56 L-44,-26Z" fill="#fff" opacity=".10"/><path d="M-44,-26 H44 L0,56Z" fill="#000" opacity=".22"/>
+</svg>

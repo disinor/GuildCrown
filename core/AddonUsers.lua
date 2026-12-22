@@ -82,16 +82,32 @@ ns.Listen("ROSTER", function()
     C_Timer.After(40, A.Report)
 end)
 
--- "online" (the addon answers now), "known" (had it on, maybe offline now) or nil;
--- then the version and when it was last seen, where known.
+-- When each member was first noticed online: a copy needs a moment to load.
+local onlineSince = {}
+ns.Listen("ROSTER", function()
+    for _, m in ipairs(ns.Roster.list) do
+        onlineSince[m.name] = m.online and (onlineSince[m.name] or ns.Now()) or nil
+    end
+end)
+local ANSWER = 3 * 60       -- after coming online the addon has answered by then
+local QUIET = 45 * 60       -- a copy says hello every 20 minutes
+
+-- "online" (the addon answers now), "silent" (had it, is in the game, but the
+-- addon does not answer), "known" (had it on, offline or just came online) or
+-- nil; then the version and when it was last seen, where known.
 function A.State(name)
     if ns.IsMe(name) then return "online", ns.VERSION end
     local peer = ns.Sync.peers[name]
-    if peer and ns.Roster.IsOnline(name) then return "online", peer.ver end
+    local online = ns.Roster.IsOnline(name)
+    if peer and online then
+        if ns.Now() - (peer.seen or 0) <= QUIET then return "online", peer.ver end
+        return "silent", peer.ver, peer.seen
+    end
+    local had = online and ns.Now() - (onlineSince[name] or ns.Now()) >= ANSWER and "silent" or "known"
     local d = ns.Sync.Get(A.USERS, name)
-    if d then return "known", d.ver, d.at end
+    if d then return had, d.ver, d.at end
     local _, gs = ns.Sync.Get(ns.GS.COLL, name)
-    if gs then return "known", nil, math.floor(gs.v / 1000) end
+    if gs then return had, nil, math.floor(gs.v / 1000) end
 end
 
 -- Does `name` use the addon, for choosing between its window and a whisper?

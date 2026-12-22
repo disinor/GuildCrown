@@ -153,6 +153,78 @@ end
 -- Panels and buttons
 ---------------------------------------------------------------------------
 
+-- The picture behind the pages. Panels are opaque (see below), so each one
+-- draws the piece of the picture that lies under it; together they look whole.
+--   art = { frame = the picture's place, root = the window, file, alpha }
+local art
+local artPanels = {}
+
+local function PlaceArt(panel)
+    local tex = panel.artPiece
+    local l, r, t, b, L, R, T, B
+    if art and art.file then
+        l, r, t, b = panel:GetLeft(), panel:GetRight(), panel:GetTop(), panel:GetBottom()
+        L, R, T, B = art.frame:GetLeft(), art.frame:GetRight(), art.frame:GetTop(), art.frame:GetBottom()
+    end
+    if not (l and r and t and b and L and R and T and B) then
+        tex:Hide()
+        return
+    end
+    local x1, x2, y1, y2 = math.max(l, L), math.min(r, R), math.min(t, T), math.max(b, B)
+    if x1 >= x2 or y1 <= y2 then
+        tex:Hide()
+        return
+    end
+    -- Dragging the window moves everything together: nothing to redo then.
+    local key = ("%s|%.1f|%.1f|%.1f|%.1f|%.1f|%.1f"):format(art.file, x1 - L, x2 - L, T - y1, T - y2, x1 - l, t - y1)
+    if tex.key ~= key then
+        tex.key = key
+        tex:SetTexture(MEDIA .. art.file)
+        tex:SetVertexColor(1, 1, 1, art.alpha)
+        tex:ClearAllPoints()
+        tex:SetPoint("TOPLEFT", panel, "TOPLEFT", x1 - l, y1 - t)
+        tex:SetSize(x2 - x1, y1 - y2)
+        tex:SetTexCoord((x1 - L) / (R - L), (x2 - L) / (R - L), (T - y1) / (T - B), (T - y2) / (T - B))
+    end
+    tex:Show()
+end
+
+local function InWindow(frame)
+    while frame do
+        if frame == art.root then return true end
+        frame = frame.GetParent and frame:GetParent()
+    end
+    return false
+end
+
+-- Gives a frame its piece of the picture; frames outside the window have none.
+function UI.AddArt(frame)
+    if not art or not InWindow(frame) then return end
+    frame.artPiece = frame:CreateTexture(nil, "BACKGROUND", nil, 2)
+    artPanels[#artPanels + 1] = frame
+    frame:HookScript("OnShow", PlaceArt)
+    frame:HookScript("OnSizeChanged", PlaceArt)
+    PlaceArt(frame)
+end
+
+function UI.SetArtPlace(root, frame, alpha)
+    art = { root = root, frame = frame, alpha = alpha }
+end
+
+-- file: a picture in media, or nil for none.
+function UI.SetArt(file)
+    if not art then return end
+    art.file = file
+    UI.PlaceArt()
+end
+
+-- Panels move when a page changes its layout.
+function UI.PlaceArt()
+    for _, panel in ipairs(artPanels) do
+        if panel:IsVisible() then PlaceArt(panel) end
+    end
+end
+
 function UI.Panel(parent, w, h)
     local f = CreateFrame("Frame", nil, parent)
     if w and h then f:SetSize(w, h) end
@@ -161,6 +233,7 @@ function UI.Panel(parent, w, h)
     -- opaque: a form laid over another panel must hide what is under it
     Gradient(bg, "VERTICAL", 0.035, 0.03, 0.025, 1, 0.085, 0.07, 0.055, 1)
     UI.Noise(f, 0.10)
+    UI.AddArt(f)
     Border(f, 0, 0, 0, 0.9, 0)
     Border(f, C.bronze[1], C.bronze[2], C.bronze[3], 0.85, 1)
     local shine = Solid(f, "BORDER", 1, 0.85, 0.5, 0.12)

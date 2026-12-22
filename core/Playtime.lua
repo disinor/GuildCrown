@@ -4,19 +4,26 @@
 --    { t = seconds, l = seconds at this level, at }). The game tells it only to
 --    the character itself, so every copy asks for its own and shares it; members
 --    without the addon have none.
--- 2. The last 30 days, for everyone, counted by watching the roster:
+-- 2. The recorded time, for everyone, counted by watching who comes and goes:
 --
 -- The game tells only who is online now, so somebody with the addon has to be
 -- looking. Of the copies online one is the observer (the first by name, every
--- copy picks the same one): once a minute it adds the time passed to everyone
--- online in the roster. While nobody with the addon plays, nothing is counted.
+-- copy picks the same one): the chat lines about members coming online and going
+-- offline give the exact moment, and once a minute the time passed is added to
+-- everyone online. The roster is checked too: the lines can be switched off in
+-- the game's settings. While nobody with the addon plays, nothing is counted.
 --
 -- Sync collection "ptime", id "YYYYMMDD|<observer>" (UTC day), written only by
 -- that observer, so records never fight and the days are simply added up:
 --   { s = minutes observed, p = "<id>:<minutes>,..." }
 -- <id> is the last part of the character's GUID: three times shorter than a
--- name, and it survives a rename. Records older than KEEP days are dropped by
--- every copy for itself.
+-- name, and it survives a rename.
+--
+-- Sync collection "ptall", id "<observer>": everything that observer counted up
+-- to the day u (included), so the whole recorded time outlives the days:
+--   { u = "YYYYMMDD", f = first day, p = "<id>:<minutes>,..." }
+-- A day older than KEEP days is dropped by every copy for itself once it is in
+-- there; the whole time is "ptall" plus the days after u.
 
 local _, ns = ...
 
@@ -24,12 +31,15 @@ local T = {}
 ns.Playtime = T
 
 T.COLL = "ptime"
+T.ALL = "ptall"
 T.DAYS = 30
 local KEEP = 32
+local KEEP_MOST = 400       -- days not summed up yet: their observer is away
 local TICK = 60
 local SETTLE = 60           -- after login other copies must answer first
 local SAVE = 15 * 60        -- share the numbers this often
 local MIN_VERSION = "1.34.0" -- older copies do not observe
+local SUM_DELAY = 5 * 60    -- the other copies must send what they have first
 local MAX_BYTES = 20000
 
 local function DayKey(t)
@@ -44,12 +54,31 @@ local function Fresh(day)
     return day >= DayKey(ns.Now() - KEEP * 86400) and day <= DayKey(ns.Now() + 86400)
 end
 
+-- Is a day's record still needed? Yes while it is fresh or not summed up.
+local function Wanted(day, by)
+    if Fresh(day) then return true end
+    if day > DayKey(ns.Now()) or day < DayKey(ns.Now() - KEEP_MOST * 86400) then return false end
+    local sum = ns.Sync.Get(T.ALL, by)
+    return sum == nil or day > sum.u
+end
+
+ns.Sync.Register(T.ALL, {
+    openRelay = true,
+    canWrite = function(author, data, _, id)
+        if author ~= id or not ns.Roster.IsMember(author) then return false end
+        local function Day(v) return type(v) == "string" and v:find("^%d%d%d%d%d%d%d%d$") ~= nil end
+        return data == nil or (type(data) == "table" and Day(data.u) and Day(data.f)
+            and data.u <= DayKey(ns.Now() + 86400) and type(data.p) == "string"
+            and #data.p <= MAX_BYTES and data.p:find("^[%w:,]*$") ~= nil)
+    end,
+})
+
 ns.Sync.Register(T.COLL, {
     openRelay = true,
     canWrite = function(author, data, _, id)
         if type(id) ~= "string" or not ns.Roster.IsMember(author) then return false end
         local day, by = id:match("^(%d%d%d%d%d%d%d%d)|(.+)$")
-        if not day or by ~= author or not Fresh(day) then return false end
+        if not day or by ~= author or not Wanted(day, by) then return false end
         return data == nil or (type(data) == "table" and type(data.s) == "number" and data.s >= 0 and data.s <= 1500
             and type(data.p) == "string" and #data.p <= MAX_BYTES and data.p:find("^[%w:,]*$") ~= nil)
     end,
@@ -59,6 +88,15 @@ local function Decode(p)
     local list = {}
     for id, minutes in p:gmatch("(%w+):(%d+),") do list[id] = tonumber(minutes) end
     return list
+end
+
+local function Encode(list)
+    local parts = {}
+    for id, minutes in pairs(list) do
+        if minutes > 0 then parts[#parts + 1] = ("%s:%d,"):format(id, minutes) end
+    end
+    table.sort(parts)
+    return table.concat(parts)
 end
 
 ---------------------------------------------------------------------------
@@ -101,19 +139,105 @@ function T.Save()
         st.s = math.max(st.s, old.s * 60)
         for pid, minutes in pairs(Decode(old.p)) do st.p[pid] = math.max(st.p[pid] or 0, minutes * 60) end
     end
-    local parts = {}
-    for pid, sec in pairs(st.p) do
-        local minutes = math.floor(sec / 60 + 0.5)
-        if minutes > 0 then parts[#parts + 1] = ("%s:%d,"):format(pid, minutes) end
-    end
-    if #parts == 0 then return end
-    table.sort(parts)
-    local d = { s = math.min(1440, math.floor(st.s / 60 + 0.5)), p = table.concat(parts) }
+    local list = {}
+    for pid, sec in pairs(st.p) do list[pid] = math.floor(sec / 60 + 0.5) end
+    local d = { s = math.min(1440, math.floor(st.s / 60 + 0.5)), p = Encode(list) }
+    if d.p == "" then return end
     if old and old.s == d.s and old.p == d.p then return end
     ns.Sync.Put(T.COLL, id, d)
 end
 
-local readyAt, lastTick, lastSave
+-- Adds this character's finished days to its sum.
+function T.SumUp()
+    local me = ns.PlayerName()
+    if not me or not ns.Roster.IsMember(me) then return end
+    local today, sum = DayKey(ns.Now()), ns.Sync.Get(T.ALL, me)
+    local upTo, first = sum and sum.u or "", sum and sum.f
+    local list, last = Decode(sum and sum.p or ""), nil
+    for id, d in ns.Sync.Each(T.COLL) do
+        local day, by = id:sub(1, 8), id:sub(10)
+        if by == me and day > upTo and day < today then
+            for pid, minutes in pairs(Decode(d.p)) do list[pid] = (list[pid] or 0) + minutes end
+            if not last or day > last then last = day end
+            if not first or day < first then first = day end
+        end
+    end
+    if not last then return end
+    -- Those who left the guild are let go, or the record would grow forever.
+    local here = {}
+    for _, m in ipairs(ns.Roster.list) do
+        local pid = ShortId(m)
+        if pid then here[pid] = list[pid] end
+    end
+    ns.Sync.Put(T.ALL, me, { u = last, f = first, p = Encode(here) })
+end
+
+local readyAt, lastTick, lastSave, sumDay, lastLook
+local mark = {}   -- [id] = the time of this online member is counted up to here
+local said = {}   -- [id] = { on, at }: what the chat said, until the roster agrees
+
+local function Online(m, pid, now)
+    local s = said[pid]
+    if s and (s.on == m.online or now - s.at > 3 * TICK) then
+        said[pid] = nil
+        s = nil
+    end
+    if s then return s.on end
+    return m.online
+end
+
+-- Today's numbers; the day before is shared when a new one begins.
+local function Today(now)
+    local day = DayKey(now)
+    local st = State(nil)
+    if st and st.day ~= day then T.Save() end
+    return State(day)
+end
+
+local function Watching(now)
+    return lastTick and now - lastTick <= 3 * TICK and now >= readyAt and T.IsObserver()
+end
+
+-- A member came online or went offline, as the chat has just said.
+function T.Seen(m, on)
+    local pid = ShortId(m)
+    if not pid then return end
+    local now = ns.Now()
+    if on then
+        mark[pid] = mark[pid] or now
+    else
+        local from = mark[pid]
+        mark[pid] = nil
+        if from and now > from and now - from <= 3 * TICK and Watching(now) then
+            local st = Today(now)
+            if st then st.p[pid] = (st.p[pid] or 0) + now - from end
+        end
+    end
+    said[pid] = { on = on, at = now }
+    ns.Fire("MEMBER_SEEN", m, on)
+end
+
+-- "|Hplayer:%s|h[%s]|h has come online." -> a pattern
+local function Pattern(text)
+    if type(text) ~= "string" or not text:find("%%") then return nil end
+    text = text:gsub("%%%d%$s", "%%s"):gsub("(%p)", "%%%1"):gsub("%%%%s", "(.+)")
+    return "^" .. text .. "$"
+end
+
+ns.On("CHAT_MSG_SYSTEM", function(text)
+    if (issecretvalue and issecretvalue(text)) or type(text) ~= "string" or not ns.Roster.loaded then return end
+    for _, p in ipairs({ { ERR_FRIEND_ONLINE_SS, true }, { ERR_FRIEND_OFFLINE_S, false } }) do
+        local pattern = Pattern(p[1])
+        local a, b
+        if pattern then a, b = text:match(pattern) end
+        if a then
+            -- Friends from other guilds get the same line: members only.
+            local m = ns.Roster.Get(a) or ns.Roster.Get(b)
+            if m then T.Seen(m, p[2]) end
+            return
+        end
+    end
+end)
 
 function T.Tick()
     if not ns.Roster.loaded or not ns.GuildKey() then
@@ -129,16 +253,29 @@ function T.Tick()
         T.Save()
         lastSave = now
     end
+    if sumDay ~= DayKey(now) and now >= readyAt + SUM_DELAY then
+        T.Save() -- yesterday's last minutes
+        T.SumUp()
+        sumDay = DayKey(now)
+    end
     -- A long gap is a loading screen or a sleeping computer: who knows who was online.
-    if passed > 0 and passed <= 3 * TICK and T.IsObserver() then
-        local day = DayKey(now)
-        local st = State(nil)
-        if st and st.day ~= day then T.Save() end
-        st = State(day)
-        st.s = st.s + passed
-        for _, m in ipairs(ns.Roster.list) do
-            local pid = m.online and ShortId(m)
-            if pid then st.p[pid] = (st.p[pid] or 0) + passed end
+    local known = passed > 0 and passed <= 3 * TICK
+    local st = known and T.IsObserver() and Today(now)
+    if st then st.s = st.s + passed end
+    -- Comings and goings that no chat line told about; the first look has
+    -- nothing to compare with.
+    local compare = lastLook and now - lastLook <= 3 * TICK
+    lastLook = now
+    for _, m in ipairs(ns.Roster.list) do
+        local pid = ShortId(m)
+        local on = pid and Online(m, pid, now)
+        if pid and compare and on ~= (mark[pid] ~= nil) then ns.Fire("MEMBER_SEEN", m, on) end
+        if on then
+            -- From the login line, or since the last look when there was none.
+            if st then st.p[pid] = (st.p[pid] or 0) + math.min(passed, now - (mark[pid] or 0)) end
+            mark[pid] = now
+        elseif pid then
+            mark[pid] = nil
         end
     end
     if now - lastSave >= SAVE then
@@ -149,12 +286,12 @@ end
 
 C_Timer.NewTicker(TICK, function() T.Tick() end)
 
--- Old days leave every copy by themselves (canWrite does not take them back).
+-- Old days, once summed up, leave every copy (canWrite does not take them back).
 local cleaned = false
 ns.Listen("ROSTER", function()
     if cleaned or not ns.Roster.loaded then return end
     cleaned = true
-    ns.Sync.Forget(T.COLL, function(id) return not Fresh(id:sub(1, 8)) end)
+    ns.Sync.Forget(T.COLL, function(id) return not Wanted(id:sub(1, 8), id:sub(10)) end)
 end)
 
 ---------------------------------------------------------------------------
@@ -163,16 +300,27 @@ end)
 
 local cache, cacheDay
 
-ns.Listen("SYNC_CHANGED", function(coll) if coll == T.COLL then cache = nil end end)
+ns.Listen("SYNC_CHANGED", function(coll) if coll == T.COLL or coll == T.ALL then cache = nil end end)
 
--- { [id] = { today, week, month (minutes), days = days seen } }, and the minutes observed.
+-- { [id] = { today, week, month (minutes), days = days seen } }, the minutes
+-- observed, the whole recorded time { [id] = minutes } and its first day.
 local function Totals()
     local today = DayKey(ns.Now())
     if cache and cacheDay == today then return cache end
     local weekFrom, monthFrom = DayKey(ns.Now() - 6 * 86400), DayKey(ns.Now() - (T.DAYS - 1) * 86400)
-    local byDay, observed = {}, 0
+    local byDay, observed, all, sums, first = {}, 0, {}, {}, nil
+    local function Add(p)
+        for pid, minutes in pairs(Decode(p)) do all[pid] = (all[pid] or 0) + minutes end
+    end
+    for by, d in ns.Sync.Each(T.ALL) do
+        sums[by] = d.u
+        Add(d.p)
+        if not first or d.f < first then first = d.f end
+    end
     for id, d in ns.Sync.Each(T.COLL) do
         local day = id:sub(1, 8)
+        if day > (sums[id:sub(10)] or "") then Add(d.p) end
+        if not first or day < first then first = day end
         if day >= monthFrom then
             observed = observed + d.s
             byDay[day] = byDay[day] or {}
@@ -192,7 +340,7 @@ local function Totals()
             if day == today then r.today = r.today + minutes end
         end
     end
-    cache, cacheDay = { list = list, observed = observed }, today
+    cache, cacheDay = { list = list, observed = observed, all = all, first = first }, today
     return cache
 end
 
@@ -200,6 +348,19 @@ end
 function T.Get(m)
     local pid = ShortId(m)
     return pid and Totals().list[pid] or nil
+end
+
+-- The whole recorded time in seconds, or nil.
+function T.Recorded(m)
+    local pid = ShortId(m)
+    local minutes = pid and Totals().all[pid]
+    return minutes and minutes * 60 or nil
+end
+
+-- "22.12.2026": the first day of the recorded time, or nil.
+function T.Since()
+    local y, m, d = (Totals().first or ""):match("^(%d%d%d%d)(%d%d)(%d%d)$")
+    return y and ("%s.%s.%s"):format(d, m, y) or nil
 end
 
 function T.Minutes(m)
@@ -299,10 +460,36 @@ function T.PlayedText(m)
     return t and T.FormatLong(t) or "|cff6a6255—|r"
 end
 
+function T.RecordedText(m)
+    local t = T.Recorded(m)
+    return t and T.FormatLong(t) or "|cff6a6255—|r"
+end
+
+-- Which of the two the "Гильдия" page shows; the player's own choice.
+function T.Mode()
+    return type(GuildCrownDB) == "table" and GuildCrownDB.timeMode == "rec" and "rec" or "played"
+end
+
+function T.SetMode(mode)
+    if type(GuildCrownDB) == "table" then GuildCrownDB.timeMode = mode end
+end
+
+function T.Shown(m)
+    if T.Mode() == "rec" then return T.Recorded(m) end
+    return (T.Played(m))
+end
+
+function T.ShownText(m)
+    return T.Mode() == "rec" and T.RecordedText(m) or T.Mode() == "played" and T.PlayedText(m) or ""
+end
+
 T.PLAYED_NOTE = "Всё время, наигранное персонажем (как /played). Игра сообщает его только самому игроку, "
     .. "поэтому оно известно у тех, у кого стоит GuildCrown 1.34 или новее."
 
-T.NOTE = "Время считается, пока в игре есть хоть один игрок с GuildCrown 1.34 или новее."
+T.RECORDED_NOTE = "Время в игре, записанное аддоном: от входа до выхода. Аддон самому игроку не нужен, но считать "
+    .. "можно, только пока в игре есть хоть один человек с GuildCrown."
+
+T.NOTE = "Записанное время считается, пока в игре есть хоть один игрок с GuildCrown 1.34 или новее."
 
 -- For tooltips.
 function T.Describe(m)
@@ -310,7 +497,10 @@ function T.Describe(m)
     local first = total and ("Наиграно всего: " .. T.FormatLong(total) .. (level and (", на этом уровне: " .. T.FormatLong(level)) or ""))
         or "Наиграно всего: неизвестно, у игрока нет GuildCrown 1.34"
     local r = T.Get(m)
-    if not r then return first end
-    return first .. "\n" .. ("По наблюдениям: сегодня %s, за 7 дней %s, за %d дней %s\nЗаходил дней: %d, в среднем %s в такой день"):format(
+    if not r then
+        return T.Recorded(m) and (first .. "\nЗаписано всего: " .. T.RecordedText(m)) or first
+    end
+    first = first .. "\nЗаписано всего: " .. T.RecordedText(m) .. (T.Since() and (" (с " .. T.Since() .. ")") or "")
+    return first .. "\n" .. ("Записано: сегодня %s, за 7 дней %s, за %d дней %s\nЗаходил дней: %d, в среднем %s в такой день"):format(
         T.Format(r.today), T.Format(r.week), T.DAYS, T.Format(r.month), r.days, T.Format(math.floor(r.month / r.days + 0.5)))
 end
