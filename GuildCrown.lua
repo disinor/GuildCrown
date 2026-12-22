@@ -795,7 +795,7 @@ end
 -- The "Набор" page, in the window's style (ns.UI widgets).
 ---------------------------------------------------------------------------
 
-local function ClassMenu()
+local function ClassMenu(inPlace)
     local UI = ns.UI
     local function Changed()
         searches = {}
@@ -804,11 +804,11 @@ local function ClassMenu()
             scanMessage = "Список отфильтрован. Запустите поиск для новых результатов."
         end
         Refresh()
-        C_Timer.After(0, ClassMenu)
+        ClassMenu(true)
     end
     local items = {
-        { text = "Выбрать все", func = function() db.excludedClasses = {} Changed() end },
-        { text = "Снять все", func = function()
+        { text = "Выбрать все", keepOpen = true, func = function() db.excludedClasses = {} Changed() end },
+        { text = "Снять все", keepOpen = true, func = function()
             for _, classID in ipairs(CLASS_IDS) do db.excludedClasses[classID] = true end
             Changed()
         end },
@@ -820,6 +820,7 @@ local function ClassMenu()
             items[#items + 1] = {
                 text = classNames[classID], checked = ClassAllowed(classID),
                 color = info and UI.ClassColor(info.classFile) or nil,
+                keepOpen = true,
                 func = function()
                     db.excludedClasses[classID] = not db.excludedClasses[classID] or nil
                     Changed()
@@ -827,7 +828,7 @@ local function ClassMenu()
             }
         end
     end
-    UI.ContextMenu("Классы в поиске", items)
+    UI.ContextMenu("Классы в поиске", items, inPlace)
 end
 
 local function CommunityMenu()
@@ -988,7 +989,7 @@ local function BuildWindow(host)
     UI.Tooltip(window.import, "Импорт /who", "Забрать игроков без гильдии из списка, который сейчас открыт во вкладке «Кто».")
     window.classFilter = UI.Button(sp, 140, 26, "Классы: все", "dark", "arrow_down", C.gold)
     window.classFilter:SetPoint("LEFT", window.import, "RIGHT", 6, 0)
-    window.classFilter:SetScript("OnClick", ClassMenu)
+    window.classFilter:SetScript("OnClick", function() ClassMenu() end)
 
     window.scanStatus = Text(sp, 12, C.text)
     window.scanStatus:SetPoint("TOPLEFT", 14, -86)

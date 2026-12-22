@@ -785,11 +785,13 @@ end
 ---------------------------------------------------------------------------
 -- Context menu at the cursor.
 --   UI.ContextMenu(title, { { text = , func = , disabled = , checked = }, ... })
--- An item with `separator = true` draws a line.
+-- An item with `separator = true` draws a line. An item with `keepOpen = true`
+-- does not close the menu; its func redraws it with inPlace = true, so the
+-- open menu stays where it is instead of jumping to the cursor.
 ---------------------------------------------------------------------------
 
 local menu
-function UI.ContextMenu(title, items)
+function UI.ContextMenu(title, items, inPlace)
     if not menu then
         menu = CreateFrame("Frame", nil, UIParent)
         menu:SetFrameStrata("FULLSCREEN_DIALOG")
@@ -840,7 +842,7 @@ function UI.ContextMenu(title, items)
                 b.text:SetPoint("LEFT", 24, 0)
                 b:SetScript("OnClick", function(btn)
                     if btn.item.disabled then return end
-                    menu:Hide()
+                    if not btn.item.keepOpen then menu:Hide() end
                     if btn.item.func then btn.item.func() end
                 end)
                 menu.buttons[nb] = b
@@ -858,10 +860,12 @@ function UI.ContextMenu(title, items)
         end
     end
     menu:SetSize(width, -y + 4)
-    local scale = menu:GetEffectiveScale()
-    local x, cy = GetCursorPosition()
-    menu:ClearAllPoints()
-    menu:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / scale + 2, cy / scale - 2)
+    if not (inPlace and menu:IsShown()) then
+        local scale = menu:GetEffectiveScale()
+        local x, cy = GetCursorPosition()
+        menu:ClearAllPoints()
+        menu:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / scale + 2, cy / scale - 2)
+    end
     local c = Catcher()
     c:SetScript("OnClick", function()
         if openDropdown then openDropdown:Close() end
