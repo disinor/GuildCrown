@@ -19,6 +19,7 @@
 -- everyone who reached it. Alts: an alt's points belong to its main.
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local E = {}
 ns.EPGP = E
@@ -116,10 +117,10 @@ function E.ValidConfig(d)
 end
 
 function E.SaveConfig(c)
-    if not E.ICan() then return false, "Настройки EPGP меняют глава и те, кто начисляет EP/GP." end
+    if not E.ICan() then return false, Tr["Настройки EPGP меняют глава и те, кто начисляет EP/GP."] end
     local d = {}
     for k in pairs(E.DEFAULTS) do d[k] = c[k] end
-    if not E.ValidConfig(d) then return false, "Проверьте числа в настройках." end
+    if not E.ValidConfig(d) then return false, Tr["Проверьте числа в настройках."] end
     return ns.Sync.Put(E.CFG, "epgp", d)
 end
 
@@ -147,12 +148,12 @@ function E.AltsOf(main)
 end
 
 function E.SetMain(alt, main)
-    if not E.ICan() then return false, "Привязывать альтов могут глава и те, кто начисляет EP/GP." end
+    if not E.ICan() then return false, Tr["Привязывать альтов могут глава и те, кто начисляет EP/GP."] end
     alt, main = ns.ShortName(alt), main and ns.ShortName(main)
-    if not alt or alt == "" then return false, "Не указан альт." end
+    if not alt or alt == "" then return false, Tr["Не указан альт."] end
     if not main or main == "" or main == alt then return ns.Sync.Delete(E.ALTS, alt) end
-    if E.Main(main) == alt then return false, "Получается круг: этот игрок уже альт выбранного." end
-    if #E.AltsOf(alt) > 0 then return false, "У этого игрока свои альты: сначала отвяжите их." end
+    if E.Main(main) == alt then return false, Tr["Получается круг: этот игрок уже альт выбранного."] end
+    if #E.AltsOf(alt) > 0 then return false, Tr["У этого игрока свои альты: сначала отвяжите их."] end
     return ns.Sync.Put(E.ALTS, alt, { main = E.Main(main) })
 end
 
@@ -243,21 +244,21 @@ end
 
 -- Pools that have operations, plus "" always: { { id, name } }.
 function E.Pools()
-    local list = { { id = "", name = "Общий" } }
+    local list = { { id = "", name = Tr["Общий"] } }
     local seen = { [""] = true }
     for _, op in ipairs(Cache().ops) do
         local id = op.d.pool
         if id and not seen[id] then
             seen[id] = true
             local st = ns.Statics.Get(id)
-            list[#list + 1] = { id = id, name = st and ("Статик «" .. st.name .. "»") or "Удалённый статик" }
+            list[#list + 1] = { id = id, name = st and (Tr["Статик «"] .. st.name .. "»") or Tr["Удалённый статик"] }
         end
     end
     if E.Config().pools == "static" then
         for _, item in ipairs(ns.Statics.List()) do
             if not seen[item.id] then
                 seen[item.id] = true
-                list[#list + 1] = { id = item.id, name = "Статик «" .. item.d.name .. "»" }
+                list[#list + 1] = { id = item.id, name = Tr["Статик «"] .. item.d.name .. "»" }
             end
         end
     end
@@ -303,9 +304,9 @@ end
 ---------------------------------------------------------------------------
 
 local function Put(d)
-    if not E.ICan() then return false, "Нет права «Начислять EP/GP»." end
+    if not E.ICan() then return false, Tr["Нет права «Начислять EP/GP»."] end
     d.by, d.t = ns.PlayerName(), ns.Now()
-    if not E.ValidOp(d) then return false, "Неверные данные операции." end
+    if not E.ValidOp(d) then return false, Tr["Неверные данные операции."] end
     local id = ns.Sync.NewId()
     local ok, err = ns.Sync.Put(E.LEDGER, id, d)
     if not ok then return false, err end
@@ -320,12 +321,12 @@ end
 -- Manual EP or GP to one or more players. A reason is required.
 function E.Award(ty, names, amount, reason, pool, kind)
     amount = tonumber(amount)
-    if ty ~= "ep" and ty ~= "gp" then return false, "Неверный тип." end
+    if ty ~= "ep" and ty ~= "gp" then return false, Tr["Неверный тип."] end
     if not amount or amount == 0 or amount ~= amount or math.abs(amount) > MAX_AMOUNT then
-        return false, "Укажите количество очков."
+        return false, Tr["Укажите количество очков."]
     end
     reason = Reason(reason)
-    if reason == "" then return false, "Укажите причину: она видна всем в журнале." end
+    if reason == "" then return false, Tr["Укажите причину: она видна всем в журнале."] end
     local pts, n = {}, 0
     for _, name in ipairs(names) do
         if not pts[name] then
@@ -333,16 +334,16 @@ function E.Award(ty, names, amount, reason, pool, kind)
             n = n + 1
         end
     end
-    if n == 0 then return false, "Не выбраны игроки." end
-    if n > 80 then return false, "Слишком много игроков за раз." end
+    if n == 0 then return false, Tr["Не выбраны игроки."] end
+    if n > 80 then return false, Tr["Слишком много игроков за раз."] end
     return Put({ ty = ty, pool = pool or "", pts = pts, r = reason, kind = kind or "manual" })
 end
 
 function E.Undo(id, reason)
     local d = ns.Sync.Get(E.LEDGER, id)
-    if not d then return false, "Операция не найдена." end
-    if d.ty == "undo" then return false, "Отмену отменить нельзя: сделайте новое начисление." end
-    if E.Undone(id) then return false, "Эта операция уже отменена." end
+    if not d then return false, Tr["Операция не найдена."] end
+    if d.ty == "undo" then return false, Tr["Отмену отменить нельзя: сделайте новое начисление."] end
+    if E.Undone(id) then return false, Tr["Эта операция уже отменена."] end
     return Put({ ty = "undo", pool = d.pool, u = id, r = Reason(reason) })
 end
 
@@ -371,9 +372,9 @@ end
 
 function E.Decay(pool, pct)
     pct = pct or E.Config().decay
-    if not pct or pct <= 0 then return false, "Процент decay не задан в настройках." end
+    if not pct or pct <= 0 then return false, Tr["Процент decay не задан в настройках."] end
     local week = E.Week()
-    if E.DecayDone(pool or "", week) then return false, "Decay за эту неделю в этом пуле уже был." end
+    if E.DecayDone(pool or "", week) then return false, Tr["Decay за эту неделю в этом пуле уже был."] end
     return Put({ ty = "decay", pool = pool or "", pct = pct, per = week, r = ("Decay %d%%"):format(pct) })
 end
 
@@ -390,16 +391,16 @@ function E.RaidAward(session)
         if f.present then
             local ep = c.epRaid + c.epBoss * f.kills
             local why = {}
-            if c.epRaid > 0 then why[#why + 1] = ("рейд %d"):format(c.epRaid) end
-            if c.epBoss > 0 and f.kills > 0 then why[#why + 1] = ("боссы %d x %d"):format(f.kills, c.epBoss) end
-            if f.bench then why[#why + 1] = "резерв" end
+            if c.epRaid > 0 then why[#why + 1] = (Tr["рейд %d"]):format(c.epRaid) end
+            if c.epBoss > 0 and f.kills > 0 then why[#why + 1] = (Tr["боссы %d x %d"]):format(f.kills, c.epBoss) end
+            if f.bench then why[#why + 1] = Tr["резерв"] end
             if f.late and not f.bench and c.late > 0 then
                 ep = ep - c.late
-                why[#why + 1] = ("опоздание -%d"):format(c.late)
+                why[#why + 1] = (Tr["опоздание -%d"]):format(c.late)
             end
             if f.early and not f.bench and c.early > 0 then
                 ep = ep - c.early
-                why[#why + 1] = ("ранний уход -%d"):format(c.early)
+                why[#why + 1] = (Tr["ранний уход -%d"]):format(c.early)
             end
             if ep ~= 0 then out[name] = { ep = ep, why = table.concat(why, ", ") } end
         end
@@ -418,16 +419,16 @@ end
 
 function E.AwardRaid(sessionID)
     local s = ns.Raids.Get(sessionID)
-    if not s or s.st ~= "done" then return false, "EP за рейд начисляются после его завершения." end
-    if E.RaidAwarded(sessionID) then return false, "EP за этот рейд уже начислены." end
+    if not s or s.st ~= "done" then return false, Tr["EP за рейд начисляются после его завершения."] end
+    if E.RaidAwarded(sessionID) then return false, Tr["EP за этот рейд уже начислены."] end
     local pts, n = {}, 0
     for name, a in pairs(E.RaidAward(s)) do
         pts[name] = a.ep
         n = n + 1
     end
-    if n == 0 then return false, "Начислять некому: проверьте настройки EP и посещаемость." end
+    if n == 0 then return false, Tr["Начислять некому: проверьте настройки EP и посещаемость."] end
     return Put({ ty = "ep", pool = E.PoolOf(s), pts = pts, kind = "raid", s = sessionID,
-        r = "Рейд: " .. s.n .. " " .. date("%d.%m", s.t0) })
+        r = Tr["Рейд: "] .. s.n .. " " .. date("%d.%m", s.t0) })
 end
 
 ---------------------------------------------------------------------------
@@ -446,7 +447,7 @@ end
 -- GP for a handed-out item. Charged once per loot record, only after the
 -- item was given (the caller checks that).
 function E.ChargeLoot(ref, name, gp, itemID, reason, pool, session)
-    if E.Charged(ref) then return false, "GP за этот предмет уже начислен." end
+    if E.Charged(ref) then return false, Tr["GP за этот предмет уже начислен."] end
     gp = tonumber(gp)
     if not gp or gp <= 0 then return true end -- free item: nothing to charge
     local d = { ty = "gp", pool = pool or "", pts = { [name] = gp }, kind = "loot", ref = ref, it = itemID,
@@ -464,14 +465,14 @@ local function Num(v)
 end
 E.Num = Num
 
-E.KIND_TEXT = { raid = "за рейд", boss = "за босса", manual = "вручную", loot = "лут", penalty = "штраф" }
+E.KIND_TEXT = { raid = Tr["за рейд"], boss = Tr["за босса"], manual = Tr["вручную"], loot = Tr["лут"], penalty = Tr["штраф"] }
 
 -- One line about an operation for the ledger.
 function E.OpText(d, forName)
     if d.ty == "decay" then return ("Decay %d%%"):format(d.pct) end
     if d.ty == "undo" then
         local t = ns.Sync.Get(E.LEDGER, d.u)
-        return "Отмена: " .. (t and E.OpText(t, forName) or "операция") .. ((d.r or "") ~= "" and (" (" .. d.r .. ")") or "")
+        return Tr["Отмена: "] .. (t and E.OpText(t, forName) or Tr["операция"]) .. ((d.r or "") ~= "" and (" (" .. d.r .. ")") or "")
     end
     local count, amount, same = 0, nil, true
     for name, v in pairs(d.pts) do
@@ -486,17 +487,17 @@ function E.OpText(d, forName)
         for name, v in pairs(d.pts) do if E.Main(name) == main then mine = mine + v end end
         return ("%s%s %s: %s"):format(mine > 0 and "+" or "", Num(mine), what, d.r or "")
     end
-    local who = count == 1 and next(d.pts) or (count .. " игр.")
-    local amt = same and ((amount > 0 and "+" or "") .. Num(amount)) or "разные"
+    local who = count == 1 and next(d.pts) or (count .. Tr[" игр."])
+    local amt = same and ((amount > 0 and "+" or "") .. Num(amount)) or Tr["разные"]
     return ("%s %s - %s: %s"):format(amt, what, who, d.r or "")
 end
 
 function E.StandingsText(pool, title)
     local c = E.Config()
-    local lines = { title or "EPGP", ("Base GP %d, мин. EP %d"):format(c.base, c.minEP), "", "Игрок | EP | GP | PR" }
+    local lines = { title or "EPGP", (Tr["Base GP %d, мин. EP %d"]):format(c.base, c.minEP), "", Tr["Игрок | EP | GP | PR"] }
     for _, r in ipairs(E.Standings(pool)) do
         lines[#lines + 1] = ("%s | %s | %s | %.3f%s"):format(r.name, Num(r.ep), Num(r.gp), r.pr,
-            r.below and " (EP ниже минимума)" or "")
+            r.below and Tr[" (EP ниже минимума)"] or "")
     end
     return table.concat(lines, "\n")
 end

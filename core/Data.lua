@@ -5,6 +5,7 @@
 --   ns.Data.Consumable(itemID)  -> { id, name, kind, level, buffs }
 --   ns.Data.ConsumablesForBuff(spellID) -> { itemID, ... }
 --   ns.Data.Raid(mapID)         -> { id, name, size, live, bosses = { { id, name } } }
+--   ns.Data.PlaceID(name), ns.Data.PlaceName(name), ns.Data.BossName(encounterID, recordedName)
 --   ns.Data.BuffName(spellID), ns.Data.ClientNewer()
 
 local _, ns = ...
@@ -81,6 +82,56 @@ function D.Raid(mapID)
     local bosses = {}
     for i, b in ipairs(r[4]) do bosses[i] = { id = b[1], name = b[2] } end
     return { id = mapID, name = r[1], size = r[2], live = r[3], bosses = bosses }
+end
+
+-- Places and bosses are kept in shared records under the name the author's
+-- client showed. D.Places has both languages ("Russian|English"), so a record
+-- is recognised and shown properly whatever language it was written in.
+local ALIASES = { ["Курганные глубины"] = 3052 } -- statics had this name before the client's «Обитель»
+local placeID, foreign
+
+local function LoadPlaces()
+    placeID, foreign = {}, {}
+    local ids = {}
+    for id in pairs(D.Places or {}) do ids[#ids + 1] = id end
+    table.sort(ids)
+    for _, id in ipairs(ids) do
+        local ru, en = D.Places[id]:match("^(.-)|(.*)$")
+        local own, other = ru, en
+        if ns.LOCALE == "en" then own, other = en, ru end
+        placeID[ru] = placeID[ru] or id
+        placeID[en] = placeID[en] or id
+        foreign[other] = foreign[other] or own
+        foreign[own] = own
+    end
+    for name, id in pairs(ALIASES) do
+        placeID[name] = id
+        if ns.LOCALE == "en" and D.Places and D.Places[id] then foreign[name] = D.Places[id]:match("|(.*)$") end
+    end
+end
+
+-- mapID by a name in either language, or nil.
+function D.PlaceID(name)
+    if not placeID then LoadPlaces() end
+    return name and placeID[name]
+end
+
+-- The name in the addon's language; unknown names stay as they are.
+function D.PlaceName(name)
+    if not foreign then LoadPlaces() end
+    return foreign[name] or name
+end
+
+local bossNames
+-- Boss by encounterID in the addon's language, else the recorded name.
+function D.BossName(id, recorded)
+    if not bossNames then
+        bossNames = {}
+        for _, r in pairs(D.Raids) do
+            for _, b in ipairs(r[4]) do bossNames[b[1]] = b[2] end
+        end
+    end
+    return bossNames[id] or recorded or ("#" .. tostring(id))
 end
 
 -- Raids open in WoW Forever, by name.

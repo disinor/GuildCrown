@@ -1,6 +1,7 @@
 -- GuildCrown core: shared namespace, event dispatch, internal messages, helpers.
 
 local addonName, ns = ...
+local Tr = ns.Tr
 
 local GetMetadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
 ns.VERSION = GetMetadata and GetMetadata(addonName, "Version") or "0"
@@ -56,6 +57,15 @@ end
 function ns.Print(text)
     DEFAULT_CHAT_FRAME:AddMessage("|cffffcc44GuildCrown:|r " .. tostring(text))
 end
+
+-- An old client may load saved settings after the files: then the choice is not
+-- known in time and the game's language stays.
+ns.On("PLAYER_LOGIN", function()
+    local lang = ns.LanguageChoice()
+    if lang ~= "auto" and lang ~= ns.LOCALE then
+        ns.Print(ns.Tr["игра не дала применить выбранный язык, действует язык клиента."])
+    end
+end)
 
 function ns.Now()
     return GetServerTime()
@@ -178,11 +188,11 @@ end
 -- "3 д. назад" style text from GetGuildRosterLastOnline values.
 function ns.LastOnlineText(years, months, days, hours)
     years, months, days, hours = years or 0, months or 0, days or 0, hours or 0
-    if years > 0 then return ("%d г. назад"):format(years) end
-    if months > 0 then return ("%d мес. назад"):format(months) end
-    if days > 0 then return ("%d д. назад"):format(days) end
-    if hours > 0 then return ("%d ч. назад"):format(hours) end
-    return "недавно"
+    if years > 0 then return (Tr["%d г. назад"]):format(years) end
+    if months > 0 then return (Tr["%d мес. назад"]):format(months) end
+    if days > 0 then return (Tr["%d д. назад"]):format(days) end
+    if hours > 0 then return (Tr["%d ч. назад"]):format(hours) end
+    return Tr["недавно"]
 end
 
 function ns.LastOnlineDays(years, months, days, hours)

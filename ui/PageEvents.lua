@@ -1,6 +1,7 @@
 -- GuildCrown: "События" page — events with sign-up, and announcements.
 
 local _, ns = ...
+local Tr = ns.Tr
 local UI = ns.UI
 local C = UI.C
 local Text = UI.Text
@@ -21,7 +22,7 @@ local function Status(text, good)
 end
 
 local function Result(ok, err, okText)
-    if ok then Status(okText or "", true) else Status(err or "Не получилось.") end
+    if ok then Status(okText or "", true) else Status(err or Tr["Не получилось."]) end
     view.Refresh()
 end
 
@@ -68,7 +69,7 @@ local function FillListRow(row, item)
     local a = E.AnswerOf(item.id, ns.PlayerName())
     row.mine:SetText(a and Colored(a) or "")
     local n = E.Signups(item.id, d)
-    row.sub:SetText(("%s |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t %s |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t буду %d, опоздают %d"):format(E.WhenText(d.at), E.LeftText(d.at), n.Y, n.L))
+    row.sub:SetText((Tr["%s |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t %s |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t буду %d, опоздают %d"]):format(E.WhenText(d.at), E.LeftText(d.at), n.Y, n.L))
 end
 
 ---------------------------------------------------------------------------
@@ -85,13 +86,13 @@ local function SignupMenu(item)
     local items = {}
     local m = item.m
     if m and m.online and not ns.IsMe(item.name) then
-        items[#items + 1] = { text = "Написать в ЛС", func = function() ns.GuildActions.Whisper(m) end }
+        items[#items + 1] = { text = Tr["Написать в ЛС"], func = function() ns.GuildActions.Whisper(m) end }
     end
     if E.CanManage(d) and not E.IsPast(d) then
         if #items > 0 then items[#items + 1] = { separator = true } end
         for _, r in ipairs({ "Y", "L", "N" }) do
             items[#items + 1] = {
-                text = "Ответ: " .. E.ANSWER_NAMES[r], checked = item.r == r, color = ANSWER_COLORS[r],
+                text = Tr["Ответ: "] .. E.ANSWER_NAMES[r], checked = item.r == r, color = ANSWER_COLORS[r],
                 func = function() Result(E.Answer(id, item.name, r)) end,
             }
         end
@@ -107,7 +108,7 @@ function view.UpdateDetail()
     local id, me = view.selected, ns.PlayerName()
     view.title:SetText(d.title)
     view.when:SetText(("%s  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  %s  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  %s"):format(E.KIND_NAMES[d.kind], E.DateText(d.at), E.LeftText(d.at)))
-    view.meta:SetText(("Для: %s  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  создал %s"):format(ns.Audience.Text(d.aud), d.by))
+    view.meta:SetText((Tr["Для: %s  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  создал %s"]):format(ns.Audience.Text(d.aud), d.by))
     view.note:SetText(d.note ~= "" and d.note or "")
     local manage = E.CanManage(d)
     view.edit:SetShown(manage)
@@ -120,10 +121,10 @@ function view.UpdateDetail()
         b.sel:SetShown(mine == r)
     end
     local n, list = E.Signups(id, d)
-    view.counts:SetText(("Буду |cff59eb4d%d|r   Опоздаю |cffffcc2e%d|r   Не смогу |cfff24030%d|r   Молчат %d")
+    view.counts:SetText((Tr["Буду |cff59eb4d%d|r   Опоздаю |cffffcc2e%d|r   Не смогу |cfff24030%d|r   Молчат %d"])
         :format(n.Y, n.L, n.N, n.none))
     local wait = ns.Whisper.Waiting("event|" .. id)
-    view.countsNote:SetText(wait > 0 and ("спрошены шёпотом: " .. wait) or "")
+    view.countsNote:SetText(wait > 0 and (Tr["спрошены шёпотом: "] .. wait) or "")
     view.signups:SetItems(list)
 end
 
@@ -131,7 +132,7 @@ end
 -- Event form
 ---------------------------------------------------------------------------
 
-local WEEKDAYS = { "Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб" }
+local WEEKDAYS = { Tr["Вс"], Tr["Пн"], Tr["Вт"], Tr["Ср"], Tr["Чт"], Tr["Пт"], Tr["Сб"] }
 
 local function DayStart(offset)
     local t = date("*t")
@@ -143,7 +144,7 @@ local function DayItems(extraOffset)
     local function Add(offset)
         local t = date("*t", DayStart(offset))
         local name = ("%s %02d.%02d"):format(WEEKDAYS[t.wday], t.day, t.month)
-        if offset == 0 then name = "Сегодня, " .. name elseif offset == 1 then name = "Завтра, " .. name end
+        if offset == 0 then name = Tr["Сегодня, "] .. name elseif offset == 1 then name = Tr["Завтра, "] .. name end
         items[#items + 1] = { value = offset, text = name }
     end
     if extraOffset and extraOffset < 0 then Add(extraOffset) end
@@ -161,7 +162,7 @@ end
 local function UpdateWhen()
     local at = FormTime()
     local past = at < ns.Now()
-    form.whenText:SetText(E.DateText(at) .. (past and " (это время уже прошло)" or (" (" .. E.LeftText(at) .. ")")))
+    form.whenText:SetText(E.DateText(at) .. (past and Tr[" (это время уже прошло)"] or (" (" .. E.LeftText(at) .. ")")))
     form.whenText:SetTextColor(UI.Unpack(past and C.red or C.gold))
 end
 
@@ -171,7 +172,7 @@ local function BuildForm(parent)
     f:SetFrameLevel(parent:GetFrameLevel() + 30)
     f:EnableMouse(true)
     form.frame = f
-    form.header = UI.PanelHeader(f, "calendar", "Новое событие")
+    form.header = UI.PanelHeader(f, "calendar", Tr["Новое событие"])
     local x, w = 130, parent:GetWidth() - 130 - 16
     local function Label(y, text)
         local t = Text(f, 13, C.dim)
@@ -179,19 +180,19 @@ local function BuildForm(parent)
         t:SetText(text)
     end
 
-    Label(-52, "Название")
-    form.title = UI.EditBox(f, w, 26, "например, «Курганные глубины, полный клир»")
+    Label(-52, Tr["Название"])
+    form.title = UI.EditBox(f, w, 26, Tr["например, «Курганные глубины, полный клир»"])
     form.title:SetPoint("TOPLEFT", x, -52)
     form.title:SetMaxLetters(60)
 
-    Label(-88, "Вид")
+    Label(-88, Tr["Вид"])
     form.kind = UI.Dropdown(f, 180, 26, function(v) form.kindValue = v end)
     form.kind:SetPoint("TOPLEFT", x, -88)
     local kinds = {}
     for _, k in ipairs(E.KINDS) do kinds[#kinds + 1] = { value = k.key, text = k.text } end
     form.kind:SetItems(kinds)
 
-    Label(-124, "Когда")
+    Label(-124, Tr["Когда"])
     form.dayPick = UI.Dropdown(f, 190, 26, function(v) form.day = v UpdateWhen() end)
     form.dayPick:SetPoint("TOPLEFT", x, -124)
     form.hourPick = UI.Dropdown(f, 70, 26, function(v) form.hour = v UpdateWhen() end)
@@ -205,25 +206,25 @@ local function BuildForm(parent)
         { value = 30, text = ":30" }, { value = 45, text = ":45" } })
     local tz = Text(f, 11, C.dim)
     tz:SetPoint("LEFT", form.minPick, "RIGHT", 8, 0)
-    tz:SetText("по вашим часам")
+    tz:SetText(Tr["по вашим часам"])
     form.whenText = Text(f, 13, C.gold)
     form.whenText:SetPoint("TOPLEFT", x + 2, -157)
     form.whenText:SetPoint("RIGHT", -8, 0)
     form.whenText:SetJustifyH("LEFT")
     form.whenText:SetWordWrap(false)
 
-    Label(-184, "Кому")
+    Label(-184, Tr["Кому"])
     form.aud = UI.Dropdown(f, w, 26, function(v)
         form.audValue = v
         form.level:Update()
     end)
     form.aud:SetPoint("TOPLEFT", x, -184)
 
-    Label(-220, "Уровень")
+    Label(-220, Tr["Уровень"])
     form.level = UI.LevelLimit(f, x, -220, function() return ns.Audience.FromValue(form.audValue) end)
 
-    Label(-256, "Заметка")
-    form.note = UI.EditBox(f, w, 26, "сбор, требования, что взять с собой...")
+    Label(-256, Tr["Заметка"])
+    form.note = UI.EditBox(f, w, 26, Tr["сбор, требования, что взять с собой..."])
     form.note:SetPoint("TOPLEFT", x, -256)
     form.note:SetMaxLetters(200)
 
@@ -232,16 +233,16 @@ local function BuildForm(parent)
     about:SetPoint("RIGHT", -16, 0)
     about:SetWordWrap(true)
     about:SetJustifyH("LEFT")
-    about:SetText("У игроков с GuildCrown появится окно «Буду / Опоздаю / Не смогу», за час и за 15 минут "
-        .. "до начала — напоминание в центре экрана. Остальных спросит автошёпот (Настройки > Автошёпот).")
+    about:SetText(Tr["У игроков с GuildCrown появится окно «Буду / Опоздаю / Не смогу», за час и за 15 минут "]
+        .. Tr["до начала — напоминание в центре экрана. Остальных спросит автошёпот (Настройки > Автошёпот)."])
 
     form.status = Text(f, 12, C.red)
     form.status:SetPoint("TOPLEFT", 16, -342)
     form.status:SetPoint("RIGHT", -16, 0)
 
-    form.save = UI.Button(f, 180, 30, "Сохранить", "green", "check")
+    form.save = UI.Button(f, 180, 30, Tr["Сохранить"], "green", "check")
     form.save:SetPoint("TOPLEFT", 16, -366)
-    form.cancel = UI.Button(f, 140, 30, "Отмена", "dark", "close")
+    form.cancel = UI.Button(f, 140, 30, Tr["Отмена"], "dark", "close")
     form.cancel:SetPoint("LEFT", form.save, "RIGHT", 8, 0)
     form.cancel:SetScript("OnClick", function() f:Hide() end)
     form.save:SetScript("OnClick", function()
@@ -255,12 +256,12 @@ local function BuildForm(parent)
             note = form.note:GetText(), aud = aud,
         })
         if not ok then
-            form.status:SetText(err or "Не получилось сохранить.")
+            form.status:SetText(err or Tr["Не получилось сохранить."])
             return
         end
         f:Hide()
         view.selected = id
-        Result(true, nil, form.id and "Событие сохранено." or "Событие создано.")
+        Result(true, nil, form.id and Tr["Событие сохранено."] or Tr["Событие создано."])
     end)
     f:Hide()
 end
@@ -269,7 +270,7 @@ function view.OpenForm(id)
     annForm.frame:Hide()
     local d = id and E.Get(id)
     form.id = d and id or nil
-    form.header:SetText(d and "Изменить событие" or "Новое событие")
+    form.header:SetText(d and Tr["Изменить событие"] or Tr["Новое событие"])
     form.title:SetText(d and d.title or "")
     form.kindValue = d and d.kind or "raid"
     form.kind:SetValue(form.kindValue)
@@ -309,7 +310,7 @@ local function UpdateAnnList()
     annForm.empty:SetShown(#items == 0)
 end
 
-local ANN_CHANNELS = { guild = "чат гильдии", pm = "личные сообщения" }
+local ANN_CHANNELS = { guild = Tr["чат гильдии"], pm = Tr["личные сообщения"] }
 
 local function NonEmpty(v)
     return v ~= "" and v or nil
@@ -320,19 +321,19 @@ function annForm.Update()
     local filter, channel = NonEmpty(annForm.filterValue), NonEmpty(annForm.channelValue)
     local parts = {}
     if filter ~= "without" then
-        parts[1] = "Игроки с GuildCrown увидят окно посреди экрана, оно висит до «Понятно»; "
-            .. "кто зайдёт в ближайшие 12 часов — увидит при входе."
+        parts[1] = Tr["Игроки с GuildCrown увидят окно посреди экрана, оно висит до «Понятно»; "]
+            .. Tr["кто зайдёт в ближайшие 12 часов — увидит при входе."]
     end
     if channel == "guild" then
-        parts[#parts + 1] = "Строку в чате гильдии видят все, кто в сети: игра не даёт скрыть её от части игроков."
+        parts[#parts + 1] = Tr["Строку в чате гильдии видят все, кто в сети: игра не даёт скрыть её от части игроков."]
     elseif channel == "pm" then
         local names, out = N.Recipients(ns.Audience.FromValue(annForm.audValue), filter)
-        parts[#parts + 1] = ("ЛС получат те, кто сейчас в сети: %d%s. Уходят по очереди, не выходите из игры."):format(#names,
-            out > 0 and (" (ещё %d отказались от сообщений)"):format(out) or "")
+        parts[#parts + 1] = (Tr["ЛС получат те, кто сейчас в сети: %d%s. Уходят по очереди, не выходите из игры."]):format(#names,
+            out > 0 and (Tr[" (ещё %d отказались от сообщений)"]):format(out) or "")
     elseif filter == "without" then
-        parts[#parts + 1] = "У игроков без GuildCrown окна нет: выберите чат гильдии или ЛС."
+        parts[#parts + 1] = Tr["У игроков без GuildCrown окна нет: выберите чат гильдии или ЛС."]
     end
-    if N.Waiting() > 0 then parts[#parts + 1] = ("Осталось отправить ЛС: %d."):format(N.Waiting()) end
+    if N.Waiting() > 0 then parts[#parts + 1] = (Tr["Осталось отправить ЛС: %d."]):format(N.Waiting()) end
     annForm.about:SetText(table.concat(parts, " "))
 end
 
@@ -342,44 +343,44 @@ local function BuildAnnForm(parent)
     f:SetFrameLevel(parent:GetFrameLevel() + 30)
     f:EnableMouse(true)
     annForm.frame = f
-    UI.PanelHeader(f, "megaphone", "Объявление")
+    UI.PanelHeader(f, "megaphone", Tr["Объявление"])
     local x, w = 130, parent:GetWidth() - 130 - 16
     local function Label(y, text)
         local t = Text(f, 13, C.dim)
         t:SetPoint("TOPLEFT", 16, y - 5)
         t:SetText(text)
     end
-    Label(-52, "Текст")
-    annForm.text = UI.EditBox(f, w, 26, "например, «Сбор у входа в Хиджал через 10 минут!»")
+    Label(-52, Tr["Текст"])
+    annForm.text = UI.EditBox(f, w, 26, Tr["например, «Сбор у входа в Хиджал через 10 минут!»"])
     annForm.text:SetPoint("TOPLEFT", x, -52)
     annForm.text:SetMaxLetters(N.MAX)
-    Label(-88, "Кому")
+    Label(-88, Tr["Кому"])
     annForm.aud = UI.Dropdown(f, w, 26, function(v)
         annForm.audValue = v
         annForm.Update()
     end)
     annForm.aud:SetPoint("TOPLEFT", x, -88)
-    Label(-124, "Аддон")
+    Label(-124, Tr["Аддон"])
     annForm.filter = UI.Dropdown(f, w, 26, function(v)
         annForm.filterValue = v
         annForm.Update()
     end)
     annForm.filter:SetPoint("TOPLEFT", x, -124)
     annForm.filter:SetItems({
-        { value = "", text = "Всем: с GuildCrown и без него" },
-        { value = "with", text = "Только тем, у кого есть GuildCrown" },
-        { value = "without", text = "Только тем, у кого нет GuildCrown" },
+        { value = "", text = Tr["Всем: с GuildCrown и без него"] },
+        { value = "with", text = Tr["Только тем, у кого есть GuildCrown"] },
+        { value = "without", text = Tr["Только тем, у кого нет GuildCrown"] },
     })
-    Label(-160, "Куда")
+    Label(-160, Tr["Куда"])
     annForm.channel = UI.Dropdown(f, w, 26, function(v)
         annForm.channelValue = v
         annForm.Update()
     end)
     annForm.channel:SetPoint("TOPLEFT", x, -160)
     annForm.channel:SetItems({
-        { value = "guild", text = "В чат гильдии" },
-        { value = "pm", text = "В личные сообщения (ЛС)" },
-        { value = "", text = "Только окно GuildCrown" },
+        { value = "guild", text = Tr["В чат гильдии"] },
+        { value = "pm", text = Tr["В личные сообщения (ЛС)"] },
+        { value = "", text = Tr["Только окно GuildCrown"] },
     })
     annForm.about = Text(f, 11, C.dim)
     annForm.about:SetPoint("TOPLEFT", 16, -196)
@@ -389,9 +390,9 @@ local function BuildAnnForm(parent)
     annForm.status = Text(f, 12, C.red)
     annForm.status:SetPoint("TOPLEFT", 16, -258)
     annForm.status:SetPoint("RIGHT", -16, 0)
-    annForm.send = UI.Button(f, 180, 30, "Отправить", "green", "megaphone")
+    annForm.send = UI.Button(f, 180, 30, Tr["Отправить"], "green", "megaphone")
     annForm.send:SetPoint("TOPLEFT", 16, -280)
-    annForm.cancel = UI.Button(f, 140, 30, "Закрыть", "dark", "close")
+    annForm.cancel = UI.Button(f, 140, 30, Tr["Закрыть"], "dark", "close")
     annForm.cancel:SetPoint("LEFT", annForm.send, "RIGHT", 8, 0)
     annForm.cancel:SetScript("OnClick", function() f:Hide() end)
     annForm.send:SetScript("OnClick", function()
@@ -399,7 +400,7 @@ local function BuildAnnForm(parent)
         local ok, err = N.Send(annForm.text:GetText(), ns.Audience.FromValue(annForm.audValue),
             NonEmpty(annForm.channelValue), NonEmpty(annForm.filterValue))
         annForm.status:SetTextColor(UI.Unpack(ok and not err and C.green or C.red))
-        annForm.status:SetText(ok and (err or "Объявление отправлено.") or (err or "Не получилось."))
+        annForm.status:SetText(ok and (err or Tr["Объявление отправлено."]) or (err or Tr["Не получилось."]))
         if ok then annForm.text:SetText("") end
         annForm.Update()
         UpdateAnnList()
@@ -408,7 +409,7 @@ local function BuildAnnForm(parent)
     UI.Separator(f, -322, 8, 8)
     local lt = Text(f, 15, C.gold, UI.TITLE_FONT)
     lt:SetPoint("TOPLEFT", 12, -330)
-    lt:SetText("Последние объявления")
+    lt:SetText(Tr["Последние объявления"])
     local rows = math.max(3, math.floor((f:GetHeight() - 360) / 22))
     annForm.list = UI.ScrollList(f, rows, 22, function(row)
         row.when = Text(row, 11, C.dim)
@@ -423,9 +424,9 @@ local function BuildAnnForm(parent)
             function(self)
                 local d = self.item and self.item.d
                 if not d then return nil end
-                return ("%s\n\nДля: %s%s\nКуда: %s"):format(d.text, ns.Audience.Text(d.aud),
-                    d.f == "with" and ", только с GuildCrown" or d.f == "without" and ", только без GuildCrown" or "",
-                    ANN_CHANNELS[d.ch] or "окно GuildCrown")
+                return (Tr["%s\n\nДля: %s%s\nКуда: %s"]):format(d.text, ns.Audience.Text(d.aud),
+                    d.f == "with" and Tr[", только с GuildCrown"] or d.f == "without" and Tr[", только без GuildCrown"] or "",
+                    ANN_CHANNELS[d.ch] or Tr["окно GuildCrown"])
             end)
     end, function(row, item)
         row.when:SetText(E.WhenText(item.d.t) .. " |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t " .. item.d.by)
@@ -433,7 +434,7 @@ local function BuildAnnForm(parent)
     end)
     annForm.list:SetPoint("TOPLEFT", 8, -354)
     annForm.list:SetPoint("RIGHT", -8, 0)
-    annForm.empty = UI.EmptyText(f, "Объявлений за неделю не было.", -358)
+    annForm.empty = UI.EmptyText(f, Tr["Объявлений за неделю не было."], -358)
     f:Hide()
 end
 
@@ -464,8 +465,8 @@ function view.Refresh()
     if not view.selected and items[1] then view.selected = items[1].id end
     view.list:SetItems(items)
     view.listEmpty:SetShown(#items == 0)
-    view.listEmpty:SetText(E.CanCreate() and "Событий пока нет. Нажмите «Создать событие»."
-        or "Событий пока нет. Создают их ранги с правом «Создавать события».")
+    view.listEmpty:SetText(E.CanCreate() and Tr["Событий пока нет. Нажмите «Создать событие»."]
+        or Tr["Событий пока нет. Создают их ранги с правом «Создавать события»."])
     view.create:SetShown(E.CanCreate())
     view.announce:SetShown(N.CanSend())
     view.UpdateDetail()
@@ -474,13 +475,13 @@ end
 
 ns.Pages.events = {
     Build = function(page)
-        UI.PageTitle(page, "События")
+        UI.PageTitle(page, Tr["События"])
         local w, h = page:GetWidth(), page:GetHeight()
 
-        view.create = UI.Button(page, 180, 28, "Создать событие", "gold", "plus", C.gold)
+        view.create = UI.Button(page, 180, 28, Tr["Создать событие"], "gold", "plus", C.gold)
         view.create:SetPoint("TOPRIGHT", 0, -2)
         view.create:SetScript("OnClick", function() view.OpenForm(nil) end)
-        view.announce = UI.Button(page, 150, 28, "Объявление", "dark", "megaphone", C.gold)
+        view.announce = UI.Button(page, 150, 28, Tr["Объявление"], "dark", "megaphone", C.gold)
         view.announce:SetPoint("RIGHT", view.create, "LEFT", -8, 0)
         view.announce:SetScript("OnClick", function() view.OpenAnnounce() end)
         view.status = Text(page, 12, C.green)
@@ -499,7 +500,7 @@ ns.Pages.events = {
         local rw = w - LIST_W - 8
         local right = UI.Panel(page, rw, h - 38)
         right:SetPoint("TOPLEFT", LIST_W + 8, -38)
-        view.noSelection = UI.EmptyText(right, "Выберите событие слева.", -20)
+        view.noSelection = UI.EmptyText(right, Tr["Выберите событие слева."], -20)
         local d = CreateFrame("Frame", nil, right)
         d:SetAllPoints()
         view.detail = d
@@ -524,18 +525,18 @@ ns.Pages.events = {
 
         view.delete = UI.Button(d, 32, 28, nil, "danger", "trash")
         view.delete:SetPoint("TOPRIGHT", -10, -10)
-        UI.Tooltip(view.delete, "Удалить событие", "Удалить событие и записи у всех.")
+        UI.Tooltip(view.delete, Tr["Удалить событие"], Tr["Удалить событие и записи у всех."])
         view.delete:SetScript("OnClick", function()
             local id = view.selected
-            UI.Confirm("Удалить событие у всех? Отменить это нельзя.", "Удалить", function()
+            UI.Confirm(Tr["Удалить событие у всех? Отменить это нельзя."], Tr["Удалить"], function()
                 local ok, err = E.Delete(id)
                 if ok then view.selected = nil end
-                Result(ok, err, "Событие удалено.")
+                Result(ok, err, Tr["Событие удалено."])
             end)
         end)
         view.edit = UI.Button(d, 32, 28, nil, "dark", "pencil", C.gold)
         view.edit:SetPoint("RIGHT", view.delete, "LEFT", -6, 0)
-        UI.Tooltip(view.edit, "Изменить событие")
+        UI.Tooltip(view.edit, Tr["Изменить событие"])
         view.edit:SetScript("OnClick", function() view.OpenForm(view.selected) end)
 
         view.answerButtons = {}
@@ -548,7 +549,7 @@ ns.Pages.events = {
             b.sel:SetPoint("TOPLEFT", 2, -2)
             b.sel:SetPoint("BOTTOMRIGHT", -2, 2)
             b:SetScript("OnClick", function()
-                Done("Ваш ответ: " .. E.ANSWER_NAMES[r] .. ".", E.Answer(view.selected, ns.PlayerName(), r))
+                Done(Tr["Ваш ответ: "] .. E.ANSWER_NAMES[r] .. ".", E.Answer(view.selected, ns.PlayerName(), r))
             end)
             view.answerButtons[r] = b
             x = x + 116
@@ -582,8 +583,8 @@ ns.Pages.events = {
             if m.online then row.name:SetTextColor(UI.Unpack(color))
             else row.name:SetTextColor(color[1] * 0.55, color[2] * 0.55, color[3] * 0.55) end
             row.answer:SetText(item.r and Colored(item.r) or "—")
-            row.info:SetText(("%d |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t %s"):format(m.level, ns.Sync.HasAddon(item.name) and "с аддоном"
-                or (m.online and "в сети" or (m.lastOnlineText or ""))))
+            row.info:SetText(("%d |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t %s"):format(m.level, ns.Sync.HasAddon(item.name) and Tr["с аддоном"]
+                or (m.online and Tr["в сети"] or (m.lastOnlineText or ""))))
         end)
         view.signups:SetPoint("TOPLEFT", 8, -176)
         view.signups:SetPoint("RIGHT", -8, 0)

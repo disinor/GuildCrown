@@ -14,6 +14,7 @@
 -- "Прочитано" is a direct message to the sender, if they are online then.
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local M = {}
 ns.Messages = M
@@ -149,12 +150,12 @@ end
 -- Returns ok, err.
 function M.Send(to, text)
     local member = ns.Roster.Get(to)
-    if not member then return false, "Такого игрока нет в гильдии." end
-    if ns.IsMe(member.name) then return false, "Себе писать не нужно." end
+    if not member then return false, Tr["Такого игрока нет в гильдии."] end
+    if ns.IsMe(member.name) then return false, Tr["Себе писать не нужно."] end
     text = Clean(text)
-    if text == "" then return false, "Напишите текст сообщения." end
+    if text == "" then return false, Tr["Напишите текст сообщения."] end
     if WaitingFrom(ns.PlayerName()) >= M.MAX_WAITING then
-        return false, ("Не доставлено уже %d ваших сообщений: подождите, пока игроки зайдут."):format(M.MAX_WAITING)
+        return false, (Tr["Не доставлено уже %d ваших сообщений: подождите, пока игроки зайдут."]):format(M.MAX_WAITING)
     end
     local id, now = ns.Sync.NewId(), ns.Now()
     local ok, err = ns.Sync.Put(M.COLL, id, { to = member.name, from = ns.PlayerName(), text = text, t = now, e = now + M.TTL })
@@ -168,7 +169,7 @@ end
 -- Takes back a message that is not delivered yet.
 function M.Recall(id)
     local m = Store()[id]
-    if not m or not m.out or m.st ~= "wait" then return false, "Сообщение уже доставлено." end
+    if not m or not m.out or m.st ~= "wait" then return false, Tr["Сообщение уже доставлено."] end
     local ok, err = ns.Sync.Delete(M.COLL, id)
     if not ok then return false, err end
     Store()[id] = nil

@@ -1,6 +1,9 @@
 # GuildCrown
 
-Аддон для управления гильдией в **World of Warcraft: Forever** (интерфейс 16001, русский клиент).
+Аддон для управления гильдией в **World of Warcraft: Forever** (интерфейс 16001).
+Интерфейс на русском и английском: язык берётся из клиента, сменить можно в Настройках.
+
+*Guild management addon for World of Warcraft: Forever, in English and Russian.*
 
 - Состав гильдии, права по рангам, синхронизация между игроками с аддоном.
 - Статики и рейдовые составы, сборы, группы в подземелья, рейды и на поля боя.
@@ -12,6 +15,9 @@
     sh dev/run_tests.sh                    # тесты аддона (Lua) и генератора данных (Python)
     python3 dev/art/build.py ПАПКА         # перерисовать фон окна из dev/art/*.svg (нужен Chrome)
     python3 dev/datagen/build.py           # обновить data/*.lua из таблиц клиента
+
+Тексты пишутся в коде по-русски как `Tr["..."]`, английский перевод каждого — в `locale/en.lua`.
+Тест `dev/harness/locale.lua` падает, если перевода нет.
 
 Папка `dev/` в релиз не входит (см. `.pkgmeta`). Как устроен генератор игровых данных —
 в [dev/datagen/README.md](dev/datagen/README.md).

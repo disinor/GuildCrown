@@ -2,6 +2,7 @@
 -- Fires "ROSTER" after each rebuild.
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local Roster = {
     members = {},   -- [shortName] = member
@@ -145,7 +146,7 @@ function Roster.RankName(rankIndex)
     for _, m in ipairs(Roster.list) do
         if m.rankIndex == rankIndex and m.rank ~= "" then return m.rank end
     end
-    return ("Ранг %d"):format(rankIndex + 1)
+    return (Tr["Ранг %d"]):format(rankIndex + 1)
 end
 
 -- Members by rank and level stats for the dashboard.

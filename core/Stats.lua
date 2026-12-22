@@ -16,6 +16,7 @@
 --            (instance, half hour), so a record split in two counts once.
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local S = {}
 ns.Stats = S
@@ -31,9 +32,9 @@ local RAID_TICK = 60
 -- Kinds of group content recorded: instance type -> how many guild members
 -- (the player included) make it a guild run.
 S.KINDS = {
-    raid = { min = 5, text = "Рейды" },
-    party = { min = 2, text = "Подземелья" },
-    pvp = { min = 3, text = "Поля боя" },
+    raid = { min = 5, text = Tr["Рейды"] },
+    party = { min = 2, text = Tr["Подземелья"] },
+    pvp = { min = 3, text = Tr["Поля боя"] },
 }
 local RAID_GAP = 15 * 60   -- a pause longer than this starts a new record
 local RAID_SAVE = 5 * 60   -- write the record at most this often (unless someone new came)
@@ -162,11 +163,11 @@ end
 ---------------------------------------------------------------------------
 
 S.PERIODS = {
-    { days = 1, text = "24 часа" },
-    { days = 3, text = "3 дня" },
-    { days = 7, text = "неделю" },
-    { days = 14, text = "2 недели" },
-    { days = 30, text = "месяц" },
+    { days = 1, text = Tr["24 часа"] },
+    { days = 3, text = Tr["3 дня"] },
+    { days = 7, text = Tr["неделю"] },
+    { days = 14, text = Tr["2 недели"] },
+    { days = 30, text = Tr["месяц"] },
 }
 
 -- Members who were in the game during the last `days` days, and who were not
@@ -356,8 +357,10 @@ end
 -- Key under which a record counts: one per (day, instance) for raids,
 -- one per (instance, half hour) for dungeons and battlegrounds.
 local function RunKey(d)
-    if (d.k or "raid") == "raid" then return DayKey(d.t) .. "|" .. d.z end
-    return d.z .. "|" .. math.floor(d.t / 1800)
+    -- The place by map: players with another game language record another name.
+    local place = ns.Data.PlaceID(d.z) or d.z
+    if (d.k or "raid") == "raid" then return DayKey(d.t) .. "|" .. place end
+    return place .. "|" .. math.floor(d.t / 1800)
 end
 
 -- Attendance per member over the last S.DAYS days:

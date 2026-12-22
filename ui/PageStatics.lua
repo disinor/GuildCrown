@@ -2,6 +2,7 @@
 -- reserve, the create / edit form and the member picker.
 
 local _, ns = ...
+local Tr = ns.Tr
 local UI = ns.UI
 local C = UI.C
 local Text, Glyph = UI.Text, UI.Glyph
@@ -19,7 +20,7 @@ local ROLE_COLORS = {
     H = { 0.40, 0.95, 0.45 },
     D = { 1.0, 0.45, 0.35 },
 }
-local ROLE_SHORT = { T = "Т", H = "Л", D = "Б" }
+local ROLE_SHORT = { T = Tr["Т"], H = Tr["Л"], D = Tr["Б"] }
 local ANSWER_COLORS = { Y = C.green, L = C.yellow, N = C.red }
 
 local function Selected()
@@ -32,7 +33,7 @@ local function Status(text, ok)
 end
 
 local function Result(ok, err, success)
-    if ok then Status(success, true) else Status(err or "Не получилось.", false) end
+    if ok then Status(success, true) else Status(err or Tr["Не получилось."], false) end
 end
 
 -- Done("Готово.", Action(...)): the action's error text reaches the status line.
@@ -76,10 +77,10 @@ local function FillListRow(row, item)
     row.sel:SetShown(item.id == view.selected)
     row.mine:SetShown(item.mine)
     row.name:SetText(d.name)
-    local raid = d.raid ~= "" and d.raid or "рейд не указан"
+    local raid = d.raid ~= "" and ns.Data.PlaceName(d.raid) or Tr["рейд не указан"]
     row.sub:SetText(("%d |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t %s"):format(d.size, raid))
     local online = #St.OnlineMembers(d) + (St.Find(d, ns.PlayerName()) and 1 or 0)
-    row.fill:SetText(("Состав %d/%d |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t в сети %d%s"):format(St.Filled(d), d.size, online,
+    row.fill:SetText((Tr["Состав %d/%d |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t в сети %d%s"]):format(St.Filled(d), d.size, online,
         d.schedule ~= "" and (" |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t " .. d.schedule) or ""))
 end
 
@@ -92,10 +93,10 @@ local function SlotMenu(d, entry, editable)
     local online = ns.Roster.IsOnline(entry.n)
     local me = ns.IsMe(entry.n)
     local items = {
-        { text = online and "Написать в ЛС" or "Написать в ЛС (не в сети)", disabled = me or not online,
+        { text = online and Tr["Написать в ЛС"] or Tr["Написать в ЛС (не в сети)"], disabled = me or not online,
             func = function() ns.GuildActions.Whisper({ fullName = entry.n }) end },
-        { text = "Пригласить в группу", disabled = me or not online,
-            func = function() Done("Приглашение отправлено.", ns.GuildActions.InviteToGroup({ fullName = entry.n })) end },
+        { text = Tr["Пригласить в группу"], disabled = me or not online,
+            func = function() Done(Tr["Приглашение отправлено."], ns.GuildActions.InviteToGroup({ fullName = entry.n })) end },
     }
     if not editable then
         UI.ContextMenu(entry.n, items)
@@ -111,17 +112,17 @@ local function SlotMenu(d, entry, editable)
     items[#items + 1] = { separator = true }
     local where = St.Find(d, entry.n)
     if where == "slot" then
-        items[#items + 1] = { text = "В запас", disabled = #d.bench >= St.BENCH_MAX,
+        items[#items + 1] = { text = Tr["В запас"], disabled = #d.bench >= St.BENCH_MAX,
             func = function() Result(St.Place(id, entry.n, "bench")) end }
     end
-    items[#items + 1] = { text = "Убрать из статика", color = C.red,
-        func = function() Done(entry.n .. " убран из статика.", St.Remove(id, entry.n)) end }
+    items[#items + 1] = { text = Tr["Убрать из статика"], color = C.red,
+        func = function() Done(entry.n .. Tr[" убран из статика."], St.Remove(id, entry.n)) end }
     if St.ActiveCall(d) then
         items[#items + 1] = { separator = true }
         local current = St.Answer(id, d, entry.n)
         for _, a in ipairs({ "Y", "L", "N" }) do
             items[#items + 1] = {
-                text = "Ответ: " .. St.ANSWER_NAMES[a], checked = current == a, color = ANSWER_COLORS[a],
+                text = Tr["Ответ: "] .. St.ANSWER_NAMES[a], checked = current == a, color = ANSWER_COLORS[a],
                 func = function() Result(St.Respond(id, entry.n, a)) end,
             }
         end
@@ -164,7 +165,7 @@ function view.DropOn(entry, target)
         elseif free then
             Result(St.Place(id, entry.n, free))
         else
-            Status(("Группа %d заполнена: отпустите игрока на ячейку, чтобы поменять местами."):format(target.group), false)
+            Status((Tr["Группа %d заполнена: отпустите игрока на ячейку, чтобы поменять местами."]):format(target.group), false)
         end
     elseif target.bench then
         if St.Find(d, entry.n) ~= "bench" then Result(St.Place(id, entry.n, "bench")) end
@@ -274,7 +275,7 @@ local function SlotClick(slot, button)
     end
     if entry then
         view.picked = entry
-        Status("Выбран " .. entry.n .. ": кликните место, куда его поставить.")
+        Status(Tr["Выбран "] .. entry.n .. Tr[": кликните место, куда его поставить."])
         view.Refresh()
     elseif slot.bench then
         OpenPicker("bench")
@@ -318,26 +319,26 @@ local function MakeSlot(parent, w)
         local d = Selected()
         local editable = d and St.CanEdit(d)
         if not e then
-            return editable and "Свободное место. Клик — добавить игрока." or "Свободное место."
+            return editable and Tr["Свободное место. Клик — добавить игрока."] or Tr["Свободное место."]
         end
         local m = ns.Roster.Get(e.n)
         local lines = {}
         if m then
-            lines[#lines + 1] = ("%d ур. %s, %s"):format(m.level, m.className, m.rank)
-            lines[#lines + 1] = m.online and ("|cff59eb4dВ сети|r — " .. m.zone) or ("Был в сети " .. (m.lastOnlineText or "?"))
+            lines[#lines + 1] = (Tr["%d ур. %s, %s"]):format(m.level, m.className, m.rank)
+            lines[#lines + 1] = m.online and (Tr["|cff59eb4dВ сети|r — "] .. m.zone) or (Tr["Был в сети "] .. (m.lastOnlineText or "?"))
         else
-            lines[#lines + 1] = "|cffff6644Не в гильдии|r"
+            lines[#lines + 1] = Tr["|cffff6644Не в гильдии|r"]
         end
-        lines[#lines + 1] = "Роль: " .. St.ROLE_NAMES[e.r]
+        lines[#lines + 1] = Tr["Роль: "] .. St.ROLE_NAMES[e.r]
         lines[#lines + 1] = ns.GS.Describe(e.n)
         if d and St.ActiveCall(d) then
             local a = St.Answer(view.selected, d, e.n)
-            lines[#lines + 1] = "Сбор: " .. (a and ("|c" .. UI.Hex(ANSWER_COLORS[a]) .. St.ANSWER_NAMES[a] .. "|r") or "|cff999999не ответил|r")
+            lines[#lines + 1] = Tr["Сбор: "] .. (a and ("|c" .. UI.Hex(ANSWER_COLORS[a]) .. St.ANSWER_NAMES[a] .. "|r") or Tr["|cff999999не ответил|r"])
         end
         if editable then
-            lines[#lines + 1] = "|cff999999Перетащите или кликните, чтобы переставить. Правый клик — ЛС, роль и действия|r"
+            lines[#lines + 1] = Tr["|cff999999Перетащите или кликните, чтобы переставить. Правый клик — ЛС, роль и действия|r"]
         else
-            lines[#lines + 1] = "|cff999999Правый клик — написать в ЛС или пригласить в группу|r"
+            lines[#lines + 1] = Tr["|cff999999Правый клик — написать в ЛС или пригласить в группу|r"]
         end
         return table.concat(lines, "\n")
     end)
@@ -352,7 +353,7 @@ local function FillSlot(s, entry, editable)
         s.answer:Hide()
         s.role:SetText("")
         s.gs:SetText("")
-        s.name:SetText(editable and (view.picked and "сюда" or "+ свободно") or "—")
+        s.name:SetText(editable and (view.picked and Tr["сюда"] or Tr["+ свободно"]) or "—")
         s.name:SetTextColor(UI.Unpack(view.picked and C.gold or C.faint))
         return
     end
@@ -436,13 +437,13 @@ function view.UpdateDetail()
 
     view.dName:SetText(d.name)
     local parts = {}
-    if d.raid ~= "" then parts[#parts + 1] = d.raid end
-    parts[#parts + 1] = d.size .. " игроков"
+    if d.raid ~= "" then parts[#parts + 1] = ns.Data.PlaceName(d.raid) end
+    parts[#parts + 1] = d.size .. Tr[" игроков"]
     if d.schedule ~= "" then parts[#parts + 1] = d.schedule end
     view.dSub:SetText(table.concat(parts, " |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t "))
     local leader = d.leader and ns.Roster.Get(d.leader)
-    view.dLeader:SetText(("Лидер: %s   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   создал: %s%s"):format(
-        d.leader and ("|c" .. UI.Hex(leader and UI.ClassColor(leader.classFile) or C.text) .. d.leader .. "|r") or "не назначен",
+    view.dLeader:SetText((Tr["Лидер: %s   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   создал: %s%s"]):format(
+        d.leader and ("|c" .. UI.Hex(leader and UI.ClassColor(leader.classFile) or C.text) .. d.leader .. "|r") or Tr["не назначен"],
         d.owner, (d.note and d.note ~= "") and ("   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   |cffeee4cc" .. d.note .. "|r") or ""))
     local c = St.RoleCounts(d)
     local need = d.need or {}
@@ -453,9 +454,9 @@ function view.UpdateDetail()
         if g and g > 0 then sum, known = sum + g, known + 1 end
     end
     local avg = known > 0 and math.floor(sum / known) or nil
-    view.dRoles:SetText(("|cff73a6ffТанки %s|r   |cff66f273Лекари %s|r   |cffff7359Бойцы %d|r   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   занято %d из %d, в запасе %d%s")
+    view.dRoles:SetText((Tr["|cff73a6ffТанки %s|r   |cff66f273Лекари %s|r   |cffff7359Бойцы %d|r   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   занято %d из %d, в запасе %d%s"])
         :format(RoleNum("T"), RoleNum("H"), c.D, St.Filled(d), d.size, #d.bench,
-            avg and ("   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   средний ГС |c" .. UI.Hex(ns.GS.Color(avg)) .. avg .. "|r") or ""))
+            avg and (Tr["   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   средний ГС |c"] .. UI.Hex(ns.GS.Color(avg)) .. avg .. "|r") or ""))
     view.edit:SetShown(editable)
     view.delete:SetShown(manage)
     view.invite:SetActive(#St.OnlineMembers(d) > 0)
@@ -469,11 +470,11 @@ function view.UpdateDetail()
     if call then
         local n = St.CallCounts(view.selected, d)
         local asked = ns.Whisper.Waiting(St.CallKey(view.selected, call))
-        view.callText:SetText(("Сбор%s:  |cff59eb4d%d|r / |cffffcc2e%d|r / |cfff24030%d|r, молчат %d%s")
+        view.callText:SetText((Tr["Сбор%s:  |cff59eb4d%d|r / |cffffcc2e%d|r / |cfff24030%d|r, молчат %d%s"])
             :format(call.w ~= "" and (" " .. call.w) or "", n.Y, n.L, n.N, n.none,
-                asked > 0 and (", спрошены шёпотом " .. asked) or ""))
+                asked > 0 and (Tr[", спрошены шёпотом "] .. asked) or ""))
     else
-        view.callText:SetText(editable and "Сбор не объявлен. Объявите, и участники ответят «Буду / Опоздаю / Не смогу»." or "Сбор не объявлен.")
+        view.callText:SetText(editable and Tr["Сбор не объявлен. Объявите, и участники ответят «Буду / Опоздаю / Не смогу»."] or Tr["Сбор не объявлен."])
     end
     local mine = call and St.Answer(view.selected, d, me)
     for a, b in pairs(view.answerButtons) do
@@ -481,7 +482,7 @@ function view.UpdateDetail()
         b.sel:SetShown(mine == a)
     end
     view.callManage:SetShown(editable)
-    view.callManage:SetLabel(call and "Завершить" or "Объявить сбор")
+    view.callManage:SetLabel(call and Tr["Завершить"] or Tr["Объявить сбор"])
     -- The summary takes the room left of the visible buttons.
     local edge = editable and view.callManage or nil
     if call and inStatic then edge = view.answerButtons.Y end
@@ -529,8 +530,8 @@ function view.UpdateDetail()
     view.emptyBench:SetShown(#d.bench == 0 and not editable)
 
     view.hint:SetText(editable
-        and "Клик по пустому месту — добавить игрока. Перетащите игрока на другое место, в группу или в запас (или кликните его, затем место). Правый клик — роль, запас, убрать."
-        or "Изменять состав могут лидер статика, его создатель и ранги с правом «Управлять любым статиком».")
+        and Tr["Клик по пустому месту — добавить игрока. Перетащите игрока на другое место, в группу или в запас (или кликните его, затем место). Правый клик — роль, запас, убрать."]
+        or Tr["Изменять состав могут лидер статика, его создатель и ранги с правом «Управлять любым статиком»."])
 end
 
 ---------------------------------------------------------------------------
@@ -552,25 +553,25 @@ local function BuildForm(parent)
     f:SetFrameLevel(parent:GetFrameLevel() + 30)
     f:EnableMouse(true)
     form.frame = f
-    form.title = UI.PanelHeader(f, "swords", "Новый статик")
+    form.title = UI.PanelHeader(f, "swords", Tr["Новый статик"])
     local x, w = 150, parent:GetWidth() - 150 - 16
 
-    FormRow(f, -52, "Название")
-    form.name = UI.EditBox(f, w, 26, "например, «Основа MC»")
+    FormRow(f, -52, Tr["Название"])
+    form.name = UI.EditBox(f, w, 26, Tr["например, «Основа MC»"])
     form.name:SetPoint("TOPLEFT", x, -52)
     form.name:SetMaxLetters(40)
 
-    FormRow(f, -90, "Размер")
+    FormRow(f, -90, Tr["Размер"])
     form.size = UI.Dropdown(f, 160, 26, function(v) form.sizeValue = v end)
     form.size:SetPoint("TOPLEFT", x, -90)
     form.size:SetItems({
-        { value = 10, text = "10 игроков (2 группы)" },
-        { value = 20, text = "20 игроков (4 группы)" },
-        { value = 40, text = "40 игроков (8 групп)" },
+        { value = 10, text = Tr["10 игроков (2 группы)"] },
+        { value = 20, text = Tr["20 игроков (4 группы)"] },
+        { value = 40, text = Tr["40 игроков (8 групп)"] },
     })
 
     -- Raid: pick from the list; "Другой..." shows a field for any name.
-    FormRow(f, -128, "Рейд")
+    FormRow(f, -128, Tr["Рейд"])
     form.raidPick = UI.Dropdown(f, 220, 26, function(v)
         if v ~= "\0other" then
             form.SetRaid(v)
@@ -582,11 +583,11 @@ local function BuildForm(parent)
         form.SetRaid(current, true)
     end)
     form.raidPick:SetPoint("TOPLEFT", x, -128)
-    local raids = { { value = "", text = "не указан" } }
+    local raids = { { value = "", text = Tr["не указан"] } }
     for _, r in ipairs(St.RAIDS) do raids[#raids + 1] = { value = r, text = r } end
-    raids[#raids + 1] = { value = "\0other", text = "Другой..." }
+    raids[#raids + 1] = { value = "\0other", text = Tr["Другой..."] }
     form.raidPick:SetItems(raids)
-    form.raid = UI.EditBox(f, w - 226, 26, "название рейда")
+    form.raid = UI.EditBox(f, w - 226, 26, Tr["название рейда"])
     form.raid:SetPoint("LEFT", form.raidPick, "RIGHT", 6, 0)
     form.raid:SetMaxLetters(40)
     -- Shows `raid` in the list, or the free-text field for other names.
@@ -605,13 +606,13 @@ local function BuildForm(parent)
         end
     end
 
-    FormRow(f, -166, "Расписание")
-    form.schedule = UI.EditBox(f, w, 26, "например, «Ср и Пт, 20:00»")
+    FormRow(f, -166, Tr["Расписание"])
+    form.schedule = UI.EditBox(f, w, 26, Tr["например, «Ср и Пт, 20:00»"])
     form.schedule:SetPoint("TOPLEFT", x, -166)
     form.schedule:SetMaxLetters(60)
 
-    FormRow(f, -204, "Лидер")
-    form.leader = UI.EditBox(f, 220, 26, "имя игрока")
+    FormRow(f, -204, Tr["Лидер"])
+    form.leader = UI.EditBox(f, 220, 26, Tr["имя игрока"])
     form.leader:SetPoint("TOPLEFT", x, -204)
     form.leader:SetMaxLetters(48)
     form.leaderHint = Text(f, 11, C.dim)
@@ -619,12 +620,12 @@ local function BuildForm(parent)
     form.leaderHint:SetPoint("RIGHT", -16, 0)
     form.leaderHint:SetWordWrap(true)
 
-    FormRow(f, -242, "Заметка")
-    form.note = UI.EditBox(f, w, 26, "необязательно: требования, сбор, ссылки")
+    FormRow(f, -242, Tr["Заметка"])
+    form.note = UI.EditBox(f, w, 26, Tr["необязательно: требования, сбор, ссылки"])
     form.note:SetPoint("TOPLEFT", x, -242)
     form.note:SetMaxLetters(200)
 
-    FormRow(f, -280, "Нужно")
+    FormRow(f, -280, Tr["Нужно"])
     form.needT = UI.EditBox(f, 60, 26, "0")
     form.needT:SetPoint("TOPLEFT", x, -280)
     form.needT:SetNumeric(true)
@@ -632,7 +633,7 @@ local function BuildForm(parent)
     form.needT:SetJustifyH("CENTER")
     local tl = Text(f, 13, C.text)
     tl:SetPoint("LEFT", form.needT, "RIGHT", 8, 0)
-    tl:SetText("танков")
+    tl:SetText(Tr["танков"])
     form.needH = UI.EditBox(f, 60, 26, "0")
     form.needH:SetPoint("LEFT", tl, "RIGHT", 18, 0)
     form.needH:SetNumeric(true)
@@ -640,7 +641,7 @@ local function BuildForm(parent)
     form.needH:SetJustifyH("CENTER")
     local hl = Text(f, 13, C.text)
     hl:SetPoint("LEFT", form.needH, "RIGHT", 8, 0)
-    hl:SetText("лекарей  —  остальные места для бойцов, по ним считаются вакансии")
+    hl:SetText(Tr["лекарей  —  остальные места для бойцов, по ним считаются вакансии"])
     hl:SetPoint("RIGHT", -16, 0)
     hl:SetWordWrap(false)
 
@@ -649,9 +650,9 @@ local function BuildForm(parent)
     form.status:SetPoint("RIGHT", -16, 0)
     form.status:SetWordWrap(true)
 
-    form.save = UI.Button(f, 180, 30, "Сохранить", "green", "check")
+    form.save = UI.Button(f, 180, 30, Tr["Сохранить"], "green", "check")
     form.save:SetPoint("TOPLEFT", 16, -350)
-    form.cancel = UI.Button(f, 140, 30, "Отмена", "dark", "close")
+    form.cancel = UI.Button(f, 140, 30, Tr["Отмена"], "dark", "close")
     form.cancel:SetPoint("LEFT", form.save, "RIGHT", 8, 0)
     form.cancel:SetScript("OnClick", function() f:Hide() end)
     form.save:SetScript("OnClick", function()
@@ -659,7 +660,7 @@ local function BuildForm(parent)
         if leader ~= "" then
             local m = ns.Roster.Get(leader)
             if not m then
-                form.status:SetText("Игрока «" .. leader .. "» нет в гильдии. Имя пишется полностью, как в списке гильдии.")
+                form.status:SetText(Tr["Игрока «"] .. leader .. Tr["» нет в гильдии. Имя пишется полностью, как в списке гильдии."])
                 return
             end
             leader = m.name
@@ -670,7 +671,7 @@ local function BuildForm(parent)
         }
         local t, h = tonumber(form.needT:GetText()) or 0, tonumber(form.needH:GetText()) or 0
         if t + h > (form.sizeValue or 40) then
-            form.status:SetText("Танков и лекарей вместе больше, чем мест в статике.")
+            form.status:SetText(Tr["Танков и лекарей вместе больше, чем мест в статике."])
             return
         end
         fields.need = (t > 0 or h > 0) and { T = t, H = h } or nil
@@ -682,12 +683,12 @@ local function BuildForm(parent)
             ok, err, id = St.Create(fields)
         end
         if not ok then
-            form.status:SetText(err or "Не получилось сохранить.")
+            form.status:SetText(err or Tr["Не получилось сохранить."])
             return
         end
         f:Hide()
         view.selected = id
-        Status(form.id and "Статик сохранён." or "Статик создан. Добавьте игроков в группы.", true)
+        Status(form.id and Tr["Статик сохранён."] or Tr["Статик создан. Добавьте игроков в группы."], true)
         view.Refresh()
     end)
     f:Hide()
@@ -697,11 +698,11 @@ function view.OpenForm(id)
     view.picker:Hide()
     local d = id and St.Get(id)
     form.id = d and id or nil
-    form.title:SetText(d and "Настройки статика" or "Новый статик")
+    form.title:SetText(d and Tr["Настройки статика"] or Tr["Новый статик"])
     form.name:SetText(d and d.name or "")
     form.sizeValue = d and d.size or 40
     form.size:SetValue(form.sizeValue)
-    form.SetRaid(d and d.raid or "")
+    form.SetRaid(d and ns.Data.PlaceName(d.raid) or "")
     form.schedule:SetText(d and d.schedule or "")
     form.note:SetText(d and d.note or "")
     form.needT:SetText(d and d.need and d.need.T and tostring(d.need.T) or "")
@@ -709,8 +710,8 @@ function view.OpenForm(id)
     form.leader:SetText(d and (d.leader or "") or (ns.PlayerName() or ""))
     local canLead = not d or St.CanManage(d)
     form.leader:SetEnabled(canLead)
-    form.leaderHint:SetText(canLead and "Лидер может менять состав статика."
-        or "Лидера меняет создатель статика или офицер.")
+    form.leaderHint:SetText(canLead and Tr["Лидер может менять состав статика."]
+        or Tr["Лидера меняет создатель статика или офицер."])
     form.status:SetText("")
     form.frame:Show()
     form.name:SetFocus()
@@ -728,40 +729,40 @@ local function BuildCallForm(parent)
     f:SetFrameLevel(parent:GetFrameLevel() + 35)
     f:EnableMouse(true)
     callForm.frame = f
-    UI.PanelHeader(f, "calendar", "Объявить сбор")
+    UI.PanelHeader(f, "calendar", Tr["Объявить сбор"])
     local l = Text(f, 13, C.dim)
     l:SetPoint("TOPLEFT", 14, -50)
-    l:SetText("Когда")
-    callForm.when = UI.EditBox(f, 260, 26, "например, «Ср 20:00, сбор у входа»")
+    l:SetText(Tr["Когда"])
+    callForm.when = UI.EditBox(f, 260, 26, Tr["например, «Ср 20:00, сбор у входа»"])
     callForm.when:SetPoint("TOPLEFT", 70, -45)
     callForm.when:SetMaxLetters(60)
     callForm.chat = UI.Check(f, 18)
     callForm.chat:SetPoint("LEFT", callForm.when, "RIGHT", 16, 0)
     local cl = Text(f, 12, C.text)
     cl:SetPoint("LEFT", callForm.chat, "RIGHT", 6, 0)
-    cl:SetText("сообщить в чат гильдии")
-    local go = UI.Button(f, 140, 26, "Объявить", "green", "check")
+    cl:SetText(Tr["сообщить в чат гильдии"])
+    local go = UI.Button(f, 140, 26, Tr["Объявить"], "green", "check")
     go:SetPoint("BOTTOMLEFT", 14, 10)
-    local cancel = UI.Button(f, 110, 26, "Отмена", "dark", "close")
+    local cancel = UI.Button(f, 110, 26, Tr["Отмена"], "dark", "close")
     cancel:SetPoint("LEFT", go, "RIGHT", 8, 0)
     cancel:SetScript("OnClick", function() f:Hide() end)
     local hint = Text(f, 11, C.dim)
     hint:SetPoint("LEFT", cancel, "RIGHT", 12, 0)
     hint:SetPoint("RIGHT", -12, 0)
     hint:SetWordWrap(true)
-    hint:SetText("У кого стоит GuildCrown, появится окно с ответом. За остальных ответ отмечает лидер: правый клик по игроку.")
+    hint:SetText(Tr["У кого стоит GuildCrown, появится окно с ответом. За остальных ответ отмечает лидер: правый клик по игроку."])
     go:SetScript("OnClick", function()
         local d = Selected()
         if not d then return end
         local when = callForm.when:GetText()
         local ok, err = St.StartCall(view.selected, when)
         if ok and callForm.chat.checked then
-            local text = ("[Статик «%s»] Сбор%s! Отметьтесь в GuildCrown или напишите %s: буду / опоздаю / не смогу.")
-                :format(d.name, when ~= "" and (" " .. when) or "", ns.PlayerName() or "мне")
+            local text = (Tr["[Статик «%s»] Сбор%s! Отметьтесь в GuildCrown или напишите %s: буду / опоздаю / не смогу."])
+                :format(d.name, when ~= "" and (" " .. when) or "", ns.PlayerName() or Tr["мне"])
             for _, line in ipairs(ns.SplitChat(text, 2)) do SendChatMessage(line, "GUILD") end
         end
         f:Hide()
-        Result(ok, err, "Сбор объявлен.")
+        Result(ok, err, Tr["Сбор объявлен."])
     end)
     f:Hide()
 end
@@ -811,12 +812,12 @@ local function BuildPicker(parent)
     f:SetFrameLevel(parent:GetFrameLevel() + 30)
     f:EnableMouse(true)
     picker.frame = f
-    picker.title = UI.PanelHeader(f, "person_add", "Добавить игрока")
+    picker.title = UI.PanelHeader(f, "person_add", Tr["Добавить игрока"])
     local close = UI.Button(f, 26, 26, nil, "dark", "close")
     close:SetPoint("TOPRIGHT", -8, -6)
     close:SetScript("OnClick", function() f:Hide() end)
 
-    picker.searchBox = UI.EditBox(f, 240, 26, "Поиск: имя или класс")
+    picker.searchBox = UI.EditBox(f, 240, 26, Tr["Поиск: имя или класс"])
     picker.searchBox:SetPoint("TOPLEFT", 12, -46)
     picker.searchBox:HookScript("OnTextChanged", function(self)
         picker.search = self:GetText()
@@ -829,7 +830,7 @@ local function BuildPicker(parent)
     toggle:SetPoint("LEFT", picker.searchBox, "RIGHT", 16, 0)
     local tl = Text(f, 13, C.text)
     tl:SetPoint("LEFT", toggle, "RIGHT", 8, 0)
-    tl:SetText("Только онлайн")
+    tl:SetText(Tr["Только онлайн"])
 
     picker.list = UI.ScrollList(f, PICK_ROWS, 24, function(row)
         row.icon = UI.ClassIcon(row, nil, 18)
@@ -855,7 +856,7 @@ local function BuildPicker(parent)
             if not m then return end
             f:Hide()
             local ok, err = St.Place(view.selected, m.name, picker.target)
-            Result(ok, err, m.name .. (picker.target == "bench" and " добавлен в запас." or " добавлен в статик."))
+            Result(ok, err, m.name .. (picker.target == "bench" and Tr[" добавлен в запас."] or Tr[" добавлен в статик."]))
             view.Refresh()
         end)
     end, function(row, m)
@@ -878,8 +879,8 @@ end
 function view.OpenPicker(target)
     form.frame:Hide()
     picker.target = target
-    picker.title:SetText(target == "bench" and "Добавить в запас"
-        or ("Добавить в группу %d"):format(math.ceil(target / 5)))
+    picker.title:SetText(target == "bench" and Tr["Добавить в запас"]
+        or (Tr["Добавить в группу %d"]):format(math.ceil(target / 5)))
     picker.searchBox:SetText("")
     picker.search = ""
     picker.list.offset = 0
@@ -901,17 +902,17 @@ function view.Refresh()
     view.listEmpty:SetShown(#items == 0)
     view.create:SetShown(St.CanCreate())
     view.listEmpty:SetText(St.CanCreate()
-        and "Статиков пока нет. Нажмите «Создать статик»."
-        or "Статиков пока нет. Создают их ранги с правом «Создавать и удалять статики».")
+        and Tr["Статиков пока нет. Нажмите «Создать статик»."]
+        or Tr["Статиков пока нет. Создают их ранги с правом «Создавать и удалять статики»."])
     view.UpdateDetail()
 end
 
 ns.Pages.statics = {
     Build = function(page)
-        UI.PageTitle(page, "Статики")
+        UI.PageTitle(page, Tr["Статики"])
         local w, h = page:GetWidth(), page:GetHeight()
 
-        view.create = UI.Button(page, 180, 28, "Создать статик", "gold", "plus", C.gold)
+        view.create = UI.Button(page, 180, 28, Tr["Создать статик"], "gold", "plus", C.gold)
         view.create:SetPoint("TOPRIGHT", 0, -2)
         view.create:SetScript("OnClick", function() view.OpenForm(nil) end)
 
@@ -929,7 +930,7 @@ ns.Pages.statics = {
         local right = UI.Panel(page, rw, h - 38)
         right:SetPoint("TOPLEFT", LIST_W + 8, -38)
         view.right = right
-        view.noSelection = UI.EmptyText(right, "Выберите статик слева.", -20)
+        view.noSelection = UI.EmptyText(right, Tr["Выберите статик слева."], -20)
 
         local d = CreateFrame("Frame", nil, right)
         d:SetAllPoints()
@@ -951,21 +952,21 @@ ns.Pages.statics = {
         view.dRoles:SetPoint("RIGHT", -12, 0)
         view.dRoles:SetWordWrap(false)
         -- Roll-call row
-        view.callManage = UI.Button(d, 112, 20, "Объявить сбор", "gold")
+        view.callManage = UI.Button(d, 112, 20, Tr["Объявить сбор"], "gold")
         view.callManage:SetPoint("TOPRIGHT", -10, -82)
         view.callManage:SetScript("OnClick", function()
             local s2 = Selected()
             if not s2 then return end
             if St.ActiveCall(s2) then
                 local id = view.selected
-                UI.Confirm("Завершить сбор? Ответы перестанут показываться.", "Завершить", function()
-                    Done("Сбор завершён.", St.EndCall(id))
+                UI.Confirm(Tr["Завершить сбор? Ответы перестанут показываться."], Tr["Завершить"], function()
+                    Done(Tr["Сбор завершён."], St.EndCall(id))
                 end)
             else
                 view.OpenCallForm()
             end
         end)
-        UI.Tooltip(view.callManage, "Сбор", "Объявить сбор статика: у участников с GuildCrown появится окно «Буду / Опоздаю / Не смогу», остальных спросит автошёпот (Настройки > Автошёпот). Цифры в строке: буду / опоздают / не смогут.")
+        UI.Tooltip(view.callManage, ns.TrC("Сбор", "call"), Tr["Объявить сбор статика: у участников с GuildCrown появится окно «Буду / Опоздаю / Не смогу», остальных спросит автошёпот (Настройки > Автошёпот). Цифры в строке: буду / опоздают / не смогут."])
         view.answerButtons = {}
         local prev = view.callManage
         for _, a in ipairs({ "N", "L", "Y" }) do
@@ -976,7 +977,7 @@ ns.Pages.statics = {
             b.sel:SetPoint("TOPLEFT", 2, -2)
             b.sel:SetPoint("BOTTOMRIGHT", -2, 2)
             b:SetScript("OnClick", function()
-                Done("Ваш ответ: " .. St.ANSWER_NAMES[a] .. ".", St.Respond(view.selected, ns.PlayerName(), a))
+                Done(Tr["Ваш ответ: "] .. St.ANSWER_NAMES[a] .. ".", St.Respond(view.selected, ns.PlayerName(), a))
             end)
             view.answerButtons[a] = b
             prev = b
@@ -987,67 +988,67 @@ ns.Pages.statics = {
 
         view.delete = UI.Button(d, 32, 28, nil, "danger", "trash")
         view.delete:SetPoint("TOPRIGHT", -10, -10)
-        UI.Tooltip(view.delete, "Удалить статик", "Удалить статик у всех. Отменить нельзя.")
+        UI.Tooltip(view.delete, Tr["Удалить статик"], Tr["Удалить статик у всех. Отменить нельзя."])
         view.delete:SetScript("OnClick", function()
             local s = Selected()
             if not s then return end
             local id = view.selected
-            UI.Confirm(("Удалить статик |cffffcc44%s|r у всех?\nОтменить это нельзя."):format(s.name), "Удалить", function()
+            UI.Confirm((Tr["Удалить статик |cffffcc44%s|r у всех?\nОтменить это нельзя."]):format(s.name), Tr["Удалить"], function()
                 local ok, err = St.Delete(id)
                 if ok then view.selected = nil end
-                Result(ok, err, "Статик удалён.")
+                Result(ok, err, Tr["Статик удалён."])
                 view.Refresh()
             end)
         end)
         view.edit = UI.Button(d, 32, 28, nil, "dark", "pencil", C.gold)
         view.edit:SetPoint("RIGHT", view.delete, "LEFT", -6, 0)
-        UI.Tooltip(view.edit, "Настройки статика", "Название, размер, рейд, расписание, лидер и заметка.")
+        UI.Tooltip(view.edit, Tr["Настройки статика"], Tr["Название, размер, рейд, расписание, лидер и заметка."])
         view.edit:SetScript("OnClick", function() view.OpenForm(view.selected) end)
         view.vacancy = UI.Button(d, 32, 28, nil, "dark", "megaphone", C.gold)
         view.vacancy:SetPoint("RIGHT", view.edit, "LEFT", -6, 0)
-        UI.Tooltip(view.vacancy, "Свободные места", function()
+        UI.Tooltip(view.vacancy, Tr["Свободные места"], function()
             local s2 = Selected()
             local text = s2 and St.VacancyText(s2)
-            return text and ("Объявить о свободных местах:\n|cffeee4cc" .. text .. "|r") or "Свободных мест нет."
+            return text and (Tr["Объявить о свободных местах:\n|cffeee4cc"] .. text .. "|r") or Tr["Свободных мест нет."]
         end)
         view.vacancy:SetScript("OnClick", function()
             local s2 = Selected()
             local text = s2 and St.VacancyText(s2)
             if not text then return end
-            UI.ContextMenu("Свободные места", {
-                { text = "Написать в чат гильдии", func = function()
+            UI.ContextMenu(Tr["Свободные места"], {
+                { text = Tr["Написать в чат гильдии"], func = function()
                     SendChatMessage(text, "GUILD")
-                    Status("Отправлено в чат гильдии.", true)
+                    Status(Tr["Отправлено в чат гильдии."], true)
                 end },
-                { text = "Написать в канал «Общий»", func = function()
+                { text = Tr["Написать в канал «Общий»"], func = function()
                     local ch = C_ChatInfo and C_ChatInfo.GetGeneralChannelLocalID and C_ChatInfo.GetGeneralChannelLocalID()
                     if type(ch) ~= "number" or ch <= 0 then
-                        Status("Сначала подключитесь к каналу «Общий».", false)
+                        Status(Tr["Сначала подключитесь к каналу «Общий»."], false)
                         return
                     end
                     SendChatMessage(text, "CHANNEL", nil, ch)
-                    Status("Отправлено в «Общий».", true)
+                    Status(Tr["Отправлено в «Общий»."], true)
                 end },
-                { text = "Подставить в рекламу набора", disabled = not (ns.Recruit and ns.Perms.ICan("recruit")), func = function()
+                { text = Tr["Подставить в рекламу набора"], disabled = not (ns.Recruit and ns.Perms.ICan("recruit")), func = function()
                     ns.Recruit.SetAnnouncement(text, function()
-                        Status("Текст подставлен в объявление во вкладке «Набор».", true)
+                        Status(Tr["Текст подставлен в объявление во вкладке «Набор»."], true)
                     end)
                 end },
             })
         end)
         view.arrange = UI.Button(d, 32, 28, nil, "dark", "swords", C.gold)
         view.arrange:SetPoint("RIGHT", view.vacancy, "LEFT", -6, 0)
-        UI.Tooltip(view.arrange, "Расставить рейд по группам",
-            "Переставить игроков рейда в те группы, где они стоят в статике. Нужно быть лидером или помощником рейда.")
+        UI.Tooltip(view.arrange, Tr["Расставить рейд по группам"],
+            Tr["Переставить игроков рейда в те группы, где они стоят в статике. Нужно быть лидером или помощником рейда."])
         view.arrange:SetScript("OnClick", function()
-            Done("Расставляю рейд по группам...", St.ArrangeRaid(view.selected))
+            Done(Tr["Расставляю рейд по группам..."], St.ArrangeRaid(view.selected))
         end)
         view.invite = UI.Button(d, 32, 28, nil, "dark", "person_add", C.green)
         view.invite:SetPoint("RIGHT", view.arrange, "LEFT", -6, 0)
-        UI.Tooltip(view.invite, "Пригласить в рейд", "Пригласить всех игроков статика, кто сейчас в сети, и собрать рейд.")
+        UI.Tooltip(view.invite, Tr["Пригласить в рейд"], Tr["Пригласить всех игроков статика, кто сейчас в сети, и собрать рейд."])
         view.invite:SetScript("OnClick", function()
             local ok, result = St.InviteOnline(view.selected)
-            Result(ok, result, ok and ("Отправлено приглашений: %d."):format(result) or nil)
+            Result(ok, result, ok and (Tr["Отправлено приглашений: %d."]):format(result) or nil)
         end)
 
         -- Groups and reserve
@@ -1058,7 +1059,7 @@ ns.Pages.statics = {
         view.groupsArea = area
         view.groups = {}
         for gi = 1, 8 do
-            local g = GroupBox(area, "Группа " .. gi)
+            local g = GroupBox(area, Tr["Группа "] .. gi)
             for k = 1, 5 do
                 local s = MakeSlot(g, 100)
                 s.index = (gi - 1) * 5 + k
@@ -1067,7 +1068,7 @@ ns.Pages.statics = {
             end
             view.groups[gi] = g
         end
-        local bench = GroupBox(d, "Запас")
+        local bench = GroupBox(d, Tr["Запас"])
         for i = 1, St.BENCH_MAX do
             local s = MakeSlot(bench, 100)
             s.bench = true
@@ -1076,7 +1077,7 @@ ns.Pages.statics = {
         view.bench = bench
         view.emptyBench = Text(bench, 11, C.faint)
         view.emptyBench:SetPoint("TOPLEFT", 8, -22)
-        view.emptyBench:SetText("в запасе никого")
+        view.emptyBench:SetText(Tr["в запасе никого"])
 
         view.status = Text(d, 12, C.dim)
         view.status:SetPoint("BOTTOMLEFT", 12, 36)
@@ -1155,7 +1156,7 @@ local function BuildPopup()
         b:SetScript("OnClick", function()
             if popup.id then
                 local ok, err = St.Respond(popup.id, ns.PlayerName(), a)
-                if not ok then ns.Print(err or "не удалось ответить.") end
+                if not ok then ns.Print(err or Tr["не удалось ответить."]) end
             end
             popup:Hide()
             C_Timer.After(0.5, view.ShowPendingCall)
@@ -1173,8 +1174,8 @@ function view.ShowPendingCall()
     if not popup then BuildPopup() end
     St.MarkPrompted(item.id, item.c)
     popup.id = item.id
-    popup.title:SetText("Сбор статика «" .. item.d.name .. "»")
-    popup.when:SetText((item.c.w ~= "" and item.c.w or "Сбор объявлен") .. (item.d.raid ~= "" and (" |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t " .. item.d.raid) or ""))
+    popup.title:SetText(Tr["Сбор статика «"] .. item.d.name .. "»")
+    popup.when:SetText((item.c.w ~= "" and item.c.w or Tr["Сбор объявлен"]) .. (item.d.raid ~= "" and (" |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t " .. ns.Data.PlaceName(item.d.raid)) or ""))
     popup:Show()
     PlaySound(SOUNDKIT and SOUNDKIT.READY_CHECK or 8960)
 end

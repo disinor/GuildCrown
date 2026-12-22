@@ -5,6 +5,7 @@
 -- checks only grey out buttons the server would refuse anyway.
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local A = {}
 ns.GuildActions = A
@@ -20,9 +21,9 @@ local function Allowed(name)
 end
 
 local function Call(fn, ...)
-    if type(fn) ~= "function" then return false, "Игра не поддерживает это действие." end
+    if type(fn) ~= "function" then return false, Tr["Игра не поддерживает это действие."] end
     local ok = pcall(fn, ...)
-    if not ok then return false, "Игра отклонила действие." end
+    if not ok then return false, Tr["Игра отклонила действие."] end
     return true
 end
 

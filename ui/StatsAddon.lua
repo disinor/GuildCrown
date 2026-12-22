@@ -2,6 +2,7 @@
 -- and the whisper with the link and how to install it.
 
 local _, ns = ...
+local Tr = ns.Tr
 local UI = ns.UI
 local C = UI.C
 local Text = UI.Text
@@ -12,8 +13,8 @@ ns.StatsAddon = V
 
 local ROW_H = 22
 local COLS = {
-    { "Игрок", 6, 170 }, { "Ур.", 182, 28 }, { "Ранг", 216, 120 }, { "В игре", 342, 100 },
-    { "Аддон", 448, 160 }, { "Ссылка", 614, 130 },
+    { Tr["Игрок"], 6, 170 }, { Tr["Ур."], 182, 28 }, { Tr["Ранг"], 216, 120 }, { Tr["В игре"], 342, 100 },
+    { Tr["Аддон"], 448, 160 }, { Tr["Ссылка"], 614, 130 },
 }
 
 local function Status(ok, text)
@@ -24,12 +25,12 @@ end
 local function OpenMenu(m)
     local can, why = A.CanGet(m.name, true)
     UI.ContextMenu(m.name, {
-        { text = "Написать в ЛС", func = function() ns.GuildActions.Whisper(m) end },
-        { text = can and "Отправить ссылку на аддон" or ("Отправить ссылку: " .. why),
+        { text = Tr["Написать в ЛС"], func = function() ns.GuildActions.Whisper(m) end },
+        { text = can and Tr["Отправить ссылку на аддон"] or (Tr["Отправить ссылку: "] .. why),
             disabled = not can or not A.CanSend(),
             func = function()
                 local ok, err = A.Send({ m.name }, true)
-                Status(ok, ok and "Ссылка отправляется." or err)
+                Status(ok, ok and Tr["Ссылка отправляется."] or err)
             end },
     })
 end
@@ -41,25 +42,25 @@ local function FillRow(row, item)
     c[1]:SetTextColor(UI.Unpack(color, m.online and 1 or 0.6))
     c[2]:SetText(m.level)
     c[3]:SetText(m.rank)
-    c[4]:SetText(m.online and "|cff59eb4dв сети|r" or m.lastOnlineText or "")
+    c[4]:SetText(m.online and Tr["|cff59eb4dв сети|r"] or m.lastOnlineText or "")
     if item.state == "online" then
-        c[5]:SetText("|cff59eb4dвключён|r " .. (item.ver or ""))
+        c[5]:SetText(Tr["|cff59eb4dвключён|r "] .. (item.ver or ""))
     elseif item.state == "silent" then
-        c[5]:SetText("|cffff8c33не отвечает|r " .. (item.ver or ""))
+        c[5]:SetText(Tr["|cffff8c33не отвечает|r "] .. (item.ver or ""))
     elseif item.state then
-        c[5]:SetText(("|cffffcc2eесть|r %s"):format(item.ver or ("с " .. date("%d.%m", item.at))))
+        c[5]:SetText((Tr["|cffffcc2eесть|r %s"]):format(item.ver or (Tr["с "] .. date("%d.%m", item.at))))
     else
-        c[5]:SetText("|cfff24030нет|r")
+        c[5]:SetText(Tr["|cfff24030нет|r"])
     end
     local log, got = ns.Whisper.Log(m.name), ns.Sync.Get(A.SENT, m.name)
-    c[6]:SetText(log and log.out and not item.state and "просил не писать"
-        or got and ("отправлена " .. date("%d.%m", got.at)) or "")
+    c[6]:SetText(log and log.out and not item.state and Tr["просил не писать"]
+        or got and (Tr["отправлена "] .. date("%d.%m", got.at)) or "")
 end
 
 function V.Update()
     if not V.list then return end
     local n = A.Counts()
-    local function Of(a, b) return ("%d |cffa39780из %d|r"):format(a, b) end
+    local function Of(a, b) return (Tr["%d |cffa39780из %d|r"]):format(a, b) end
     V.cards.online:SetText(Of(n.usersOnline, n.online))
     V.cards.all:SetText(Of(n.users, n.total))
     V.cards.without:SetText(Of(n.total - n.users, n.total))
@@ -79,7 +80,7 @@ function V.Update()
     end)
     V.list:SetItems(items)
     V.empty:SetShown(#items == 0)
-    V.shown:SetText(("Показано: %d"):format(#items))
+    V.shown:SetText((Tr["Показано: %d"]):format(#items))
     for key, b in pairs(V.filters) do b.sel:SetShown(key == V.filter) end
 
     local can = A.CanSend()
@@ -93,10 +94,10 @@ function V.Update()
     end
     V.save:SetActive(V.dirty and true or false)
     local waiting, targets = A.Waiting(), #A.Targets()
-    V.send:SetLabel(waiting > 0 and ("В очереди: %d"):format(waiting) or ("Отправить всем в сети (%d)"):format(targets))
+    V.send:SetLabel(waiting > 0 and (Tr["В очереди: %d"]):format(waiting) or (Tr["Отправить всем в сети (%d)"]):format(targets))
     V.send:SetActive(waiting == 0 and targets > 0 and cfg.url ~= "" and not V.dirty)
     V.sender:SetText(cfg.auto and not ns.Whisper.ActiveSender()
-        and "Новичкам сейчас никто не отправит: включите Настройки > Автошёпот." or "")
+        and Tr["Новичкам сейчас никто не отправит: включите Настройки > Автошёпот."] or "")
 end
 
 function V.Build(parent, w, h)
@@ -108,9 +109,9 @@ function V.Build(parent, w, h)
     V.cards = {}
     local cw = math.floor((w - 16) / 3)
     for i, c in ipairs({
-        { "online", "Сейчас в сети с аддоном", "Сколько игроков из тех, кто в игре, запустили GuildCrown (включая вас)." },
-        { "all", "С аддоном во всей гильдии", "Вместе с теми, кто не в сети: у кого GuildCrown хоть раз запускался. Список пополняется, когда игроки заходят в игру." },
-        { "without", "Без аддона", "Игроки, у которых GuildCrown ещё ни разу не видели." },
+        { "online", Tr["Сейчас в сети с аддоном"], Tr["Сколько игроков из тех, кто в игре, запустили GuildCrown (включая вас)."] },
+        { "all", Tr["С аддоном во всей гильдии"], Tr["Вместе с теми, кто не в сети: у кого GuildCrown хоть раз запускался. Список пополняется, когда игроки заходят в игру."] },
+        { "without", Tr["Без аддона"], Tr["Игроки, у которых GuildCrown ещё ни разу не видели."] },
     }) do
         local p = UI.Panel(f, cw, 62)
         p:SetPoint("TOPLEFT", (i - 1) * (cw + 8), 0)
@@ -130,7 +131,7 @@ function V.Build(parent, w, h)
     lp:SetPoint("TOPLEFT", 0, -70)
     V.filters = {}
     local x = 8
-    for _, t in ipairs({ { "all", "Все" }, { "with", "С аддоном" }, { "without", "Без аддона" } }) do
+    for _, t in ipairs({ { "all", Tr["Все"] }, { "with", Tr["С аддоном"] }, { "without", Tr["Без аддона"] } }) do
         local b = UI.Button(lp, 110, 22, t[2], "dark")
         b:SetPoint("TOPLEFT", x, -8)
         b.sel = UI.Solid(b, "BORDER", 1, 0.75, 0.3, 0.22)
@@ -148,7 +149,7 @@ function V.Build(parent, w, h)
     V.online:SetPoint("TOPLEFT", x + 8, -10)
     local ol = Text(lp, 13, C.text)
     ol:SetPoint("LEFT", V.online, "RIGHT", 8, 0)
-    ol:SetText("Только в сети")
+    ol:SetText(Tr["Только в сети"])
     V.shown = Text(lp, 11, C.dim)
     V.shown:SetPoint("TOPRIGHT", -12, -14)
     for _, c in ipairs(COLS) do
@@ -171,16 +172,16 @@ function V.Build(parent, w, h)
         end)
         UI.Tooltip(row, function(self) return self.item and self.item.m.name end, function(self)
             local state = self.item and self.item.state
-            local what = state == "online" and "Аддон включён и отвечает."
-                or state == "silent" and "Игрок в сети, аддон у него был, но сейчас не отвечает: выключен, удалён или сломался."
-                or state and "Аддон у игрока есть, но сейчас игрок не в сети или только что зашёл."
-                or "GuildCrown у этого игрока ещё ни разу не видели."
-            return what .. "\n|cff999999Правый клик — написать в ЛС или отправить ссылку на аддон.|r"
+            local what = state == "online" and Tr["Аддон включён и отвечает."]
+                or state == "silent" and Tr["Игрок в сети, аддон у него был, но сейчас не отвечает: выключен, удалён или сломался."]
+                or state and Tr["Аддон у игрока есть, но сейчас игрок не в сети или только что зашёл."]
+                or Tr["GuildCrown у этого игрока ещё ни разу не видели."]
+            return what .. Tr["\n|cff999999Правый клик — написать в ЛС или отправить ссылку на аддон.|r"]
         end)
     end, FillRow)
     V.list:SetPoint("TOPLEFT", 6, -54)
     V.list:SetPoint("RIGHT", -6, 0)
-    V.empty = UI.EmptyText(lp, "Таких игроков нет.", -58)
+    V.empty = UI.EmptyText(lp, Tr["Таких игроков нет."], -58)
 
     local p = UI.Panel(f, w, linkH)
     p:SetPoint("TOPLEFT", 0, -70 - lh - 8)
@@ -196,13 +197,13 @@ function V.Build(parent, w, h)
         V.save:SetActive(true)
         V.send:SetActive(false)
     end
-    Label(-10, "Ссылка")
-    V.url = UI.EditBox(p, w - 112, 26, "где лежит аддон, например приглашение в голосовой чат гильдии")
+    Label(-10, Tr["Ссылка"])
+    V.url = UI.EditBox(p, w - 112, 26, Tr["где лежит аддон, например приглашение в голосовой чат гильдии"])
     V.url:SetPoint("TOPLEFT", 100, -10)
     V.url:HookScript("OnTextChanged", Dirty)
-    UI.Tooltip(V.url, "Ссылка", "В чате игры ссылку нельзя нажать, её перепечатывают вручную: чем она короче, тем лучше.")
-    Label(-42, "Пояснение")
-    V.text = UI.EditBox(p, w - 112, 26, "как поставить аддон")
+    UI.Tooltip(V.url, Tr["Ссылка"], Tr["В чате игры ссылку нельзя нажать, её перепечатывают вручную: чем она короче, тем лучше."])
+    Label(-42, Tr["Пояснение"])
+    V.text = UI.EditBox(p, w - 112, 26, Tr["как поставить аддон"])
     V.text:SetPoint("TOPLEFT", 100, -42)
     V.text:SetMaxLetters(A.TEXT_MAX)
     V.text:HookScript("OnTextChanged", Dirty)
@@ -210,30 +211,30 @@ function V.Build(parent, w, h)
     V.auto:SetPoint("TOPLEFT", 14, -78)
     local al = Text(p, 13, C.text)
     al:SetPoint("LEFT", V.auto, "RIGHT", 8, 0)
-    al:SetText("Сразу писать новичкам без аддона")
+    al:SetText(Tr["Сразу писать новичкам без аддона"])
     V.sender = Text(p, 11, C.red)
     V.sender:SetPoint("LEFT", al, "RIGHT", 12, 0)
-    V.save = UI.Button(p, 130, 28, "Сохранить", "green", "check")
+    V.save = UI.Button(p, 130, 28, Tr["Сохранить"], "green", "check")
     V.save:SetPoint("TOPLEFT", 12, -108)
     V.save:SetScript("OnClick", function()
         local ok, err = A.SaveConfig(V.url:GetText(), V.text:GetText(), V.auto.checked)
         if ok then V.dirty = nil end
-        Status(ok, ok and "Сохранено для всей гильдии." or err)
+        Status(ok, ok and Tr["Сохранено для всей гильдии."] or err)
         V.Update()
     end)
-    V.send = UI.Button(p, 230, 28, "Отправить всем в сети", "gold", "mail", C.gold)
+    V.send = UI.Button(p, 230, 28, Tr["Отправить всем в сети"], "gold", "mail", C.gold)
     V.send:SetPoint("LEFT", V.save, "RIGHT", 6, 0)
     V.send:SetScript("OnClick", function()
         local names = A.Targets()
-        UI.Confirm(("Отправить ссылку на аддон в ЛС игрокам без аддона, которые сейчас в сети? Игроков: %d."):format(#names),
-            "Отправить", function()
+        UI.Confirm((Tr["Отправить ссылку на аддон в ЛС игрокам без аддона, которые сейчас в сети? Игроков: %d."]):format(#names),
+            Tr["Отправить"], function()
                 local ok, err, n = A.Send(names)
-                Status(ok, ok and ("Отправляем, игроков: %d."):format(n) or err)
+                Status(ok, ok and (Tr["Отправляем, игроков: %d."]):format(n) or err)
                 V.Update()
             end)
     end)
-    UI.Tooltip(V.send, "Отправить всем в сети",
-        "ЛС получат игроки без аддона, которые сейчас в игре. Кому ссылку уже отправляли или кто просил не писать — пропускаем.")
+    UI.Tooltip(V.send, Tr["Отправить всем в сети"],
+        Tr["ЛС получат игроки без аддона, которые сейчас в игре. Кому ссылку уже отправляли или кто просил не писать — пропускаем."])
     V.status = Text(p, 12, C.green)
     V.status:SetPoint("LEFT", V.send, "RIGHT", 12, 0)
     V.status:SetPoint("RIGHT", -10, 0)

@@ -3,6 +3,7 @@
 -- guild bank access (see core/GuildControl.lua).
 
 local _, ns = ...
+local Tr = ns.Tr
 local UI = ns.UI
 local C = UI.C
 local Text = UI.Text
@@ -43,7 +44,7 @@ function S.UpdateRanks()
         local h = R.headers[order]
         local r = G.Rank(order)
         h:SetShown(loaded and order <= n and r ~= nil)
-        if r then h:SetText(r.name ~= "" and r.name or ("Ранг " .. order)) end
+        if r then h:SetText(r.name ~= "" and r.name or (Tr["Ранг "] .. order)) end
     end
 
     local rowH = math.max(18, math.min(28, math.floor(R.avail / math.max(1, #flags))))
@@ -65,14 +66,14 @@ function S.UpdateRanks()
     for i = #flags + 1, #R.rows do R.rows[i]:Hide() end
 
     if not IsInGuild() then
-        R.status:SetText("Персонаж не состоит в гильдии.")
+        R.status:SetText(Tr["Персонаж не состоит в гильдии."])
     elseif not G.Available() then
-        R.status:SetText("Этот клиент игры не даёт аддонам читать права рангов.")
+        R.status:SetText(Tr["Этот клиент игры не даёт аддонам читать права рангов."])
     elseif not loaded then
-        R.status:SetText("Игра ещё не прислала права рангов. Откройте вкладку через несколько секунд.")
+        R.status:SetText(Tr["Игра ещё не прислала права рангов. Откройте вкладку через несколько секунд."])
     else
-        R.status:SetText("Только просмотр: игра разрешает менять ранги, их права и доступ к банку гильдии "
-            .. "лишь в своём окне гильдии. Аддонам это запрещено.")
+        R.status:SetText(Tr["Только просмотр: игра разрешает менять ранги, их права и доступ к банку гильдии "]
+            .. Tr["лишь в своём окне гильдии. Аддонам это запрещено."])
     end
 end
 
@@ -80,11 +81,11 @@ function S.BuildRanks(frame)
     local w, h = frame:GetWidth(), frame:GetHeight()
     local p = UI.Panel(frame, w, h - 34)
     p:SetPoint("TOPLEFT", 0, -34)
-    UI.PanelHeader(p, "shield", "Ранги игры")
+    UI.PanelHeader(p, "shield", Tr["Ранги игры"])
     local note = Text(p, 11, C.dim)
     note:SetPoint("TOPRIGHT", -12, -14)
     note:SetJustifyH("RIGHT")
-    note:SetText("Права рангов в самой игре.")
+    note:SetText(Tr["Права рангов в самой игре."])
     R.panel = p
     R.cellW = math.floor((w - 24 - LABEL_W) / G.MAX_RANKS)
     R.avail = p:GetHeight() - 80 - 96
@@ -105,15 +106,15 @@ function S.BuildRanks(frame)
     R.status:SetPoint("RIGHT", -12, 0)
     R.status:SetWordWrap(true)
 
-    local open = UI.Button(p, 300, 28, "Открыть окно гильдии игры", "gold", "shield", C.gold)
+    local open = UI.Button(p, 300, 28, Tr["Открыть окно гильдии игры"], "gold", "shield", C.gold)
     open:SetPoint("BOTTOMLEFT", 12, 12)
     open:SetScript("OnClick", function()
         if not G.OpenGameWindow() then
-            R.status:SetText("Не удалось открыть окно гильдии: откройте его клавишей J или через меню.")
+            R.status:SetText(Tr["Не удалось открыть окно гильдии: откройте его клавишей J или через меню."])
         end
     end)
-    UI.Tooltip(open, "Окно гильдии игры",
-        "Ранги, их права и доступ к банку гильдии глава гильдии меняет там: «Управление гильдией».")
+    UI.Tooltip(open, Tr["Окно гильдии игры"],
+        Tr["Ранги, их права и доступ к банку гильдии глава гильдии меняет там: «Управление гильдией»."])
 end
 
 function S.Reload()

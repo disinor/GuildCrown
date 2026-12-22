@@ -1,6 +1,7 @@
 -- GuildCrown: the "Посещаемость" and "История" tabs of the Рейды page.
 
 local _, ns = ...
+local Tr = ns.Tr
 local UI = ns.UI
 local C = UI.C
 local Text = UI.Text
@@ -38,7 +39,7 @@ local function PeriodPicker(parent, onChange)
     local p = { days = 30 }
     local items = {}
     for _, per in ipairs(A.PERIODS) do items[#items + 1] = { value = per.days, text = per.text } end
-    items[#items + 1] = { value = -1, text = "Свой период" }
+    items[#items + 1] = { value = -1, text = Tr["Свой период"] }
     p.drop = UI.Dropdown(parent, 140, 26, function(v)
         p.days = v
         p.from:SetShown(v == -1)
@@ -48,12 +49,12 @@ local function PeriodPicker(parent, onChange)
     end)
     p.drop:SetItems(items)
     p.drop:SetValue(30)
-    p.from = UI.EditBox(parent, 80, 26, "дд.мм")
+    p.from = UI.EditBox(parent, 80, 26, Tr["дд.мм"])
     p.from:SetPoint("LEFT", p.drop, "RIGHT", 6, 0)
     p.dash = Text(parent, 13, C.dim)
     p.dash:SetPoint("LEFT", p.from, "RIGHT", 4, 0)
     p.dash:SetText("—")
-    p.to = UI.EditBox(parent, 80, 26, "дд.мм")
+    p.to = UI.EditBox(parent, 80, 26, Tr["дд.мм"])
     p.to:SetPoint("LEFT", p.dash, "RIGHT", 4, 0)
     for _, box in ipairs({ p.from, p.to }) do
         box:Hide()
@@ -71,7 +72,7 @@ local function PeriodPicker(parent, onChange)
         local from, to = ParseDay(self.from:GetText()), ParseDay(self.to:GetText(), true)
         if self.to:GetText():match("^%s*$") then to = math.huge end
         if not from or not to or from > to then return nil end
-        return from, to, ("%s - %s"):format(date("%d.%m.%Y", from), to == math.huge and "сегодня" or date("%d.%m.%Y", to))
+        return from, to, ("%s - %s"):format(date("%d.%m.%Y", from), to == math.huge and Tr["сегодня"] or date("%d.%m.%Y", to))
     end
     return p
 end
@@ -83,15 +84,15 @@ end
 local att = { sort = "raidPct", desc = true }
 
 local COLUMNS = {
-    { key = "name", text = "Игрок", x = 8, w = 180 },
-    { key = "raids", text = "Рейды", x = 190, w = 60, tip = "Посещено из рейдов, которые касались игрока: был, стоял в резерве или состоит в статике рейда." },
-    { key = "raidPct", text = "% рейдов", x = 252, w = 70, tip = "Доля рейдов, где игрок пробыл не меньше порога из правил." },
-    { key = "timePct", text = "% времени", x = 324, w = 76, tip = "Доля времени рейдов, которое игрок был в рейде." },
-    { key = "bossPct", text = "% боссов", x = 402, w = 70, tip = "Доля убитых боссов, при которых игрок был в рейде." },
-    { key = "late", text = "Опозд.", x = 474, w = 56, tip = "Сколько раз пришёл позже допустимого." },
-    { key = "early", text = "Раньше", x = 532, w = 56, tip = "Сколько раз ушёл раньше конца рейда." },
-    { key = "bench", text = "Резерв", x = 590, w = 56, tip = "Сколько раз стоял в резерве." },
-    { key = "excused", text = "Уваж.", x = 648, w = 50, tip = "Пропуски по уважительной причине: в процентах не учитываются." },
+    { key = "name", text = Tr["Игрок"], x = 8, w = 180 },
+    { key = "raids", text = Tr["Рейды"], x = 190, w = 60, tip = Tr["Посещено из рейдов, которые касались игрока: был, стоял в резерве или состоит в статике рейда."] },
+    { key = "raidPct", text = Tr["% рейдов"], x = 252, w = 70, tip = Tr["Доля рейдов, где игрок пробыл не меньше порога из правил."] },
+    { key = "timePct", text = Tr["% времени"], x = 324, w = 76, tip = Tr["Доля времени рейдов, которое игрок был в рейде."] },
+    { key = "bossPct", text = Tr["% боссов"], x = 402, w = 70, tip = Tr["Доля убитых боссов, при которых игрок был в рейде."] },
+    { key = "late", text = Tr["Опозд."], x = 474, w = 56, tip = Tr["Сколько раз пришёл позже допустимого."] },
+    { key = "early", text = Tr["Раньше"], x = 532, w = 56, tip = Tr["Сколько раз ушёл раньше конца рейда."] },
+    { key = "bench", text = Tr["Резерв"], x = 590, w = 56, tip = Tr["Сколько раз стоял в резерве."] },
+    { key = "excused", text = Tr["Уваж."], x = 648, w = 50, tip = Tr["Пропуски по уважительной причине: в процентах не учитываются."] },
 }
 
 local function Status(text, good)
@@ -145,7 +146,7 @@ function att.Refresh()
     local from, to, label = att.period:Range()
     if not from then
         att.list:SetItems({})
-        att.summary:SetText("Укажите период: с какого и по какое число, например 01.12 и 20.12.")
+        att.summary:SetText(Tr["Укажите период: с какого и по какое число, например 01.12 и 20.12."])
         return
     end
     local rows, count = A.Summary(from, to)
@@ -163,11 +164,11 @@ function att.Refresh()
     att.rows, att.count, att.label = rows, count, label
     att.list:SetItems(rows)
     att.empty:SetShown(#rows == 0)
-    att.empty:SetText(count == 0 and "За этот период завершённых рейдов нет." or "Нет игроков для показа.")
+    att.empty:SetText(count == 0 and Tr["За этот период завершённых рейдов нет."] or Tr["Нет игроков для показа."])
     local r = A.Rules()
-    att.summary:SetText(("Рейдов: %d.  Рейд засчитан, если игрок был в нём от %d%% времени; опоздание - позже %d мин; "
-        .. "резерв %s."):format(count, r.share, r.late, r.bench and "засчитывается" or "не засчитывается")
-        .. (all and "" or "  Вы видите только свою посещаемость."))
+    att.summary:SetText((Tr["Рейдов: %d.  Рейд засчитан, если игрок был в нём от %d%% времени; опоздание - позже %d мин; "]
+        .. Tr["резерв %s."]):format(count, r.share, r.late, r.bench and Tr["засчитывается"] or Tr["не засчитывается"])
+        .. (all and "" or Tr["  Вы видите только свою посещаемость."]))
     att.rulesBtn:SetShown(A.CanEditRules())
     att.guildBtn:SetShown(all)
     UpdateHeaders()
@@ -178,7 +179,7 @@ local function RulesFrame(parent)
     f:SetPoint("TOP", 0, -70)
     f:SetFrameLevel(parent:GetFrameLevel() + 40)
     f:EnableMouse(true)
-    UI.PanelHeader(f, "gear", "Правила посещаемости")
+    UI.PanelHeader(f, "gear", Tr["Правила посещаемости"])
     local rules = {}
     local function Row(y, label, items, key)
         local t = Text(f, 13, C.dim)
@@ -194,9 +195,9 @@ local function RulesFrame(parent)
         for _, v in ipairs(list) do out[#out + 1] = { value = v, text = v .. suffix } end
         return out
     end
-    local share = Row(-50, "Рейд засчитан от доли времени", Items({ 10, 25, 50, 75, 90, 100 }, "%"), "share")
-    local late = Row(-84, "Опоздание - позже начала на", Items({ 0, 5, 10, 15, 20, 30, 45, 60 }, " мин"), "late")
-    local early = Row(-118, "Ранний уход - раньше конца на", Items({ 0, 5, 10, 15, 20, 30, 45, 60 }, " мин"), "early")
+    local share = Row(-50, Tr["Рейд засчитан от доли времени"], Items({ 10, 25, 50, 75, 90, 100 }, "%"), "share")
+    local late = Row(-84, Tr["Опоздание - позже начала на"], Items({ 0, 5, 10, 15, 20, 30, 45, 60 }, Tr[" мин"]), "late")
+    local early = Row(-118, Tr["Ранний уход - раньше конца на"], Items({ 0, 5, 10, 15, 20, 30, 45, 60 }, Tr[" мин"]), "early")
     local function Check(y, label, key)
         local c = UI.Check(f, 20, function(v) rules[key] = v end)
         c:SetPoint("TOPLEFT", 16, y)
@@ -205,17 +206,17 @@ local function RulesFrame(parent)
         t:SetText(label)
         return c
     end
-    local bench = Check(-154, "Резерв засчитывается как присутствие", "bench")
-    local excused = Check(-180, "Уважительные пропуски не учитываются", "excused")
-    local save = UI.Button(f, 150, 28, "Сохранить", "green", "check")
+    local bench = Check(-154, Tr["Резерв засчитывается как присутствие"], "bench")
+    local excused = Check(-180, Tr["Уважительные пропуски не учитываются"], "excused")
+    local save = UI.Button(f, 150, 28, Tr["Сохранить"], "green", "check")
     save:SetPoint("BOTTOMLEFT", 16, 14)
-    local close = UI.Button(f, 120, 28, "Отмена", "dark", "close")
+    local close = UI.Button(f, 120, 28, Tr["Отмена"], "dark", "close")
     close:SetPoint("LEFT", save, "RIGHT", 8, 0)
     close:SetScript("OnClick", function() f:Hide() end)
     save:SetScript("OnClick", function()
         local ok, err = A.SaveRules(rules)
         f:Hide()
-        if ok then Status("Правила сохранены и разосланы гильдии.", true) else Status(err or "Не получилось.") end
+        if ok then Status(Tr["Правила сохранены и разосланы гильдии."], true) else Status(err or Tr["Не получилось."]) end
         att.Refresh()
     end)
     function f:Open()
@@ -238,24 +239,24 @@ ns.RaidTabs.attendance = {
         panel:SetPoint("TOPLEFT", 0, -38)
         att.period = PeriodPicker(panel, function() att.Refresh() end)
         att.period.drop:SetPoint("TOPLEFT", 12, -10)
-        att.export = UI.Button(panel, 100, 26, "Экспорт", "dark")
+        att.export = UI.Button(panel, 100, 26, Tr["Экспорт"], "dark")
         att.export:SetPoint("TOPRIGHT", -12, -10)
         att.export:SetScript("OnClick", function()
-            UI.CopyWindow("Посещаемость", H.SummaryText(att.rows or {}, att.count or 0,
-                "Посещаемость рейдов, " .. (att.label or "")))
+            UI.CopyWindow(Tr["Посещаемость"], H.SummaryText(att.rows or {}, att.count or 0,
+                Tr["Посещаемость рейдов, "] .. (att.label or "")))
         end)
-        att.rulesBtn = UI.Button(panel, 110, 26, "Правила", "dark", "gear")
+        att.rulesBtn = UI.Button(panel, 110, 26, Tr["Правила"], "dark", "gear")
         att.rulesBtn:SetPoint("RIGHT", att.export, "LEFT", -6, 0)
         att.rulesBtn:SetScript("OnClick", function() att.rules:Open() end)
-        att.guildBtn = UI.Button(panel, 150, 26, "Только гильдия", "dark")
+        att.guildBtn = UI.Button(panel, 150, 26, Tr["Только гильдия"], "dark")
         att.guildBtn:SetPoint("RIGHT", att.rulesBtn, "LEFT", -6, 0)
         att.onlyGuild = true
         att.guildBtn:SetScript("OnClick", function(self)
             att.onlyGuild = not att.onlyGuild
-            self:SetLabel(att.onlyGuild and "Только гильдия" or "Все игроки")
+            self:SetLabel(att.onlyGuild and Tr["Только гильдия"] or Tr["Все игроки"])
             att.Refresh()
         end)
-        UI.Tooltip(att.guildBtn, "Кого показывать", "Только гильдия: без случайных игроков и гостей. Все игроки: все, кто был в рейдах.\nКлик: переключить.")
+        UI.Tooltip(att.guildBtn, Tr["Кого показывать"], Tr["Только гильдия: без случайных игроков и гостей. Все игроки: все, кто был в рейдах.\nКлик: переключить."])
 
         att.summary = Text(panel, 11, C.dim)
         att.summary:SetPoint("TOPLEFT", 12, -44)
@@ -275,7 +276,7 @@ ns.RaidTabs.attendance = {
                 else att.sort, att.desc = col.key, col.key ~= "name" end
                 att.Refresh()
             end)
-            if col.tip then UI.Tooltip(b, col.text, col.tip .. "\nКлик: сортировать.") end
+            if col.tip then UI.Tooltip(b, col.text, col.tip .. Tr["\nКлик: сортировать."]) end
             att.headers[col.key] = b
         end
         local rows = math.max(5, math.floor((h - 38 - 130) / 22))
@@ -295,7 +296,7 @@ ns.RaidTabs.attendance = {
             UI.Tooltip(row, function(self) return self.p and self.p.name end, function(self)
                 local p = self.p
                 if not p then return nil end
-                return ("Был в рейдах %d из %d, %s в рейде.\nБоссов: %d из %d.\nКлик: рейды игрока в истории.")
+                return (Tr["Был в рейдах %d из %d, %s в рейде.\nБоссов: %d из %d.\nКлик: рейды игрока в истории."])
                     :format(p.attended, p.raids, H.Dur(p.sec), p.kills, p.killsTotal)
             end)
         end, FillAtt)
@@ -326,7 +327,7 @@ local function FillHist(row, item)
     local raid = d.m ~= 0 and ns.Data.Raid(d.m)
     row.date:SetText(date("%d.%m %H:%M", d.t0))
     row.name:SetText(d.n)
-    row.zone:SetText(d.z ~= "" and d.z or "-")
+    row.zone:SetText(d.z ~= "" and ns.Data.PlaceName(d.z) or "-")
     row.dur:SetText(H.Dur(ns.Raids.Duration(d)))
     row.people:SetText(count)
     row.bosses:SetText(H.Kills(d) .. (raid and ("/" .. #raid.bosses) or ""))
@@ -335,8 +336,8 @@ local function FillHist(row, item)
         local sec = ns.Raids.Presence(d, mine)
         local total = ns.Raids.Duration(d)
         local share = total > 0 and sec / total or 0
-        row.mine:SetText(ns.Raids.IsExcused(d, mine) and Colored("уваж.", C.dim)
-            or (sec == 0 and ns.Raids.IsBench(d, mine)) and Colored("резерв", C.text)
+        row.mine:SetText(ns.Raids.IsExcused(d, mine) and Colored(Tr["уваж."], C.dim)
+            or (sec == 0 and ns.Raids.IsBench(d, mine)) and Colored(Tr["резерв"], C.text)
             or Colored(math.floor(share * 100 + 0.5) .. "%", PctColor(share)))
     else
         row.mine:SetText("")
@@ -356,7 +357,7 @@ function hist.Refresh()
     local from, to, label = hist.period:Range()
     if not from then
         hist.list:SetItems({})
-        hist.count:SetText("Укажите период.")
+        hist.count:SetText(Tr["Укажите период."])
         return
     end
     local f = hist.filter
@@ -365,11 +366,11 @@ function hist.Refresh()
     local maps, statics, players, seenM, seenS, seenP = {}, {}, {}, {}, {}, {}
     for _, item in ipairs(inPeriod) do
         local d = item.d
-        if not seenM[d.m] then seenM[d.m] = true maps[#maps + 1] = { value = d.m, text = d.z ~= "" and d.z or "Другое" } end
+        if not seenM[d.m] then seenM[d.m] = true maps[#maps + 1] = { value = d.m, text = d.z ~= "" and ns.Data.PlaceName(d.z) or Tr["Другое"] } end
         if d.s and not seenS[d.s] then
             seenS[d.s] = true
             local st = ns.Statics.Get(d.s)
-            statics[#statics + 1] = { value = d.s, text = st and st.name or "удалённый статик" }
+            statics[#statics + 1] = { value = d.s, text = st and st.name or Tr["удалённый статик"] }
         end
         for _, name in ipairs(ns.Raids.People(d)) do
             if not seenP[name] then seenP[name] = true players[#players + 1] = { value = name, text = name } end
@@ -377,12 +378,12 @@ function hist.Refresh()
     end
     if not A.CanSeeAll() then players = { { value = ns.PlayerName(), text = ns.PlayerName() } } end
     table.sort(players, function(a, b) return a.text < b.text end)
-    hist.mapDrop:SetItems(Items(maps, "Все рейды"))
-    hist.staticDrop:SetItems(Items(statics, "Все статики"))
-    hist.playerDrop:SetItems(Items(players, "Все игроки"))
+    hist.mapDrop:SetItems(Items(maps, Tr["Все рейды"]))
+    hist.staticDrop:SetItems(Items(statics, Tr["Все статики"]))
+    hist.playerDrop:SetItems(Items(players, Tr["Все игроки"]))
     local bosses = {}
     for _, b in ipairs(H.Bosses(inPeriod)) do bosses[#bosses + 1] = { value = b.id, text = b.name } end
-    hist.bossDrop:SetItems(Items(bosses, "Все боссы"))
+    hist.bossDrop:SetItems(Items(bosses, Tr["Все боссы"]))
     hist.mapDrop:SetValue(f.map or "")
     hist.staticDrop:SetValue(f.static or "")
     hist.playerDrop:SetValue(f.player or "")
@@ -391,11 +392,11 @@ function hist.Refresh()
     local list = H.List(from, to, f)
     hist.items, hist.label = list, label
     hist.list:SetItems(list)
-    hist.mineHead:SetText(f.player and "Игрок" or "")
+    hist.mineHead:SetText(f.player and Tr["Игрок"] or "")
     hist.empty:SetShown(#list == 0)
     local total = 0
     for _, item in ipairs(list) do total = total + ns.Raids.Duration(item.d) end
-    hist.count:SetText(("Рейдов: %d, в сумме %s."):format(#list, H.Dur(total)))
+    hist.count:SetText((Tr["Рейдов: %d, в сумме %s."]):format(#list, H.Dur(total)))
 end
 
 ns.RaidTabs.history = {
@@ -419,22 +420,22 @@ ns.RaidTabs.history = {
         hist.playerDrop:SetPoint("LEFT", hist.staticDrop, "RIGHT", 6, 0)
         hist.bossDrop = Filter("boss", 170)
         hist.bossDrop:SetPoint("LEFT", hist.playerDrop, "RIGHT", 6, 0)
-        hist.export = UI.Button(panel, 100, 26, "Экспорт", "dark")
+        hist.export = UI.Button(panel, 100, 26, Tr["Экспорт"], "dark")
         hist.export:SetPoint("TOPRIGHT", -12, -10)
         hist.export:SetScript("OnClick", function()
-            local title = "Журнал рейдов, " .. (hist.label or "")
-            if hist.filter.player then title = title .. ", игрок " .. hist.filter.player end
-            UI.CopyWindow("Журнал рейдов", H.ListText(hist.items or {}, title))
+            local title = Tr["Журнал рейдов, "] .. (hist.label or "")
+            if hist.filter.player then title = title .. Tr[", игрок "] .. hist.filter.player end
+            UI.CopyWindow(Tr["Журнал рейдов"], H.ListText(hist.items or {}, title))
         end)
-        hist.reset = UI.Button(panel, 130, 26, "Сбросить", "dark", "refresh")
+        hist.reset = UI.Button(panel, 130, 26, Tr["Сбросить"], "dark", "refresh")
         hist.reset:SetPoint("RIGHT", hist.export, "LEFT", -6, 0)
         hist.reset:SetScript("OnClick", function()
             hist.filter = {}
             hist.Refresh()
         end)
 
-        local cols = { { "Дата", 8 }, { "Название", 96 }, { "Рейд", 290 }, { "Длит.", 430 }, { "Игроков", 520 },
-            { "Боссы", 586 } }
+        local cols = { { Tr["Дата"], 8 }, { Tr["Название"], 96 }, { Tr["Рейд"], 290 }, { Tr["Длит."], 430 }, { Tr["Игроков"], 520 },
+            { Tr["Боссы"], 586 } }
         for _, c in ipairs(cols) do
             local t = Text(panel, 11, C.gold)
             t:SetPoint("TOPLEFT", c[2], -80)
@@ -465,13 +466,13 @@ ns.RaidTabs.history = {
             UI.Tooltip(row, function(self) return self.item and self.item.d.n end, function(self)
                 if not self.item then return nil end
                 local d = self.item.d
-                return ("Лидер: %s\n%s - %s\nКлик: открыть карточку рейда."):format(d.lead,
+                return (Tr["Лидер: %s\n%s - %s\nКлик: открыть карточку рейда."]):format(d.lead,
                     date("%d.%m.%Y %H:%M", d.t0), date("%H:%M", d.t1))
             end)
         end, FillHist)
         hist.list:SetPoint("TOPLEFT", 4, -100)
         hist.list:SetPoint("RIGHT", -4, 0)
-        hist.empty = UI.EmptyText(panel, "Рейдов по этим условиям нет.", -140)
+        hist.empty = UI.EmptyText(panel, Tr["Рейдов по этим условиям нет."], -140)
         hist.count = Text(panel, 12, C.dim)
         hist.count:SetPoint("BOTTOMLEFT", 12, 10)
     end,

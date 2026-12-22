@@ -1,6 +1,7 @@
 -- GuildCrown loot windows: the master looter's table and the players' answer window.
 
 local _, ns = ...
+local Tr = ns.Tr
 local UI = ns.UI
 local C = UI.C
 local Text = UI.Text
@@ -40,7 +41,7 @@ local function Movable(f)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
 end
 
-L.ANSWER_TEXT = { roll = "ролл", none = "без ответа" }
+L.ANSWER_TEXT = { roll = Tr["ролл"], none = Tr["без ответа"] }
 for _, r in ipairs(P.RESPONSES) do L.ANSWER_TEXT[r.key] = r.text end
 
 ---------------------------------------------------------------------------
@@ -51,7 +52,7 @@ local ml = {}
 local W, H = 620, 470
 
 local STATE_TEXT = {
-    open = "идёт", closed = "время вышло", giving = "выдаётся...", given = "выдан", cancel = "отменён",
+    open = Tr["идёт"], closed = Tr["время вышло"], giving = Tr["выдаётся..."], given = Tr["выдан"], cancel = Tr["отменён"],
 }
 
 -- Loot-window items not up yet, then rolls: { link, slot, roll }.
@@ -76,16 +77,16 @@ local function FillItem(row, item)
     row.sel:SetShown(roll ~= nil and roll.id == ml.selected)
     row.start:SetShown(roll == nil)
     if roll then
-        local left = roll.st == "open" and (" " .. math.max(0, roll.ends - ns.Now()) .. " с") or ""
+        local left = roll.st == "open" and (" " .. math.max(0, roll.ends - ns.Now()) .. Tr[" с"]) or ""
         local state = STATE_TEXT[roll.st] .. left
         if roll.st == "given" then state = state .. ": " .. (roll.winner or "") end
-        if roll.failed and roll.st == "closed" then state = Colored("не выдан, повторите", C.red) end
-        row.state:SetText(("%s  |  ответов %d"):format(state, roll.n))
-        row.gp:SetText(roll.gp and (roll.gp .. " GP") or Colored("цена?", C.red))
+        if roll.failed and roll.st == "closed" then state = Colored(Tr["не выдан, повторите"], C.red) end
+        row.state:SetText((Tr["%s  |  ответов %d"]):format(state, roll.n))
+        row.gp:SetText(roll.gp and (roll.gp .. " GP") or Colored(Tr["цена?"], C.red))
     else
         local gp, src = P.Price(item.link)
-        row.state:SetText(Colored("ещё не разыгрывался", C.dim))
-        row.gp:SetText(gp and (gp .. " GP" .. (src == "own" and "" or "")) or Colored("цена?", C.faint))
+        row.state:SetText(Colored(Tr["ещё не разыгрывался"], C.dim))
+        row.gp:SetText(gp and (gp .. " GP" .. (src == "own" and "" or "")) or Colored(Tr["цена?"], C.faint))
     end
 end
 
@@ -136,16 +137,16 @@ function ml.Refresh()
     ml.cancel:SetShown(active)
     ml.reason:SetShown(active and pick ~= nil and pick ~= top)
     ml.reasonLabel:SetShown(ml.reason:IsShown())
-    ml.give:SetLabel(pick and ("Отдать: " .. pick) or "Отдать")
+    ml.give:SetLabel(pick and (Tr["Отдать: "] .. pick) or Tr["Отдать"])
     ml.give:SetActive(pick ~= nil and roll.slot ~= nil)
     ml.byHand:SetActive(pick ~= nil)
     ml.price:SetShown(active)
     ml.priceSet:SetShown(active)
     if not ml.price:HasFocus() then ml.price:SetText(roll.gp and tostring(roll.gp) or "") end
-    local src = roll.src == "own" and "своя цена гильдии" or roll.src == "formula" and "по формуле"
-        or roll.src == "manual" and "задана вручную" or Colored("цена не известна: задайте её", C.red)
+    local src = roll.src == "own" and Tr["своя цена гильдии"] or roll.src == "formula" and Tr["по формуле"]
+        or roll.src == "manual" and Tr["задана вручную"] or Colored(Tr["цена не известна: задайте её"], C.red)
     ml.priceNote:SetText(src)
-    local boss = roll.bossName and ("  |  босс: " .. roll.bossName) or ""
+    local boss = roll.bossName and (Tr["  |  босс: "] .. roll.bossName) or ""
     ml.title:SetText(roll.link .. boss)
 end
 
@@ -159,19 +160,19 @@ local function GiveTo(byHand)
     if not roll then return end
     local name = ml.pick or L.Top(roll.id)
     if not name then
-        Status("Никто не захотел предмет: отмените розыгрыш или отдайте его в окне добычи сами.")
+        Status(Tr["Никто не захотел предмет: отмените розыгрыш или отдайте его в окне добычи сами."])
         return
     end
-    local text = byHand and ("Отметить, что %s уже получил %s? Будет начислен GP."):format(name, roll.link)
-        or ("Отдать %s игроку %s?"):format(roll.link, name)
-    UI.Confirm(text, byHand and "Получил" or "Отдать", function()
+    local text = byHand and (Tr["Отметить, что %s уже получил %s? Будет начислен GP."]):format(name, roll.link)
+        or (Tr["Отдать %s игроку %s?"]):format(roll.link, name)
+    UI.Confirm(text, byHand and Tr["Получил"] or Tr["Отдать"], function()
         local ok, err = L.Award(roll.id, name, ml.reason:GetText(), byHand)
         if ok then
             ml.reason:SetText("")
             ml.pick = nil
-            Status(byHand and "Записано, GP начислен." or "Отдаю. GP будет начислен, когда игра передаст предмет.", true)
+            Status(byHand and Tr["Записано, GP начислен."] or Tr["Отдаю. GP будет начислен, когда игра передаст предмет."], true)
         else
-            Status(err or "Не получилось.")
+            Status(err or Tr["Не получилось."])
         end
         ml.Refresh()
     end)
@@ -182,7 +183,7 @@ local function BuildML()
     f:SetPoint("CENTER", 0, 60)
     Movable(f)
     ml.frame = f
-    UI.PanelHeader(f, "crown", "Розыгрыш лута")
+    UI.PanelHeader(f, "crown", Tr["Розыгрыш лута"])
     local close = UI.Button(f, 24, 24, nil, "dark", "close")
     close:SetPoint("TOPRIGHT", -8, -8)
     close:SetScript("OnClick", function() f:Hide() end)
@@ -203,7 +204,7 @@ local function BuildML()
         row.state:SetPoint("BOTTOMLEFT", 42, 5)
         row.gp = Text(row, 12, C.gold)
         row.gp:SetPoint("RIGHT", -120, 0)
-        row.start = UI.Button(row, 106, 24, "Разыграть", "gold")
+        row.start = UI.Button(row, 106, 24, Tr["Разыграть"], "gold")
         row.start:SetPoint("RIGHT", -6, 0)
         row.start:SetScript("OnClick", function()
             local item = row.item
@@ -211,7 +212,7 @@ local function BuildML()
             local ok, err, id = L.Start(item.link, item.slot)
             if ok then
                 ml.selected, ml.pick = id, nil
-                Status("Розыгрыш начат.", true)
+                Status(Tr["Розыгрыш начат."], true)
             else
                 Status(err)
             end
@@ -227,7 +228,7 @@ local function BuildML()
     end, FillItem)
     ml.items:SetPoint("TOPLEFT", 6, -44)
     ml.items:SetPoint("RIGHT", -6, 0)
-    ml.empty = UI.EmptyText(f, "Откройте добычу с босса: здесь появятся предметы для розыгрыша.", -80)
+    ml.empty = UI.EmptyText(f, Tr["Откройте добычу с босса: здесь появятся предметы для розыгрыша."], -80)
 
     local d = CreateFrame("Frame", nil, f)
     d:SetPoint("TOPLEFT", 0, -208)
@@ -241,22 +242,22 @@ local function BuildML()
     ml.title:SetJustifyH("LEFT")
     local pl = Text(d, 12, C.dim)
     pl:SetPoint("TOPLEFT", 12, -32)
-    pl:SetText("Цена GP")
+    pl:SetText(Tr["Цена GP"])
     ml.price = UI.EditBox(d, 70, 22, "")
     ml.price:SetPoint("TOPLEFT", 80, -28)
     ml.price:SetMaxLetters(6)
-    ml.priceSet = UI.Button(d, 80, 22, "Задать", "dark")
+    ml.priceSet = UI.Button(d, 80, 22, Tr["Задать"], "dark")
     ml.priceSet:SetPoint("LEFT", ml.price, "RIGHT", 6, 0)
     ml.priceSet:SetScript("OnClick", function()
         local ok, err = L.SetRollPrice(ml.selected, ml.price:GetText())
         ml.price:ClearFocus()
-        if ok then Status("Цена обновлена, игроки увидят новую.", true) else Status(err) end
+        if ok then Status(Tr["Цена обновлена, игроки увидят новую."], true) else Status(err) end
         ml.Refresh()
     end)
     ml.priceNote = Text(d, 11, C.dim)
     ml.priceNote:SetPoint("LEFT", ml.priceSet, "RIGHT", 8, 0)
 
-    local cols = { { "Игрок", 8 }, { "Ответ", 200, "ANSWER" }, { "PR", 270, "PR" }, { "Ролл", 330, "ROLL" }, { "GP", 380, "COST" } }
+    local cols = { { Tr["Игрок"], 8 }, { Tr["Ответ"], 200, "ANSWER" }, { "PR", 270, "PR" }, { Tr["Ролл"], 330, "ROLL" }, { "GP", 380, "COST" } }
     for _, c in ipairs(cols) do
         local t = Text(d, 11, C.gold)
         t:SetPoint("TOPLEFT", 6 + c[2], -58)
@@ -284,36 +285,36 @@ local function BuildML()
         UI.Tooltip(row, function(self) return self.c and self.c.name end, function(self)
             local c = self.c
             if not c then return nil end
-            local lines = { ("Ответ: %s, PR %.3f, EP %s"):format(L.ANSWER_TEXT[c.r] or c.r, c.pr, ns.EPGP.Num(c.ep)) }
-            if c.below then lines[#lines + 1] = "EP ниже минимума." end
-            if c.eq and #c.eq > 0 then lines[#lines + 1] = "Сейчас носит: " .. table.concat(c.eq, ", ") end
-            lines[#lines + 1] = "Клик: выбрать этого игрока."
+            local lines = { (Tr["Ответ: %s, PR %.3f, EP %s"]):format(L.ANSWER_TEXT[c.r] or c.r, c.pr, ns.EPGP.Num(c.ep)) }
+            if c.below then lines[#lines + 1] = Tr["EP ниже минимума."] end
+            if c.eq and #c.eq > 0 then lines[#lines + 1] = Tr["Сейчас носит: "] .. table.concat(c.eq, ", ") end
+            lines[#lines + 1] = Tr["Клик: выбрать этого игрока."]
             return table.concat(lines, "\n")
         end)
     end, FillCand)
     ml.cands:SetPoint("TOPLEFT", 4, -76)
     ml.cands:SetPoint("RIGHT", -4, 0)
-    ml.noCands = UI.EmptyText(d, "Ответов пока нет.", -100)
+    ml.noCands = UI.EmptyText(d, Tr["Ответов пока нет."], -100)
 
     ml.reasonLabel = Text(d, 12, C.dim)
     ml.reasonLabel:SetPoint("BOTTOMLEFT", 12, 82)
-    ml.reasonLabel:SetText("Причина")
-    ml.reason = UI.EditBox(d, 300, 22, "почему не первому в очереди")
+    ml.reasonLabel:SetText(Tr["Причина"])
+    ml.reason = UI.EditBox(d, 300, 22, Tr["почему не первому в очереди"])
     ml.reason:SetPoint("LEFT", ml.reasonLabel, "RIGHT", 8, 0)
     ml.reason:SetMaxLetters(120)
-    ml.give = UI.Button(d, 230, 28, "Отдать", "green", "check")
+    ml.give = UI.Button(d, 230, 28, Tr["Отдать"], "green", "check")
     ml.give:SetPoint("BOTTOMLEFT", 12, 44)
     ml.give:SetScript("OnClick", function() GiveTo(false) end)
-    UI.Tooltip(ml.give, "Отдать", "Игра передаст предмет из окна добычи. GP начислится, когда предмет уйдёт.")
-    ml.byHand = UI.Button(d, 150, 28, "Передал сам", "dark")
+    UI.Tooltip(ml.give, Tr["Отдать"], Tr["Игра передаст предмет из окна добычи. GP начислится, когда предмет уйдёт."])
+    ml.byHand = UI.Button(d, 150, 28, Tr["Передал сам"], "dark")
     ml.byHand:SetPoint("LEFT", ml.give, "RIGHT", 6, 0)
     ml.byHand:SetScript("OnClick", function() GiveTo(true) end)
-    UI.Tooltip(ml.byHand, "Передал сам", "Предмет уже у игрока (обменом или ещё как-то): записать и начислить GP.")
-    ml.cancel = UI.Button(d, 120, 28, "Отменить", "danger", "close")
+    UI.Tooltip(ml.byHand, Tr["Передал сам"], Tr["Предмет уже у игрока (обменом или ещё как-то): записать и начислить GP."])
+    ml.cancel = UI.Button(d, 120, 28, Tr["Отменить"], "danger", "close")
     ml.cancel:SetPoint("LEFT", ml.byHand, "RIGHT", 6, 0)
     ml.cancel:SetScript("OnClick", function()
         local ok, err = L.Cancel(ml.selected)
-        if ok then Status("Розыгрыш отменён.", true) else Status(err) end
+        if ok then Status(Tr["Розыгрыш отменён."], true) else Status(err) end
         ml.selected = nil
         ml.Refresh()
     end)
@@ -375,7 +376,7 @@ local function BuildRow(i)
             local cost = row.inc and row.inc.c[r.key] or 0
             local what = UI.Explain(r.key:upper())
             if r.key == "pass" then return what end
-            return what .. ("\n\nЕсли отдадут вам: %d GP."):format(cost)
+            return what .. (Tr["\n\nЕсли отдадут вам: %d GP."]):format(cost)
         end)
         row.buttons[r.key] = b
     end
@@ -397,13 +398,13 @@ function pop.Refresh()
         icon:SetPoint("TOPLEFT", 12, -10)
         local title = Text(f, 15, C.gold, UI.TITLE_FONT)
         title:SetPoint("LEFT", icon, "RIGHT", 8, 0)
-        title:SetText("Розыгрыш лута")
-        UI.HelpText(title, "Розыгрыш лута",
-            "Мастер-лутер разыгрывает предмет. Выберите, насколько он вам нужен: от ответа зависит место в очереди и сколько GP вы получите. Наведите на кнопку, чтобы увидеть, что она значит.")
+        title:SetText(Tr["Розыгрыш лута"])
+        UI.HelpText(title, Tr["Розыгрыш лута"],
+            Tr["Мастер-лутер разыгрывает предмет. Выберите, насколько он вам нужен: от ответа зависит место в очереди и сколько GP вы получите. Наведите на кнопку, чтобы увидеть, что она значит."])
         local close = UI.Button(f, 24, 24, nil, "dark", "close")
         close:SetPoint("TOPRIGHT", -8, -8)
         close:SetScript("OnClick", function() f:Hide() end)
-        UI.Tooltip(close, "Скрыть", "Не ответили - значит пас. Окно появится снова со следующим предметом.")
+        UI.Tooltip(close, Tr["Скрыть"], Tr["Не ответили - значит пас. Окно появится снова со следующим предметом."])
     end
     local n = math.min(#list, MAX_ROWS)
     for i = 1, MAX_ROWS do
@@ -416,12 +417,12 @@ function pop.Refresh()
             row.icon:SetTexture(ItemIcon(inc.lk))
             row.link:SetText(inc.lk)
             local left = math.max(0, inc.ends - ns.Now())
-            row.time:SetText(inc.winner and "" or (left .. " с"))
+            row.time:SetText(inc.winner and "" or (left .. Tr[" с"]))
             if inc.winner then
-                row.info:SetText(Colored("Достался: " .. inc.winner, ns.IsMe(inc.winner) and C.green or C.text))
+                row.info:SetText(Colored(Tr["Достался: "] .. inc.winner, ns.IsMe(inc.winner) and C.green or C.text))
             else
-                row.info:SetText(inc.gp and ("Цена %d GP. Ваш ответ: %s"):format(inc.gp,
-                    inc.answer and P.RESPONSE[inc.answer].long or "ещё нет") or "Цена не задана.")
+                row.info:SetText(inc.gp and (Tr["Цена %d GP. Ваш ответ: %s"]):format(inc.gp,
+                    inc.answer and P.RESPONSE[inc.answer].long or Tr["ещё нет"]) or Tr["Цена не задана."])
             end
             for key, b in pairs(row.buttons) do
                 b:SetLabel(P.RESPONSE[key].text .. ((key ~= "pass" and inc.c[key] > 0) and (" " .. inc.c[key]) or ""))

@@ -2,6 +2,7 @@
 -- and the guild's make-up by level and class.
 
 local _, ns = ...
+local Tr = ns.Tr
 local UI = ns.UI
 local C = UI.C
 local Text = UI.Text
@@ -64,16 +65,16 @@ end
 ---------------------------------------------------------------------------
 
 local COLUMNS = {
-    { key = "name", text = "Игрок", x = 6, w = 128 },
-    { key = "level", text = "Ур.", x = 138, w = 24 },
-    { key = "online", text = "Наигр.", x = 166, w = 54, tip = ns.Playtime.PLAYED_NOTE },
-    { key = "raid", text = "Рейды", x = 224, w = 42, tip = "Рейды с гильдией за 30 дней (5+ игроков гильдии, записываются сами)." },
-    { key = "party", text = "Подз.", x = 270, w = 36, tip = "Подземелья с согильдийцами (2+ игрока гильдии в группе)." },
-    { key = "pvp", text = "ПБ", x = 310, w = 24, tip = "Поля боя с согильдийцами (3+ игрока гильдии)." },
-    { key = "Y", text = "Буду", x = 338, w = 34, tip = "Ответы «Буду» на события за 30 дней." },
-    { key = "L", text = "Опозд.", x = 376, w = 44, tip = "Ответы «Опоздаю»." },
-    { key = "N", text = "Не см.", x = 422, w = 40, tip = "Ответы «Не смогу»." },
-    { key = "silent", text = "Молчал", x = 464, w = 46, tip = "События, на которые игрок был приглашён и не ответил." },
+    { key = "name", text = Tr["Игрок"], x = 6, w = 128 },
+    { key = "level", text = Tr["Ур."], x = 138, w = 24 },
+    { key = "online", text = Tr["Наигр."], x = 166, w = 54, tip = ns.Playtime.PLAYED_NOTE },
+    { key = "raid", text = Tr["Рейды"], x = 224, w = 42, tip = Tr["Рейды с гильдией за 30 дней (5+ игроков гильдии, записываются сами)."] },
+    { key = "party", text = Tr["Подз."], x = 270, w = 36, tip = Tr["Подземелья с согильдийцами (2+ игрока гильдии в группе)."] },
+    { key = "pvp", text = Tr["ПБ"], x = 310, w = 24, tip = Tr["Поля боя с согильдийцами (3+ игрока гильдии)."] },
+    { key = "Y", text = ns.TrC("Буду", "column"), x = 338, w = 34, tip = Tr["Ответы «Буду» на события за 30 дней."] },
+    { key = "L", text = Tr["Опозд."], x = 376, w = 44, tip = Tr["Ответы «Опоздаю»."] },
+    { key = "N", text = Tr["Не см."], x = 422, w = 40, tip = Tr["Ответы «Не смогу»."] },
+    { key = "silent", text = Tr["Молчал"], x = 464, w = 46, tip = Tr["События, на которые игрок был приглашён и не ответил."] },
 }
 
 local function SortRows(rows)
@@ -115,8 +116,8 @@ function view.Update()
     local seen, away = S.Activity(view.period)
     view.seenList, view.awayList = seen, away
     local total = #seen + #away
-    view.seenPart.text:SetText(("Заходили: |cff59eb4d%d|r из %d"):format(#seen, total))
-    view.awayPart.text:SetText(("Не заходили: |cfff24030%d|r  |cffa39780(наведите — список)|r"):format(#away))
+    view.seenPart.text:SetText((Tr["Заходили: |cff59eb4d%d|r из %d"]):format(#seen, total))
+    view.awayPart.text:SetText((Tr["Не заходили: |cfff24030%d|r  |cffa39780(наведите — список)|r"]):format(#away))
 
     local days, byHour, totals = S.Online()
     local joined, left = S.Changes(S.DAYS)
@@ -132,8 +133,8 @@ function view.Update()
         items[i] = {
             v = d.avg, label = (i % 5 == 0) and Short(d.t) or "",
             title = date("%d.%m.%Y", d.t),
-            tip = d.avg and ("В среднем %.1f, пик %d (по %d ч наблюдений)"):format(d.avg, d.peak, d.hours)
-                or "Нет данных: никто с аддоном не был в игре.",
+            tip = d.avg and (Tr["В среднем %.1f, пик %d (по %d ч наблюдений)"]):format(d.avg, d.peak, d.hours)
+                or Tr["Нет данных: никто с аддоном не был в игре."],
         }
     end
     view.dayChart:SetData(items)
@@ -142,18 +143,18 @@ function view.Update()
         hours[h + 1] = {
             v = byHour[h], label = (h % 3 == 0) and tostring(h) or "",
             title = ("%02d:00-%02d:59"):format(h, h),
-            tip = byHour[h] and ("В среднем в сети %.1f"):format(byHour[h]) or "Нет данных.",
+            tip = byHour[h] and (Tr["В среднем в сети %.1f"]):format(byHour[h]) or Tr["Нет данных."],
         }
     end
     view.hourChart:SetData(hours)
     view.chartNote:SetText(totals.hours > 0
-        and ("Наблюдений: %d ч за %d дней. Данные копят все, у кого запущен GuildCrown."):format(totals.hours, S.DAYS)
-        or "Данных пока нет: они появятся, пока кто-то с GuildCrown в игре.")
+        and (Tr["Наблюдений: %d ч за %d дней. Данные копят все, у кого запущен GuildCrown."]):format(totals.hours, S.DAYS)
+        or Tr["Данных пока нет: они появятся, пока кто-то с GuildCrown в игре."])
 
     for _, r in ipairs(rows) do r.online = ns.Playtime.Played(r.m) or -1 end
     SortRows(rows)
     view.table:SetItems(rows)
-    view.tableNote:SetText(("За %d дней: рейдов %d, подземелий %d, полей боя %d, событий %d.")
+    view.tableNote:SetText((Tr["За %d дней: рейдов %d, подземелий %d, полей боя %d, событий %d."])
         :format(S.DAYS, runs.raid, runs.party, runs.pvp, eventCount))
 
     local changes = {}
@@ -218,7 +219,7 @@ local function FillBar(row, list, total)
         table.sort(list)
         local shown = {}
         for i = 1, math.min(n, 30) do shown[i] = list[i] end
-        row.names = table.concat(shown, ", ") .. (n > 30 and (" ... и ещё " .. (n - 30)) or "")
+        row.names = table.concat(shown, ", ") .. (n > 30 and (Tr[" ... и ещё "] .. (n - 30)) or "")
     end
 end
 
@@ -237,8 +238,8 @@ local function BuildComposition(parent, w, h)
         view.compOnline = online
         view.UpdateComposition()
     end
-    view.compAll = UI.Button(bar, 130, 22, "Весь состав", "dark")
-    view.compOnlineBtn = UI.Button(bar, 130, 22, "Только онлайн", "dark", "dot", C.green)
+    view.compAll = UI.Button(bar, 130, 22, Tr["Весь состав"], "dark")
+    view.compOnlineBtn = UI.Button(bar, 130, 22, Tr["Только онлайн"], "dark", "dot", C.green)
     view.compOnlineBtn:SetPoint("RIGHT", -4, 0)
     view.compAll:SetPoint("RIGHT", view.compOnlineBtn, "LEFT", -6, 0)
     view.compAll:SetScript("OnClick", function() Mode(false) end)
@@ -266,8 +267,8 @@ local function BuildComposition(parent, w, h)
         box:HookScript("OnTextChanged", function() view.UpdateComposition() end)
         return box
     end
-    view.levelFrom = LevelBox(Label("Уровень от"))
-    view.levelTo = LevelBox(Label("до", view.levelFrom, 8))
+    view.levelFrom = LevelBox(Label(Tr["Уровень от"]))
+    view.levelTo = LevelBox(Label(Tr["до"], view.levelFrom, 8))
     local function SetLevels(from, to)
         view.levelFrom:SetText(from)
         view.levelTo:SetText(to)
@@ -275,10 +276,10 @@ local function BuildComposition(parent, w, h)
         view.levelTo:ClearFocus()
         view.UpdateComposition()
     end
-    view.levelTop = UI.Button(filter, 90, 22, "Только 60", "dark")
+    view.levelTop = UI.Button(filter, 90, 22, Tr["Только 60"], "dark")
     view.levelTop:SetPoint("LEFT", view.levelTo, "RIGHT", 12, 0)
     view.levelTop:SetScript("OnClick", function() SetLevels("60", "60") end)
-    view.levelAll = UI.Button(filter, 100, 22, "Все уровни", "dark")
+    view.levelAll = UI.Button(filter, 100, 22, Tr["Все уровни"], "dark")
     view.levelAll:SetPoint("LEFT", view.levelTop, "RIGHT", 6, 0)
     view.levelAll:SetScript("OnClick", function() SetLevels("", "") end)
 
@@ -286,10 +287,10 @@ local function BuildComposition(parent, w, h)
     local ph = h - 38 - 74
     local lp = UI.Panel(comp, pw, ph)
     lp:SetPoint("TOPLEFT", 0, -74)
-    UI.PanelHeader(lp, "chart", "Уровни")
+    UI.PanelHeader(lp, "chart", Tr["Уровни"])
     local rp = UI.Panel(comp, w - pw - 8, ph)
     rp:SetPoint("TOPLEFT", pw + 8, -74)
-    UI.PanelHeader(rp, "person", "Классы")
+    UI.PanelHeader(rp, "person", Tr["Классы"])
     view.classSort = "most"
     view.classSortPick = UI.Dropdown(rp, 160, 22, function(v)
         view.classSort = v
@@ -297,16 +298,16 @@ local function BuildComposition(parent, w, h)
     end)
     view.classSortPick:SetPoint("TOPRIGHT", -10, -8)
     view.classSortPick:SetItems({
-        { value = "most", text = "Сначала больше" },
-        { value = "least", text = "Сначала меньше" },
-        { value = "name", text = "По алфавиту" },
+        { value = "most", text = Tr["Сначала больше"] },
+        { value = "least", text = Tr["Сначала меньше"] },
+        { value = "name", text = Tr["По алфавиту"] },
     })
     view.classSortPick:SetValue(view.classSort)
 
     local step = math.min(46, math.floor((ph - 50) / (#CLASSES + 1)))
     view.levelRows, view.classRows, view.classStep = {}, {}, step
     for i, r in ipairs(LEVELS) do
-        local label = r[1] == r[2] and (r[1] .. " уровень") or ("%d-%d"):format(r[1], r[2])
+        local label = r[1] == r[2] and (r[1] .. Tr[" уровень"]) or ("%d-%d"):format(r[1], r[2])
         view.levelRows[i] = BarRow(lp, -44 - (i - 1) * step, pw, label, { 0.30, 0.72, 0.58 })
     end
     for i, cf in ipairs(CLASSES) do
@@ -369,8 +370,8 @@ function view.UpdateComposition()
     for i, row in ipairs(view.levelRows) do FillBar(row, byLevel[i], total) end
     for cf, row in pairs(view.classRows) do FillBar(row, byClass[cf], total) end
     SortClasses(byClass)
-    view.compSummary:SetText(IsInGuild() and (("Участников: %d   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   В игре: %d   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   |cffa39780В таблицах: %d|r")
-        :format(R.total or 0, R.online or 0, total)) or "Персонаж не в гильдии.")
+    view.compSummary:SetText(IsInGuild() and ((Tr["Участников: %d   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   В игре: %d   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   |cffa39780В таблицах: %d|r"])
+        :format(R.total or 0, R.online or 0, total)) or Tr["Персонаж не в гильдии."])
     view.compAll.sel:SetShown(not view.compOnline)
     view.compOnlineBtn.sel:SetShown(view.compOnline)
 end
@@ -390,10 +391,10 @@ end
 
 ns.Pages.stats = {
     Build = function(page)
-        UI.PageTitle(page, "Статистика")
+        UI.PageTitle(page, Tr["Статистика"])
         local w, h = page:GetWidth(), page:GetHeight()
-        view.locked = UI.EmptyText(page, "Статистика доступна рангам с правом «Видеть статистику гильдии». "
-            .. "Права настраивает глава гильдии во вкладке «Настройки».", -50)
+        view.locked = UI.EmptyText(page, Tr["Статистика доступна рангам с правом «Видеть статистику гильдии». "]
+            .. Tr["Права настраивает глава гильдии во вкладке «Настройки»."], -50)
         local content = CreateFrame("Frame", nil, page)
         content:SetPoint("TOPLEFT", 0, -38)
         content:SetSize(w, h - 38)
@@ -401,7 +402,7 @@ ns.Pages.stats = {
 
         view.tabButtons = {}
         local x = 0
-        for _, t in ipairs({ { "addon", "Аддон" }, { "time", "Время" }, { "comp", "Состав" }, { "activity", "Активность" } }) do
+        for _, t in ipairs({ { "addon", Tr["Аддон"] }, { "time", Tr["Время"] }, { "comp", Tr["Состав"] }, { "activity", Tr["Активность"] } }) do
             local b = UI.Button(page, 130, 26, t[2], "dark")
             b:SetPoint("TOPRIGHT", -x, -2)
             b.sel = UI.Solid(b, "BORDER", 1, 0.75, 0.3, 0.22)
@@ -418,12 +419,12 @@ ns.Pages.stats = {
         -- Cards
         local cw = math.floor((w - 4 * 8) / 5)
         view.cards = {
-            avg = Card(content, 0, cw, "Средний онлайн", "Среднее число игроков гильдии в сети за 30 дней (по часам, когда был запущен аддон)."),
-            peak = Card(content, (cw + 8), cw, "Пик онлайна", "Больше всего игроков в сети одновременно за 30 дней."),
-            joined = Card(content, (cw + 8) * 2, cw, "Пришли за 30 дн.", "Новые игроки гильдии."),
-            left = Card(content, (cw + 8) * 3, cw, "Ушли за 30 дн.", "Вышли или исключены из гильдии."),
-            raids = Card(content, (cw + 8) * 4, cw, "Рейды / подз. / ПБ",
-                "За 30 дней: рейды (5+ игроков гильдии), подземелья (2+) и поля боя (3+) с согильдийцами. Записываются сами."),
+            avg = Card(content, 0, cw, Tr["Средний онлайн"], Tr["Среднее число игроков гильдии в сети за 30 дней (по часам, когда был запущен аддон)."]),
+            peak = Card(content, (cw + 8), cw, Tr["Пик онлайна"], Tr["Больше всего игроков в сети одновременно за 30 дней."]),
+            joined = Card(content, (cw + 8) * 2, cw, Tr["Пришли за 30 дн."], Tr["Новые игроки гильдии."]),
+            left = Card(content, (cw + 8) * 3, cw, Tr["Ушли за 30 дн."], Tr["Вышли или исключены из гильдии."]),
+            raids = Card(content, (cw + 8) * 4, cw, Tr["Рейды / подз. / ПБ"],
+                Tr["За 30 дней: рейды (5+ игроков гильдии), подземелья (2+) и поля боя (3+) с согильдийцами. Записываются сами."]),
         }
 
         -- Activity: who was in the game during the chosen period
@@ -431,7 +432,7 @@ ns.Pages.stats = {
         strip:SetPoint("TOPLEFT", 0, -70)
         local st = Text(strip, 12, C.gold)
         st:SetPoint("LEFT", 10, 0)
-        st:SetText("Активность за")
+        st:SetText(Tr["Активность за"])
         view.period = 14
         view.periodPick = UI.Dropdown(strip, 120, 22, function(v)
             view.period = v
@@ -453,16 +454,16 @@ ns.Pages.stats = {
             return b
         end
         local function Names(list)
-            if #list == 0 then return "Никого." end
+            if #list == 0 then return Tr["Никого."] end
             local names = {}
             for i = 1, math.min(#list, 40) do
                 local m = list[i]
                 names[i] = m.name .. (m.online and "" or (" |cffa39780" .. (m.lastOnlineText or "") .. "|r"))
             end
-            return table.concat(names, "\n") .. (#list > 40 and ("\n... и ещё " .. (#list - 40)) or "")
+            return table.concat(names, "\n") .. (#list > 40 and (Tr["\n... и ещё "] .. (#list - 40)) or "")
         end
-        view.seenPart = Part(280, 200, "Заходили в игру", function() return Names(view.seenList or {}) end)
-        view.awayPart = Part(490, w - 500, "Не заходили", function() return Names(view.awayList or {}) end)
+        view.seenPart = Part(280, 200, Tr["Заходили в игру"], function() return Names(view.seenList or {}) end)
+        view.awayPart = Part(490, w - 500, Tr["Не заходили"], function() return Names(view.awayList or {}) end)
 
         -- Charts
         local chw = math.floor((w - 8) / 2)
@@ -471,14 +472,14 @@ ns.Pages.stats = {
         left:SetPoint("TOPLEFT", 0, -106)
         local t1 = Text(left, 13, C.gold)
         t1:SetPoint("TOPLEFT", 10, -8)
-        t1:SetText("Средний онлайн по дням")
+        t1:SetText(Tr["Средний онлайн по дням"])
         view.dayChart = Chart(left, chw - 20, chartH - 40, S.DAYS)
         view.dayChart:SetPoint("BOTTOMLEFT", 10, 6)
         local right = UI.Panel(content, w - chw - 8, chartH)
         right:SetPoint("TOPLEFT", chw + 8, -106)
         local t2 = Text(right, 13, C.gold)
         t2:SetPoint("TOPLEFT", 10, -8)
-        t2:SetText("Когда гильдия в игре (по вашим часам)")
+        t2:SetText(Tr["Когда гильдия в игре (по вашим часам)"])
         view.hourChart = Chart(right, w - chw - 28, chartH - 40, 24)
         view.hourChart:SetPoint("BOTTOMLEFT", 10, 6)
         view.chartNote = Text(content, 11, C.dim)
@@ -492,7 +493,7 @@ ns.Pages.stats = {
         tp:SetPoint("TOPLEFT", 0, top)
         local t3 = Text(tp, 13, C.gold)
         t3:SetPoint("TOPLEFT", 10, -8)
-        t3:SetText("Посещаемость за 30 дней")
+        t3:SetText(Tr["Посещаемость за 30 дней"])
         view.tableNote = Text(tp, 11, C.dim)
         view.tableNote:SetPoint("TOPRIGHT", -10, -9)
         for _, col in ipairs(COLUMNS) do
@@ -506,7 +507,7 @@ ns.Pages.stats = {
                 view.sort = col.key
                 view.Update()
             end)
-            UI.Tooltip(b, col.text, (col.tip and (col.tip .. "\n") or "") .. "Нажмите, чтобы отсортировать.")
+            UI.Tooltip(b, col.text, (col.tip and (col.tip .. "\n") or "") .. Tr["Нажмите, чтобы отсортировать."])
         end
         local rows = math.max(3, math.floor((bh - 50) / 20))
         view.table = UI.ScrollList(tp, rows, 20, function(row)
@@ -521,8 +522,8 @@ ns.Pages.stats = {
             UI.Tooltip(row, function(self) return self.item and self.item.name end, function(self)
                 local r = self.item
                 if not r then return nil end
-                return ns.Playtime.Describe(r.m) .. "\n" .. (r.m.online and ("Сейчас: " .. r.m.zone)
-                    or ("Был в сети: " .. (r.m.lastOnlineText or "?"))) .. "\n|cff999999" .. ns.Playtime.NOTE .. "|r"
+                return ns.Playtime.Describe(r.m) .. "\n" .. (r.m.online and (Tr["Сейчас: "] .. r.m.zone)
+                    or (Tr["Был в сети: "] .. (r.m.lastOnlineText or "?"))) .. "\n|cff999999" .. ns.Playtime.NOTE .. "|r"
             end)
         end, function(row, r)
             local m = r.m
@@ -548,7 +549,7 @@ ns.Pages.stats = {
         rp:SetPoint("TOPLEFT", tw + 8, top)
         local t4 = Text(rp, 13, C.gold)
         t4:SetPoint("TOPLEFT", 10, -8)
-        t4:SetText("Пришли и ушли")
+        t4:SetText(Tr["Пришли и ушли"])
         local crows = math.max(3, math.floor((bh - 34) / 20))
         view.changes = UI.ScrollList(rp, crows, 20, function(row)
             row.text = Text(row, 12, C.text)
@@ -563,7 +564,7 @@ ns.Pages.stats = {
         end)
         view.changes:SetPoint("TOPLEFT", 4, -30)
         view.changes:SetPoint("RIGHT", -4, 0)
-        view.changesEmpty = UI.EmptyText(rp, "Пока никого: изменения состава записываются с момента установки аддона.", -32)
+        view.changesEmpty = UI.EmptyText(rp, Tr["Пока никого: изменения состава записываются с момента установки аддона."], -32)
 
         ShowTab("activity")
     end,

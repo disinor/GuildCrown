@@ -11,6 +11,7 @@
 -- itself, so nobody has to be online to send them.
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local E = {}
 ns.Events = E
@@ -18,28 +19,28 @@ ns.Events = E
 E.COLL = "events"
 E.SIGNUP = "signup"
 E.KINDS = {
-    { key = "raid", text = "Рейд" },
-    { key = "dungeon", text = "Подземелье" },
+    { key = "raid", text = Tr["Рейд"] },
+    { key = "dungeon", text = Tr["Подземелье"] },
     { key = "pvp", text = "PvP" },
-    { key = "other", text = "Сбор" },
+    { key = "other", text = Tr["Сбор"] },
 }
 E.KIND_NAMES = {}
 for _, k in ipairs(E.KINDS) do E.KIND_NAMES[k.key] = k.text end
-E.ANSWER_NAMES = { Y = "Буду", L = "Опоздаю", N = "Не смогу" }
+E.ANSWER_NAMES = { Y = Tr["Буду"], L = Tr["Опоздаю"], N = Tr["Не смогу"] }
 E.REMINDERS = { 3600, 900 }
 local KEEP_DAYS = 7
 local ASK_DAYS = 7 -- whisper players without the addon about events this close
 
-local WEEKDAYS = { "Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб" }
+local WEEKDAYS = { Tr["Вс"], Tr["Пн"], Tr["Вт"], Tr["Ср"], Tr["Чт"], Tr["Пт"], Tr["Сб"] }
 
 function E.WhenText(at)
     local t = date("*t", at)
     return ("%s %02d.%02d %02d:%02d"):format(WEEKDAYS[t.wday], t.day, t.month, t.hour, t.min)
 end
 
-local FULL_WEEKDAYS = { "Воскресенье", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота" }
-local MONTHS = { "января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа",
-    "сентября", "октября", "ноября", "декабря" }
+local FULL_WEEKDAYS = { Tr["Воскресенье"], Tr["Понедельник"], Tr["Вторник"], Tr["Среда"], Tr["Четверг"], Tr["Пятница"], Tr["Суббота"] }
+local MONTHS = { Tr["января"], Tr["февраля"], Tr["марта"], Tr["апреля"], Tr["мая"], Tr["июня"], Tr["июля"], Tr["августа"],
+    Tr["сентября"], Tr["октября"], Tr["ноября"], Tr["декабря"] }
 
 -- "Вторник, 22 декабря, 20:00": where there is room. Whispers keep the short
 -- form, because a long title and the date must fit into 255 bytes.
@@ -51,12 +52,12 @@ end
 -- "через 2 ч 15 мин" / "идёт" / "прошло"
 function E.LeftText(at)
     local left = at - ns.Now()
-    if left <= 0 then return left > -3 * 3600 and "уже началось" or "прошло" end
+    if left <= 0 then return left > -3 * 3600 and Tr["уже началось"] or Tr["прошло"] end
     local d, h, m = math.floor(left / 86400), math.floor(left % 86400 / 3600), math.ceil(left % 3600 / 60)
     if m == 60 then h, m = h + 1, 0 end
-    if d > 0 then return ("через %d д %d ч"):format(d, h) end
-    if h > 0 then return ("через %d ч %d мин"):format(h, m) end
-    return ("через %d мин"):format(m)
+    if d > 0 then return (Tr["через %d д %d ч"]):format(d, h) end
+    if h > 0 then return (Tr["через %d ч %d мин"]):format(h, m) end
+    return (Tr["через %d мин"]):format(m)
 end
 
 local function Str(v, max, empty)
@@ -182,13 +183,13 @@ end
 -- fields: title, kind, at, note, aud. id = nil creates. Returns ok, err, id.
 function E.Save(id, fields)
     local old = id and E.Get(id)
-    if id and not old then return false, "Событие не найдено." end
-    if not id and not E.CanCreate() then return false, "Нет права «Создавать события»." end
+    if id and not old then return false, Tr["Событие не найдено."] end
+    if not id and not E.CanCreate() then return false, Tr["Нет права «Создавать события»."] end
     local title = Trim(fields.title, 60)
-    if title == "" then return false, "Напишите название события." end
-    if not E.KIND_NAMES[fields.kind] then return false, "Выберите вид события." end
-    if type(fields.at) ~= "number" then return false, "Выберите день и время." end
-    if not old and fields.at < ns.Now() then return false, "Это время уже прошло." end
+    if title == "" then return false, Tr["Напишите название события."] end
+    if not E.KIND_NAMES[fields.kind] then return false, Tr["Выберите вид события."] end
+    if type(fields.at) ~= "number" then return false, Tr["Выберите день и время."] end
+    if not old and fields.at < ns.Now() then return false, Tr["Это время уже прошло."] end
     local d = {
         title = title, kind = fields.kind, at = fields.at, note = Trim(fields.note, 200),
         aud = ns.Audience.Copy(fields.aud), by = old and old.by or ns.PlayerName(), t = old and old.t or ns.Now(),
@@ -204,9 +205,9 @@ end
 
 function E.Answer(id, name, r)
     local d = E.Get(id)
-    if not d then return false, "Событие не найдено." end
-    if E.IsPast(d) then return false, "Событие уже прошло." end
-    if not ns.Audience.Includes(d.aud, name) then return false, "Это событие не для этого игрока." end
+    if not d then return false, Tr["Событие не найдено."] end
+    if E.IsPast(d) then return false, Tr["Событие уже прошло."] end
+    if not ns.Audience.Includes(d.aud, name) then return false, Tr["Это событие не для этого игрока."] end
     return ns.Sync.Put(E.SIGNUP, id .. "|" .. name, { r = r, at = ns.Now() })
 end
 
@@ -277,7 +278,7 @@ ns.Whisper.AddSource("event", {
                             key = "event|" .. id, to = m.name,
                             label = ("%s «%s»"):format(E.KIND_NAMES[d.kind], d.title),
                             text = ("%s «%s»: %s."):format(E.KIND_NAMES[d.kind], d.title, E.WhenText(d.at)),
-                            options = { "буду", "опоздаю", "не смогу" },
+                            options = { Tr["буду"], Tr["опоздаю"], Tr["не смогу"] },
                         }
                     end
                 end

@@ -20,6 +20,7 @@
 --   X { id }                                        looter: cancelled
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local L = {}
 ns.Loot = L
@@ -223,12 +224,12 @@ end
 
 -- Puts an item up. `slot` is its loot-window slot (nil: no window, given by hand).
 function L.Start(link, slot, gp)
-    if not CanLoot(ns.PlayerName()) then return false, "Разыгрывать лут могут глава и те, у кого есть право «Проводить рейды» или «Начислять EP/GP»." end
+    if not CanLoot(ns.PlayerName()) then return false, Tr["Разыгрывать лут могут глава и те, у кого есть право «Проводить рейды» или «Начислять EP/GP»."] end
     local itemID = P.ItemID(link)
-    if not itemID then return false, "Это не предмет." end
+    if not itemID then return false, Tr["Это не предмет."] end
     for _, roll in pairs(L.rolls) do
         if roll.slot and slot and roll.slot == slot and roll.st ~= "given" and roll.st ~= "cancel" then
-            return false, "Этот предмет уже разыгрывается."
+            return false, Tr["Этот предмет уже разыгрывается."]
         end
     end
     local c = P.Config()
@@ -244,9 +245,9 @@ function L.Start(link, slot, gp)
     L.last = id
     L.Send({ t = "S", id = id, lk = link, gp = price, c = roll.costs, to = c.timer })
     if c.announce then
-        local cost = price and ("%d GP"):format(price) or "цена не задана"
-        Say(("[GuildCrown] Разыгрывается %s (%s), %d сек."):format(link, cost, c.timer))
-        Say("Шепните мне цифру: 1 BiS, 2 MS, 3 небольшое улучшение, 4 OS, 0 пас. Или /roll.")
+        local cost = price and ("%d GP"):format(price) or Tr["цена не задана"]
+        Say((Tr["[GuildCrown] Разыгрывается %s (%s), %d сек."]):format(link, cost, c.timer))
+        Say(Tr["Шепните мне цифру: 1 BiS, 2 MS, 3 небольшое улучшение, 4 OS, 0 пас. Или /roll."])
     end
     ns.Fire("LOOT_CHANGED")
     return true, nil, id
@@ -256,7 +257,7 @@ end
 function L.SetRollPrice(id, gp)
     local roll = L.rolls[id]
     gp = tonumber(gp)
-    if not roll or not gp or gp < 0 then return false, "Цена - число от 0." end
+    if not roll or not gp or gp < 0 then return false, Tr["Цена - число от 0."] end
     roll.gp, roll.src = math.floor(gp + 0.5), "manual"
     roll.costs = Costs(roll.gp)
     L.Send({ t = "S", id = id, lk = roll.link, gp = roll.gp, c = roll.costs, to = math.max(5, roll.ends - ns.Now()) })
@@ -344,8 +345,8 @@ end
 -- Confirmed: the item is the winner's. Now (and only now) GP is charged.
 function L.Delivered(id)
     local roll = L.rolls[id]
-    if not roll or roll.st == "given" then return false, "Предмет уже выдан." end
-    if roll.st ~= "giving" then return false, "Сначала выберите, кому отдать." end
+    if not roll or roll.st == "given" then return false, Tr["Предмет уже выдан."] end
+    if roll.st ~= "giving" then return false, Tr["Сначала выберите, кому отдать."] end
     roll.st = "given"
     local ok, err = SaveRecord(roll)
     if not ok then return false, err end
@@ -353,9 +354,9 @@ function L.Delivered(id)
     if (roll.charge or 0) > 0 then
         if ns.EPGP.ICan() then
             charged, cerr = ns.EPGP.ChargeLoot(roll.record, roll.winner, roll.charge, roll.item,
-                "Лут: " .. (P.Info(roll.link) and P.Info(roll.link).name or ("#" .. roll.item)), roll.pool, roll.session)
+                Tr["Лут: "] .. (P.Info(roll.link) and P.Info(roll.link).name or ("#" .. roll.item)), roll.pool, roll.session)
         else
-            charged, cerr = false, "GP не начислен: нет права «Начислять EP/GP»."
+            charged, cerr = false, Tr["GP не начислен: нет права «Начислять EP/GP»."]
         end
     end
     L.Send({ t = "E", id = id, w = roll.winner })
@@ -370,12 +371,12 @@ end
 -- (trade) — the looter confirms it was given.
 function L.Award(id, name, reason, byHand)
     local roll = L.rolls[id]
-    if not roll or roll.st == "given" or roll.st == "cancel" then return false, "Розыгрыш уже закрыт." end
-    if not name then return false, "Выберите игрока." end
+    if not roll or roll.st == "given" or roll.st == "cancel" then return false, Tr["Розыгрыш уже закрыт."] end
+    if not name then return false, Tr["Выберите игрока."] end
     reason = (reason or ""):gsub("^%s+", ""):gsub("%s+$", "")
     local top = L.Top(id)
     if top ~= name and reason == "" then
-        return false, "Это не первый в очереди: укажите причину, она попадёт в историю лута."
+        return false, Tr["Это не первый в очереди: укажите причину, она попадёт в историю лута."]
     end
     local e = roll.resp[name]
     roll.winner, roll.winR = name, e and e.r or "none"
@@ -387,18 +388,18 @@ function L.Award(id, name, reason, byHand)
         return L.Delivered(id)
     end
     if not roll.slot then
-        return false, "Окно добычи закрыто: откройте добычу снова или отметьте, что передали предмет сами."
+        return false, Tr["Окно добычи закрыто: откройте добычу снова или отметьте, что передали предмет сами."]
     end
     roll.st = "giving"
     local index = CandidateIndex(roll.slot, name)
     if not index then
         roll.st = "closed"
-        return false, name .. " не может получить этот предмет из окна добычи (нет в списке получателей)."
+        return false, name .. Tr[" не может получить этот предмет из окна добычи (нет в списке получателей)."]
     end
     local link = GetLootSlotLink(roll.slot)
     if link ~= roll.link then
         roll.st = "closed"
-        return false, "Окно добычи изменилось: откройте добычу снова."
+        return false, Tr["Окно добычи изменилось: откройте добычу снова."]
     end
     SaveRecord(roll)
     roll.giving = ns.Now()
@@ -409,7 +410,7 @@ end
 
 function L.Cancel(id)
     local roll = L.rolls[id]
-    if not roll or roll.st == "given" then return false, "Розыгрыш уже закрыт." end
+    if not roll or roll.st == "given" then return false, Tr["Розыгрыш уже закрыт."] end
     roll.st = "cancel"
     -- A hand-over that never happened leaves no trace in the history.
     local rec = roll.record and ns.Sync.Get(L.COLL, roll.record)
@@ -479,7 +480,7 @@ end
 
 function L.Respond(id, r)
     local inc = L.incoming[id]
-    if not inc then return false, "Розыгрыш уже закончился." end
+    if not inc then return false, Tr["Розыгрыш уже закончился."] end
     if not P.RESPONSE[r] then return false end
     inc.answer = r
     L.Send({ t = "R", id = id, r = r, eq = L.MyEquipped(inc.lk) }, inc.ml)
@@ -568,7 +569,7 @@ function L.OnWhisper(text, sender, lineID, guid)
     local name = L.GroupName(sender)
     if not name then return false end
     if Answer(roll.id, name, r) then
-        Whisper(("Принято: %s на %s."):format(P.RESPONSE[r].long, roll.link), sender)
+        Whisper((Tr["Принято: %s на %s."]):format(P.RESPONSE[r].long, roll.link), sender)
         return true
     end
     return false
@@ -580,7 +581,7 @@ end)
 
 -- "%s выбрасывает %d (%d-%d)" from the client's own text.
 local function RollPattern()
-    local s = RANDOM_ROLL_RESULT or "%s выбрасывает %d (%d-%d)"
+    local s = RANDOM_ROLL_RESULT or Tr["%s выбрасывает %d (%d-%d)"]
     s = s:gsub("%%%d%$", "%%")
     s = s:gsub("([%(%)%.%-%+%[%]%?%*%^%$])", "%%%1")
     s = s:gsub("%%s", "(.+)"):gsub("%%d", "(%%d+)")

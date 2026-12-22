@@ -1,6 +1,7 @@
 -- GuildCrown: "Набор" page — hosts the recruiting page built in GuildCrown.lua.
 
 local _, ns = ...
+local Tr = ns.Tr
 local UI = ns.UI
 
 local view = {}
@@ -14,13 +15,13 @@ end
 
 ns.Pages.recruit = {
     Build = function(page)
-        UI.PageTitle(page, "Набор в гильдию")
+        UI.PageTitle(page, Tr["Набор в гильдию"])
         local host = CreateFrame("Frame", nil, page)
         host:SetPoint("TOPLEFT", 0, -38)
         host:SetSize(page:GetWidth(), page:GetHeight() - 38)
         view.host = host
         view.locked = UI.EmptyText(page,
-            "Набор в гильдию недоступен для вашего ранга. Права настраивает глава гильдии во вкладке «Настройки».", -50)
+            Tr["Набор в гильдию недоступен для вашего ранга. Права настраивает глава гильдии во вкладке «Настройки»."], -50)
         if ns.Recruit then ns.Recruit.Build(host) end
         Update()
     end,

@@ -2,6 +2,7 @@
 -- with those who are offline (see core/Messages.lua).
 
 local _, ns = ...
+local Tr = ns.Tr
 local UI = ns.UI
 local C = UI.C
 local Text = UI.Text
@@ -34,10 +35,10 @@ local function WhenText(t)
 end
 
 local STATE_TEXT = {
-    wait = "|cffa39780ждёт доставки|r",
-    done = "|cff8fd16aдоставлено|r",
-    read = "|cff59eb4dпрочитано|r",
-    lost = "|cfff24030не доставлено|r",
+    wait = Tr["|cffa39780ждёт доставки|r"],
+    done = Tr["|cff8fd16aдоставлено|r"],
+    read = Tr["|cff59eb4dпрочитано|r"],
+    lost = Tr["|cfff24030не доставлено|r"],
 }
 
 local function ClassColor(name, dim)
@@ -76,8 +77,8 @@ local function MakeRow(row)
         if button == "RightButton" then
             local with = self.item.with
             UI.ContextMenu(with, {
-                { text = "Удалить переписку", func = function()
-                    UI.Confirm(("Удалить переписку с %s у себя? У собеседника она останется."):format(with), "Удалить",
+                { text = Tr["Удалить переписку"], func = function()
+                    UI.Confirm((Tr["Удалить переписку с %s у себя? У собеседника она останется."]):format(with), Tr["Удалить"],
                         function()
                             M.DeleteConversation(with)
                             if view.with and ns.ShortName(view.with) == ns.ShortName(with) then view.with = nil end
@@ -98,7 +99,7 @@ local function FillRow(row, c)
     row.name:SetTextColor(ClassColor(c.with, not (m and m.online)))
     row.when:SetText(c.last and WhenText(c.last.t) or "")
     local text = c.last and c.last.text:gsub("\n", " ") or ""
-    row.sub:SetText(c.last and ((c.last.out and "Вы: " or "") .. text) or "")
+    row.sub:SetText(c.last and ((c.last.out and Tr["Вы: "] or "") .. text) or "")
     row.sub:SetTextColor(UI.Unpack(c.unread > 0 and C.text or C.dim))
     row.badge:SetShown(c.unread > 0)
     row.badge.text:SetText(c.unread)
@@ -126,10 +127,10 @@ local function Bubble(i)
     b:SetScript("OnMouseUp", function(self, button)
         local m = self.msg
         if button ~= "RightButton" or not m or not (m.out and m.st == "wait") then return end
-        UI.ContextMenu("Сообщение", {
-            { text = "Отозвать (ещё не доставлено)", func = function()
+        UI.ContextMenu(Tr["Сообщение"], {
+            { text = Tr["Отозвать (ещё не доставлено)"], func = function()
                 local ok, err = M.Recall(m.id)
-                if ok then Status("Сообщение отозвано.", true) else Status(err) end
+                if ok then Status(Tr["Сообщение отозвано."], true) else Status(err) end
                 view.Refresh()
             end },
         })
@@ -186,14 +187,14 @@ local function UpdateHeader()
     if with then view.who:SetTextColor(ClassColor(with)) end
     local parts = {}
     if not m then
-        parts[#parts + 1] = "|cfff24030не в гильдии|r"
+        parts[#parts + 1] = Tr["|cfff24030не в гильдии|r"]
     elseif m.online then
-        parts[#parts + 1] = "|cff59eb4dв сети|r"
+        parts[#parts + 1] = Tr["|cff59eb4dв сети|r"]
     else
-        parts[#parts + 1] = "не в сети, был " .. (m.lastOnlineText or "?")
+        parts[#parts + 1] = Tr["не в сети, был "] .. (m.lastOnlineText or "?")
     end
     if m and not M.HasAddon(with) then
-        parts[#parts + 1] = "|cffffcc2eGuildCrown у игрока не замечен: сообщение дойдёт, только если он его поставит (ждёт 30 дней).|r"
+        parts[#parts + 1] = Tr["|cffffcc2eGuildCrown у игрока не замечен: сообщение дойдёт, только если он его поставит (ждёт 30 дней).|r"]
     end
     view.whoInfo:SetText(table.concat(parts, "  " .. DOT .. "  "))
     view.send:SetActive(m ~= nil)
@@ -256,7 +257,7 @@ function view.Refresh()
         if not found then table.insert(convs, 1, { with = view.with, unread = 0, count = 0 }) end
     end
     view.list:SetItems(convs)
-    view.listEmpty:SetText(#convs == 0 and "Сообщений пока нет.\nНажмите «Новое сообщение»." or "")
+    view.listEmpty:SetText(#convs == 0 and Tr["Сообщений пока нет.\nНажмите «Новое сообщение»."] or "")
     local picking = view.picker:IsShown()
     view.thread:SetShown(view.with ~= nil and not picking)
     view.noSelection:SetShown(view.with == nil and not picking)
@@ -270,26 +271,26 @@ local function SendNow()
     if not view.with then return end
     local text = view.box:GetText()
     if Letters(text) > M.MAX then
-        Status(("Слишком длинно: не больше %d букв."):format(M.MAX))
+        Status((Tr["Слишком длинно: не больше %d букв."]):format(M.MAX))
         return
     end
     local ok, err = M.Send(view.with, text)
     if ok then
         view.box:SetText("")
         local m = ns.Roster.Get(view.with)
-        Status(m and m.online and M.HasAddon(view.with) and "Отправлено." or "Отправлено: дойдёт, когда игрок зайдёт.", true)
+        Status(m and m.online and M.HasAddon(view.with) and Tr["Отправлено."] or Tr["Отправлено: дойдёт, когда игрок зайдёт."], true)
     else
-        Status(err or "Не получилось.")
+        Status(err or Tr["Не получилось."])
     end
     view.Refresh()
 end
 
 ns.Pages.messages = {
     Build = function(page)
-        UI.PageTitle(page, "Сообщения")
+        UI.PageTitle(page, Tr["Сообщения"])
         local w, h = page:GetWidth(), page:GetHeight()
 
-        view.new = UI.Button(page, 200, 28, "Новое сообщение", "gold", "plus", C.gold)
+        view.new = UI.Button(page, 200, 28, Tr["Новое сообщение"], "gold", "plus", C.gold)
         view.new:SetPoint("TOPRIGHT", 0, -2)
         view.new:SetScript("OnClick", OpenPicker)
         view.status = Text(page, 12, C.green)
@@ -307,8 +308,8 @@ ns.Pages.messages = {
         local right = UI.Panel(page, rw, h - 38)
         right:SetPoint("TOPLEFT", LIST_W + 8, -38)
         view.noSelection = UI.EmptyText(right,
-            "Выберите переписку слева или нажмите «Новое сообщение».\n\n"
-            .. "Писать можно и тем, кто не в сети: сообщение дойдёт, когда игрок зайдёт.", -20)
+            Tr["Выберите переписку слева или нажмите «Новое сообщение».\n\n"]
+            .. Tr["Писать можно и тем, кто не в сети: сообщение дойдёт, когда игрок зайдёт."], -20)
 
         -- thread
         local t = CreateFrame("Frame", nil, right)
@@ -331,7 +332,7 @@ ns.Pages.messages = {
         content:SetSize(rw - 36, 10)
         scroll:SetScrollChild(content)
         view.scroll, view.content = scroll, content
-        view.threadEmpty = UI.EmptyText(t, "Напишите первое сообщение.", -90)
+        view.threadEmpty = UI.EmptyText(t, Tr["Напишите первое сообщение."], -90)
 
         local boxFrame = CreateFrame("Frame", nil, t)
         boxFrame:SetPoint("BOTTOMLEFT", 10, 34)
@@ -358,10 +359,10 @@ ns.Pages.messages = {
         view.box = box
         local hint = Text(boxFrame, 12, C.faint)
         hint:SetPoint("TOPLEFT", 10, -8)
-        hint:SetText("Сообщение... Enter - отправить, Shift+Enter - новая строка")
+        hint:SetText(Tr["Сообщение... Enter - отправить, Shift+Enter - новая строка"])
         box:HookScript("OnTextChanged", function(self) hint:SetShown(self:GetText() == "") end)
 
-        view.send = UI.Button(t, 120, 30, "Отправить", "gold", "mail", C.gold)
+        view.send = UI.Button(t, 120, 30, Tr["Отправить"], "gold", "mail", C.gold)
         view.send:SetPoint("BOTTOMRIGHT", -10, 34 + BOX_H - 30)
         view.send:SetScript("OnClick", SendNow)
         view.counter = Text(t, 11, C.dim)
@@ -371,7 +372,7 @@ ns.Pages.messages = {
         warn:SetPoint("RIGHT", -12, 0)
         warn:SetJustifyH("LEFT")
         warn:SetWordWrap(false)
-        warn:SetText("Пока сообщение не доставлено, оно хранится у игроков гильдии с GuildCrown: не пишите сюда пароли и секреты.")
+        warn:SetText(Tr["Пока сообщение не доставлено, оно хранится у игроков гильдии с GuildCrown: не пишите сюда пароли и секреты."])
 
         -- member picker
         local p = CreateFrame("Frame", nil, right)
@@ -380,14 +381,14 @@ ns.Pages.messages = {
         view.picker = p
         local ptitle = Text(p, 16, C.gold, UI.TITLE_FONT)
         ptitle:SetPoint("TOPLEFT", 12, -10)
-        ptitle:SetText("Кому написать?")
+        ptitle:SetText(Tr["Кому написать?"])
         local pclose = UI.Button(p, 28, 28, nil, "dark", "close")
         pclose:SetPoint("TOPRIGHT", -8, -8)
         pclose:SetScript("OnClick", function()
             p:Hide()
             view.Refresh()
         end)
-        view.pickSearch = UI.EditBox(p, rw - 24, 26, "Имя игрока")
+        view.pickSearch = UI.EditBox(p, rw - 24, 26, Tr["Имя игрока"])
         view.pickSearch:SetPoint("TOPLEFT", 12, -42)
         view.pickSearch:HookScript("OnTextChanged", function() view.pickList:SetItems(PickerItems()) end)
         view.pickSearch:SetScript("OnEnterPressed", function()
@@ -413,8 +414,8 @@ ns.Pages.messages = {
             row.icon:SetDesaturated(not m.online)
             row.name:SetText(m.name)
             row.name:SetTextColor(ClassColor(m.name, not m.online))
-            local info = m.online and "в сети" or ("был " .. (m.lastOnlineText or "?"))
-            if not M.HasAddon(m.name) then info = info .. "  " .. DOT .. "  без GuildCrown" end
+            local info = m.online and Tr["в сети"] or (Tr["был "] .. (m.lastOnlineText or "?"))
+            if not M.HasAddon(m.name) then info = info .. "  " .. DOT .. Tr["  без GuildCrown"] end
             row.info:SetText(info)
         end)
         view.pickList:SetPoint("TOPLEFT", 8, -76)
@@ -483,11 +484,11 @@ ns.Listen("MESSAGES_NEW", function(fresh)
         local m = rest[1]
         local text = m.text
         if Letters(text) > 200 then text = ns.FitChat(text, 360) .. "..." end
-        ns.Notice.Banner("Сообщение от " .. m.with, text, true,
-            { label = "Ответить", func = function() ns.OpenMessages(m.with) end })
+        ns.Notice.Banner(Tr["Сообщение от "] .. m.with, text, true,
+            { label = Tr["Ответить"], func = function() ns.OpenMessages(m.with) end })
     else
-        ns.Notice.Banner(("Новые сообщения: %d"):format(#rest), "От: " .. table.concat(froms, ", "), true,
-            { label = "Прочитать", func = function() ns.OpenMessages(#froms == 1 and froms[1] or nil) end })
+        ns.Notice.Banner((Tr["Новые сообщения: %d"]):format(#rest), Tr["От: "] .. table.concat(froms, ", "), true,
+            { label = Tr["Прочитать"], func = function() ns.OpenMessages(#froms == 1 and froms[1] or nil) end })
     end
 end)
 

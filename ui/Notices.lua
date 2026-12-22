@@ -2,6 +2,7 @@
 -- the middle of the screen (announcements, event reminders).
 
 local _, ns = ...
+local Tr = ns.Tr
 local UI = ns.UI
 local C = UI.C
 local Text = UI.Text
@@ -37,7 +38,7 @@ local function BuildPopup()
     pop.title:SetWordWrap(false)
     local close = UI.Button(pop, 24, 24, nil, "dark", "close")
     close:SetPoint("TOPRIGHT", -8, -8)
-    UI.Tooltip(close, "Позже", "Ответить можно в окне GuildCrown.")
+    UI.Tooltip(close, Tr["Позже"], Tr["Ответить можно в окне GuildCrown."])
     close:SetScript("OnClick", function() Notice.Next() end)
     pop.text = Text(pop, 13, C.text)
     pop.text:SetPoint("TOPLEFT", 14, -42)
@@ -45,7 +46,7 @@ local function BuildPopup()
     pop.text:SetWordWrap(true)
     pop.text:SetJustifyH("LEFT")
     pop.buttons = {}
-    pop.done = UI.Button(pop, 140, 28, "Ответить", "green", "check")
+    pop.done = UI.Button(pop, 140, 28, Tr["Ответить"], "green", "check")
     pop.done:SetScript("OnClick", function()
         local choices = {}
         for i, b in ipairs(pop.buttons) do
@@ -122,7 +123,7 @@ function Notice.Answer(choices)
     if not current then return end
     local ok, err = current.onAnswer(choices)
     if ok == false then
-        pop.error:SetText(err or "Не получилось ответить.")
+        pop.error:SetText(err or Tr["Не получилось ответить."])
         return
     end
     Notice.Next()
@@ -165,7 +166,7 @@ local function BuildBanner()
     banner.text:SetWidth(720)
     banner.text:SetWordWrap(true)
     banner.text:SetJustifyH("CENTER")
-    banner.ok = UI.Button(banner, 140, 26, "Понятно", "gold")
+    banner.ok = UI.Button(banner, 140, 26, Tr["Понятно"], "gold")
     banner.ok:SetPoint("BOTTOM", 0, 12)
     banner.ok:SetScript("OnClick", function() Notice.CloseBanner() end)
     banner.act = UI.Button(banner, 140, 26, "", "dark")
@@ -207,7 +208,7 @@ local function ShowBanner(item)
         banner.ok:ClearAllPoints()
         banner.ok:SetPoint("BOTTOM", 0, 12)
     end
-    banner.more:SetText(item.sticky and #stickyQueue > 0 and ("Ещё объявлений: %d"):format(#stickyQueue) or "")
+    banner.more:SetText(item.sticky and #stickyQueue > 0 and (Tr["Ещё объявлений: %d"]):format(#stickyQueue) or "")
     banner:ClearAllPoints()
     if item.sticky then
         banner:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
@@ -237,7 +238,7 @@ function Notice.Banner(title, text, sticky, action)
     if banner and banner:IsShown() and banner.sticky then
         if sticky then
             stickyQueue[#stickyQueue + 1] = item
-            banner.more:SetText(("Ещё объявлений: %d"):format(#stickyQueue))
+            banner.more:SetText((Tr["Ещё объявлений: %d"]):format(#stickyQueue))
         end
         -- a reminder never covers an announcement; it is in the chat anyway
         return
@@ -250,12 +251,12 @@ end
 ---------------------------------------------------------------------------
 
 ns.Listen("ANNOUNCE", function(d)
-    Notice.Banner("Объявление |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t " .. d.by, d.text, true)
+    Notice.Banner(Tr["Объявление |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t "] .. d.by, d.text, true)
 end)
 
 ns.Listen("EVENT_REMINDER", function(_, d, before)
     local E = ns.Events
-    Notice.Banner(before >= 3600 and "Через час" or "Через 15 минут",
+    Notice.Banner(before >= 3600 and Tr["Через час"] or Tr["Через 15 минут"],
         ("%s «%s» |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t %s"):format(E.KIND_NAMES[d.kind], d.title, E.DateText(d.at)))
 end)
 
@@ -268,8 +269,8 @@ function Notice.CheckQuestions()
         local id, d = item.id, item.d
         ns.Polls.MarkPrompted(id)
         Notice.Ask({
-            key = "poll|" .. id, glyph = "poll", title = "Опрос |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t " .. d.by,
-            text = d.q .. (d.multi and "\n|cffa39780Можно выбрать несколько.|r" or ""),
+            key = "poll|" .. id, glyph = "poll", title = Tr["Опрос |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t "] .. d.by,
+            text = d.q .. (d.multi and Tr["\n|cffa39780Можно выбрать несколько.|r"] or ""),
             options = d.o, multi = d.multi,
             onAnswer = function(choices) return ns.Polls.Vote(id, me, choices) end,
         })
@@ -282,7 +283,7 @@ function Notice.CheckQuestions()
             key = "event|" .. id, glyph = "calendar",
             title = ("%s «%s»"):format(E.KIND_NAMES[d.kind], d.title),
             text = E.DateText(d.at) .. " (" .. E.LeftText(d.at) .. ")" .. (d.note ~= "" and ("\n" .. d.note) or ""),
-            options = { "Буду", "Опоздаю", "Не смогу" }, colors = ANSWER_COLORS,
+            options = { Tr["Буду"], Tr["Опоздаю"], Tr["Не смогу"] }, colors = ANSWER_COLORS,
             onAnswer = function(choices)
                 return E.Answer(id, me, ({ "Y", "L", "N" })[choices[1]])
             end,

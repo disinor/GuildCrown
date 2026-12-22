@@ -21,6 +21,7 @@
 -- and nothing at all once they opted out, whoever is the sender.
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local W = {}
 ns.Whisper = W
@@ -129,7 +130,7 @@ end
 function W.SetEnabled(on)
     local me = ns.PlayerName()
     if on and not W.HasRight(me) then
-        return false, "Нужно право «Объявления и автошёпот» (его выдаёт глава гильдии в «Правах GuildCrown»)."
+        return false, Tr["Нужно право «Объявления и автошёпот» (его выдаёт глава гильдии в «Правах GuildCrown»)."]
     end
     return ns.Sync.Put(W.CFG, me, { on = on and true or false })
 end
@@ -215,18 +216,18 @@ end
 
 -- What a player gets in reply; Настройки > Автошёпот shows the same texts.
 W.REPLIES = {
-    saved = "Спасибо! Записал: %s.",
-    closed = "Спасибо! Этот вопрос уже закрыт.",
-    range = "Ответьте одной цифрой от 1 до %d (0 — больше не писать).",
-    out = "Хорошо, больше не буду писать. Передумаете — напишите мне «+».",
-    back = "Хорошо, снова буду присылать вопросы гильдии.",
+    saved = Tr["Спасибо! Записал: %s."],
+    closed = Tr["Спасибо! Этот вопрос уже закрыт."],
+    range = Tr["Ответьте одной цифрой от 1 до %d (0 — больше не писать)."],
+    out = Tr["Хорошо, больше не буду писать. Передумаете — напишите мне «+»."],
+    back = Tr["Хорошо, снова буду присылать вопросы гильдии."],
 }
 
 function W.Compose(item)
-    local head = ("[%s] %s"):format(ns.GuildName() or "Гильдия", item.text)
+    local head = ("[%s] %s"):format(ns.GuildName() or Tr["Гильдия"], item.text)
     local opts = {}
     for i, o in ipairs(item.options) do opts[#opts + 1] = i .. " — " .. o end
-    local tail = "Ответьте одной цифрой: " .. table.concat(opts, ", ") .. ". 0 — больше не писать."
+    local tail = Tr["Ответьте одной цифрой: "] .. table.concat(opts, ", ") .. Tr[". 0 — больше не писать."]
     local one = head .. " " .. tail
     if #one <= MAX_BYTES then return { one } end
     return { Cut(head, MAX_BYTES), Cut(tail, MAX_BYTES) }
@@ -260,7 +261,7 @@ ns.On("ADDON_ACTION_BLOCKED", OnBlocked)
 ns.On("ADDON_ACTION_FORBIDDEN", OnBlocked)
 
 local function Reply(to, text)
-    SendWhisper(to, Cut(("[%s] %s"):format(ns.GuildName() or "Гильдия", text), MAX_BYTES))
+    SendWhisper(to, Cut(("[%s] %s"):format(ns.GuildName() or Tr["Гильдия"], text), MAX_BYTES))
 end
 
 -- When each member came online, as this copy saw it.
@@ -281,17 +282,17 @@ local function Ready(item, pending, now)
     local name = item.to
     if ns.IsMe(name) then return false end
     local m = ns.Roster.Get(name)
-    if not m or not m.online then return false, "не в сети" end
-    if ns.AddonUsers.Uses(name) then return false, "есть аддон" end
-    if not onlineSince[name] or now - onlineSince[name] < GRACE then return false, "только зашёл" end
+    if not m or not m.online then return false, Tr["не в сети"] end
+    if ns.AddonUsers.Uses(name) then return false, Tr["есть аддон"] end
+    if not onlineSince[name] or now - onlineSince[name] < GRACE then return false, Tr["только зашёл"] end
     local log = W.Log(name)
     if log then
-        if log.out then return false, "отказался" end
-        if log.h and log.h[item.key] then return false, "уже спрошен" end
-        if log.at and now - log.at < GAP then return false, "недавно писали" end
+        if log.out then return false, Tr["отказался"] end
+        if log.h and log.h[item.key] then return false, Tr["уже спрошен"] end
+        if log.at and now - log.at < GAP then return false, Tr["недавно писали"] end
         if log.open and log.at and now - log.at < OPEN_TTL and log.k
             and StillPending(log.k, name, pending) then
-            return false, "ждём ответа на другой вопрос"
+            return false, Tr["ждём ответа на другой вопрос"]
         end
     end
     return true
@@ -307,13 +308,13 @@ function W.Ask(item)
     if not ok then return false, err end
     for _, text in ipairs(W.Compose(item)) do
         if not SendWhisper(item.to, text) then
-            W.paused = "игра не дала отправить шёпот"
-            ns.Print("автошёпот остановлен: игра не дала отправить шёпот. Подробности: /gcrown blocked.")
+            W.paused = Tr["игра не дала отправить шёпот"]
+            ns.Print(Tr["автошёпот остановлен: игра не дала отправить шёпот. Подробности: /gcrown blocked."])
             ns.Fire("WHISPER")
             return false
         end
     end
-    ns.Print(("автошёпот > %s: %s"):format(item.to, item.label))
+    ns.Print((Tr["автошёпот > %s: %s"]):format(item.to, item.label))
     ns.Fire("WHISPER")
     return true
 end
@@ -338,7 +339,7 @@ function W.Queue()
     local list = {}
     for _, item in ipairs(pending) do
         local ok, why = Ready(item, pending, now)
-        if ok or (why and why ~= "уже спрошен" and why ~= "есть аддон") then
+        if ok or (why and why ~= Tr["уже спрошен"] and why ~= Tr["есть аддон"]) then
             list[#list + 1] = { item = item, why = why }
         end
     end
@@ -386,7 +387,7 @@ local function Process(text, sender, guid)
         d.out, d.open = nil, nil
         if SaveLog(name, d) then
             Reply(name, W.REPLIES.back)
-            ns.Print(("%s снова разрешил автошёпот."):format(name))
+            ns.Print((Tr["%s снова разрешил автошёпот."]):format(name))
             ns.Fire("WHISPER")
         end
         return true
@@ -400,7 +401,7 @@ local function Process(text, sender, guid)
         d.out, d.open = true, nil
         if SaveLog(name, d) then
             Reply(name, W.REPLIES.out)
-            ns.Print(("%s отказался от автошёпота."):format(name))
+            ns.Print((Tr["%s отказался от автошёпота."]):format(name))
             ns.Fire("WHISPER")
         end
         return true
@@ -417,7 +418,7 @@ local function Process(text, sender, guid)
         d.a = answer
         d.h[log.k] = { digit, ns.Now() }
         Reply(name, W.REPLIES.saved:format(answer or digit))
-        ns.Print(("%s ответил шёпотом: %s — %s."):format(name, log.q or "вопрос", answer or digit))
+        ns.Print((Tr["%s ответил шёпотом: %s — %s."]):format(name, log.q or Tr["вопрос"], answer or digit))
     else
         Reply(name, W.REPLIES.closed)
     end
@@ -485,7 +486,7 @@ end
 -- An officer lifts the opt-out of `name` (the player asked in person).
 function W.Allow(name)
     local log = W.Log(name)
-    if not log then return false, "Записи нет." end
+    if not log then return false, Tr["Записи нет."] end
     local d = CopyLog(log)
     d.out, d.open = nil, nil
     return SaveLog(name, d)

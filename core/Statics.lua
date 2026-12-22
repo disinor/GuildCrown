@@ -21,6 +21,7 @@
 --   change leader / delete — statics_any or the owner (with statics_manage)
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local St = {}
 ns.Statics = St
@@ -29,12 +30,12 @@ St.COLL = "statics"
 St.SIZES = { 10, 20, 40 }
 St.BENCH_MAX = 10
 St.ROLES = { "T", "H", "D" }
-St.ROLE_NAMES = { T = "Танк", H = "Лекарь", D = "Боец" }
+St.ROLE_NAMES = { T = Tr["Танк"], H = Tr["Лекарь"], D = Tr["Боец"] }
 -- WoW Forever raids first (open now), then the original ones (to come back).
 St.RAIDS = {
-    "Курганные глубины", "Вершина Хиджала", "Логово Ониксии",
-    "Огненные Недра", "Логово Крыла Тьмы", "Зул'Гуруб",
-    "Руины Ан'Киража", "Храм Ан'Киража", "Наксрамас",
+    Tr["Курганные глубины"], Tr["Вершина Хиджала"], Tr["Логово Ониксии"],
+    Tr["Огненные Недра"], Tr["Логово Крыла Тьмы"], Tr["Зул'Гуруб"],
+    Tr["Руины Ан'Киража"], Tr["Храм Ан'Киража"], Tr["Наксрамас"],
 }
 
 local LIMITS = { name = 40, raid = 40, schedule = 60, note = 200 }
@@ -252,7 +253,7 @@ end
 
 -- fields: name, size, raid, schedule, note, leader. Returns ok, err, id.
 function St.Create(fields)
-    if not St.CanCreate() then return false, "Недостаточно прав для создания статиков." end
+    if not St.CanCreate() then return false, Tr["Недостаточно прав для создания статиков."] end
     local d = {
         name = Trim(fields.name, LIMITS.name),
         size = fields.size,
@@ -265,8 +266,8 @@ function St.Create(fields)
         slots = {},
         bench = {},
     }
-    if d.name == "" then return false, "Укажите название статика." end
-    if not ValidSize(d.size) then return false, "Размер статика: 10, 20 или 40." end
+    if d.name == "" then return false, Tr["Укажите название статика."] end
+    if not ValidSize(d.size) then return false, Tr["Размер статика: 10, 20 или 40."] end
     local id = ns.Sync.NewId()
     local ok, err = Save(id, d)
     return ok, err, id
@@ -276,7 +277,7 @@ end
 -- bench; fails if the bench cannot take them.
 function St.Update(id, fields)
     local old = St.Get(id)
-    if not old then return false, "Статик не найден." end
+    if not old then return false, Tr["Статик не найден."] end
     local d = Copy(old)
     d.name = Trim(fields.name, LIMITS.name)
     d.raid = Trim(fields.raid, LIMITS.raid)
@@ -284,13 +285,13 @@ function St.Update(id, fields)
     d.note = Trim(fields.note, LIMITS.note)
     d.leader = fields.leader ~= "" and fields.leader or nil
     d.need = fields.need
-    if d.name == "" then return false, "Укажите название статика." end
-    if not ValidSize(fields.size) then return false, "Размер статика: 10, 20 или 40." end
+    if d.name == "" then return false, Tr["Укажите название статика."] end
+    if not ValidSize(fields.size) then return false, Tr["Размер статика: 10, 20 или 40."] end
     if fields.size < d.size then
         for i = fields.size + 1, d.size do
             if d.slots[i] then
                 if #d.bench >= St.BENCH_MAX then
-                    return false, ("Не хватает места в запасе для игроков из групп %d-%d."):format(
+                    return false, (Tr["Не хватает места в запасе для игроков из групп %d-%d."]):format(
                         fields.size / 5 + 1, d.size / 5)
                 end
                 d.bench[#d.bench + 1] = d.slots[i]
@@ -321,12 +322,12 @@ end
 -- already in the static moves; whoever held the slot swaps places with them.
 function St.Place(id, name, target)
     local old = St.Get(id)
-    if not old then return false, "Статик не найден." end
+    if not old then return false, Tr["Статик не найден."] end
     local d = Copy(old)
     local fromWhere, fromIndex = St.Find(d, name)
     local entry = Take(d, name) or { n = name, r = St.DefaultRole(name) }
     if target == "bench" then
-        if #d.bench >= St.BENCH_MAX then return false, "Запас заполнен: не больше 10 игроков." end
+        if #d.bench >= St.BENCH_MAX then return false, Tr["Запас заполнен: не больше 10 игроков."] end
         d.bench[#d.bench + 1] = entry
     else
         local held = d.slots[target]
@@ -339,7 +340,7 @@ function St.Place(id, name, target)
             elseif #d.bench < St.BENCH_MAX then
                 d.bench[#d.bench + 1] = held
             else
-                return false, "Запас заполнен: некуда убрать игрока из этой ячейки."
+                return false, Tr["Запас заполнен: некуда убрать игрока из этой ячейки."]
             end
         end
     end
@@ -350,26 +351,26 @@ end
 function St.Move(id, from, to)
     local d = St.Get(id)
     local e = d and d.slots[from]
-    if not e then return false, "Ячейка пуста." end
+    if not e then return false, Tr["Ячейка пуста."] end
     return St.Place(id, e.n, to)
 end
 
 function St.Remove(id, name)
     local old = St.Get(id)
-    if not old then return false, "Статик не найден." end
+    if not old then return false, Tr["Статик не найден."] end
     local d = Copy(old)
-    if not Take(d, name) then return false, "Игрока нет в статике." end
+    if not Take(d, name) then return false, Tr["Игрока нет в статике."] end
     return Save(id, d)
 end
 
 function St.SetRole(id, name, role)
     local old = St.Get(id)
-    if not old then return false, "Статик не найден." end
+    if not old then return false, Tr["Статик не найден."] end
     local d = Copy(old)
     local where, i = St.Find(d, name)
     if where == "slot" then d.slots[i].r = role
     elseif where == "bench" then d.bench[i].r = role
-    else return false, "Игрока нет в статике." end
+    else return false, Tr["Игрока нет в статике."] end
     return Save(id, d)
 end
 
@@ -382,11 +383,11 @@ local pendingRaid = false
 
 function St.InviteOnline(id)
     local d = St.Get(id)
-    if not d then return false, "Статик не найден." end
+    if not d then return false, Tr["Статик не найден."] end
     local names = St.OnlineMembers(d)
-    if #names == 0 then return false, "Никого из статика нет в сети." end
+    if #names == 0 then return false, Tr["Никого из статика нет в сети."] end
     if IsInGroup() and not UnitIsGroupLeader("player") then
-        return false, "Приглашать может только лидер группы."
+        return false, Tr["Приглашать может только лидер группы."]
     end
     local invite = (C_PartyInfo and C_PartyInfo.InviteUnit) or InviteUnit
     local sent = 0
@@ -428,10 +429,10 @@ local function ScanMine()
     end
     if known then
         for id, name in pairs(now) do
-            if not known[id] then ns.Print(("вас добавили в статик «%s»."):format(name)) end
+            if not known[id] then ns.Print((Tr["вас добавили в статик «%s»."]):format(name)) end
         end
         for id, name in pairs(known) do
-            if not now[id] then ns.Print(("вас больше нет в статике «%s»."):format(name)) end
+            if not now[id] then ns.Print((Tr["вас больше нет в статике «%s»."]):format(name)) end
         end
     end
     known = now
@@ -449,7 +450,7 @@ end)
 ---------------------------------------------------------------------------
 
 St.CALL_DAYS = 7 -- an unanswered call is forgotten after a week
-St.ANSWER_NAMES = { Y = "Буду", L = "Опоздаю", N = "Не смогу" }
+St.ANSWER_NAMES = { Y = Tr["Буду"], L = Tr["Опоздаю"], N = Tr["Не смогу"] }
 
 function St.ActiveCall(d)
     local c = d and d.call
@@ -458,7 +459,7 @@ end
 
 function St.StartCall(id, when)
     local old = St.Get(id)
-    if not old then return false, "Статик не найден." end
+    if not old then return false, Tr["Статик не найден."] end
     local d = Copy(old)
     d.call = { k = ns.Now(), w = Trim(when, 60) }
     return Save(id, d)
@@ -466,7 +467,7 @@ end
 
 function St.EndCall(id)
     local old = St.Get(id)
-    if not old then return false, "Статик не найден." end
+    if not old then return false, Tr["Статик не найден."] end
     local d = Copy(old)
     d.call = nil
     return Save(id, d)
@@ -483,8 +484,8 @@ end
 function St.Respond(id, name, answer)
     local d = St.Get(id)
     local c = St.ActiveCall(d)
-    if not c then return false, "Сбор не объявлен." end
-    if not St.Find(d, name) then return false, "Игрока нет в статике." end
+    if not c then return false, Tr["Сбор не объявлен."] end
+    if not St.Find(d, name) then return false, Tr["Игрока нет в статике."] end
     return ns.Sync.Put(St.RSVP, id .. "|" .. name, { k = c.k, r = answer })
 end
 
@@ -514,6 +515,7 @@ function St.Vacancies(d)
 end
 
 local function Plural(n, one, few, many)
+    if ns.LOCALE == "en" then return n == 1 and one or many end
     local m10, m100 = n % 10, n % 100
     if m10 == 1 and m100 ~= 11 then return one end
     if m10 >= 2 and m10 <= 4 and (m100 < 12 or m100 > 14) then return few end
@@ -524,15 +526,15 @@ function St.VacancyText(d)
     local v = St.Vacancies(d)
     if v.total == 0 then return nil end
     local parts = {}
-    if v.T > 0 then parts[#parts + 1] = v.T .. " " .. Plural(v.T, "танк", "танка", "танков") end
-    if v.H > 0 then parts[#parts + 1] = v.H .. " " .. Plural(v.H, "лекарь", "лекаря", "лекарей") end
-    if v.D > 0 then parts[#parts + 1] = v.D .. " " .. Plural(v.D, "боец", "бойца", "бойцов") end
+    if v.T > 0 then parts[#parts + 1] = v.T .. " " .. Plural(v.T, Tr["танк"], Tr["танка"], Tr["танков"]) end
+    if v.H > 0 then parts[#parts + 1] = v.H .. " " .. Plural(v.H, Tr["лекарь"], Tr["лекаря"], Tr["лекарей"]) end
+    if v.D > 0 then parts[#parts + 1] = v.D .. " " .. Plural(v.D, Tr["боец"], Tr["бойца"], Tr["бойцов"]) end
     local where = {}
-    if d.raid ~= "" then where[#where + 1] = d.raid end
+    if d.raid ~= "" then where[#where + 1] = ns.Data.PlaceName(d.raid) end
     if d.schedule ~= "" then where[#where + 1] = d.schedule end
-    local text = ("Статик «%s»%s ищет: %s. Пишите %s!"):format(d.name,
+    local text = (Tr["Статик «%s»%s ищет: %s. Пишите %s!"]):format(d.name,
         #where > 0 and (" (" .. table.concat(where, ", ") .. ")") or "",
-        table.concat(parts, ", "), d.leader or ns.PlayerName() or "мне")
+        table.concat(parts, ", "), d.leader or ns.PlayerName() or Tr["мне"])
     return ns.FitChat(text)
 end
 
@@ -580,15 +582,15 @@ local function Step()
         end
     end
     arranging = nil
-    ns.Print(("рейд расставлен по группам статика «%s»."):format(d.name))
+    ns.Print((Tr["рейд расставлен по группам статика «%s»."]):format(d.name))
 end
 
 function St.ArrangeRaid(id)
-    if not IsInRaid() then return false, "Вы не в рейде." end
+    if not IsInRaid() then return false, Tr["Вы не в рейде."] end
     if not (UnitIsGroupLeader("player") or UnitIsGroupAssistant("player")) then
-        return false, "Расставлять группы может лидер или помощник рейда."
+        return false, Tr["Расставлять группы может лидер или помощник рейда."]
     end
-    if InCombatLockdown() then return false, "В бою группы менять нельзя." end
+    if InCombatLockdown() then return false, Tr["В бою группы менять нельзя."] end
     arranging = { id = id, steps = 0, deadline = ns.Now() + 20 }
     Step()
     return true
@@ -638,15 +640,15 @@ ns.Whisper.AddSource("call", {
             if c then
                 local where = {}
                 if c.w ~= "" then where[#where + 1] = c.w end
-                if d.raid ~= "" then where[#where + 1] = d.raid end
-                local text = ("Сбор статика «%s»%s."):format(d.name,
+                if d.raid ~= "" then where[#where + 1] = ns.Data.PlaceName(d.raid) end
+                local text = (Tr["Сбор статика «%s»%s."]):format(d.name,
                     #where > 0 and (": " .. table.concat(where, ", ")) or "")
                 local function Add(e)
                     if not St.Answer(id, d, e.n) then
                         list[#list + 1] = {
                             key = St.CallKey(id, c), to = e.n,
-                            label = ("Сбор «%s»"):format(d.name), text = text,
-                            options = { "буду", "опоздаю", "не смогу" },
+                            label = (Tr["Сбор «%s»"]):format(d.name), text = text,
+                            options = { Tr["буду"], Tr["опоздаю"], Tr["не смогу"] },
                         }
                     end
                 end

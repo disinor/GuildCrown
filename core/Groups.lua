@@ -23,6 +23,7 @@
 -- Players without the addon answer a guild-chat line with "+" in a whisper.
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local G = {}
 ns.Groups = G
@@ -30,65 +31,65 @@ ns.Groups = G
 G.COLL = "lfg"
 G.TTL = 3600
 G.ROLES = { "T", "H", "D" }
-G.ROLE_NAMES = { T = "Танк", H = "Лекарь", D = "Боец" }
-G.ROLE_LOWER = { T = "танк", H = "лекарь", D = "боец" } -- string.lower skips Cyrillic
+G.ROLE_NAMES = { T = Tr["Танк"], H = Tr["Лекарь"], D = Tr["Боец"] }
+G.ROLE_LOWER = { T = Tr["танк"], H = Tr["лекарь"], D = Tr["боец"] } -- string.lower skips Cyrillic
 
 -- Places, by kind. WoW Forever keeps the original dungeons and adds nine new
 -- ones; its raids so far are the three below. Russian names as the game
 -- client gives them (taken from NeedRoll / Questie translations).
 G.DUNGEONS = {
-    { key = "rfc", name = "Огненная пропасть", lo = 13, hi = 18 },
-    { key = "thanes", name = "Чертоги Танов", lo = 13, hi = 18 },
-    { key = "lordaeron", name = "Руины Лордерона", lo = 15, hi = 20 },
-    { key = "wc", name = "Пещеры Стенаний", lo = 17, hi = 24 },
-    { key = "dm", name = "Мертвые копи", lo = 17, hi = 26 },
-    { key = "sfk", name = "Крепость Темного Клыка", lo = 22, hi = 30 },
-    { key = "bfd", name = "Непроглядная Пучина", lo = 24, hi = 32 },
-    { key = "stocks", name = "Тюрьма Штормграда", lo = 24, hi = 32 },
-    { key = "excavation", name = "Место раскопок: Болотина", lo = 24, hi = 29 },
-    { key = "dalaran", name = "Город Даларан", lo = 28, hi = 33 },
-    { key = "gnomer", name = "Гномреган", lo = 29, hi = 38 },
-    { key = "rfk", name = "Лабиринты Иглошкурых", lo = 29, hi = 38 },
-    { key = "sm", name = "Монастырь Алого ордена", lo = 30, hi = 45 },
-    { key = "drowned", name = "Затонувший город", lo = 35, hi = 40 },
-    { key = "rfd", name = "Курганы Иглошкурых", lo = 37, hi = 46 },
-    { key = "kroldok", name = "Крепость Крол'док", lo = 40, hi = 45 },
-    { key = "ulda", name = "Ульдаман", lo = 41, hi = 51 },
-    { key = "zf", name = "Зул'Фаррак", lo = 44, hi = 54 },
-    { key = "mara", name = "Мародон", lo = 46, hi = 55 },
-    { key = "alcaz", name = "Тюрьма Алькац", lo = 48, hi = 53 },
-    { key = "st", name = "Затонувший храм", lo = 50, hi = 60 },
-    { key = "brd", name = "Глубины Черной горы", lo = 52, hi = 60 },
-    { key = "lbrs", name = "Нижняя часть Пика Черной горы", lo = 55, hi = 60 },
-    { key = "blackmaw", name = "Крепость Чернобрюхов", lo = 55, hi = 60 },
-    { key = "dme", name = "Забытый Город", lo = 56, hi = 60 },
-    { key = "ubrs", name = "Верхняя часть Пика Черной горы", lo = 58, hi = 60 },
-    { key = "scholo", name = "Некроситет", lo = 58, hi = 60 },
-    { key = "strat", name = "Стратхольм", lo = 58, hi = 60 },
-    { key = "shaper", name = "Терраса Творца", lo = 58, hi = 60 },
+    { key = "rfc", name = Tr["Огненная пропасть"], lo = 13, hi = 18 },
+    { key = "thanes", name = Tr["Чертоги Танов"], lo = 13, hi = 18 },
+    { key = "lordaeron", name = Tr["Руины Лордерона"], lo = 15, hi = 20 },
+    { key = "wc", name = Tr["Пещеры Стенаний"], lo = 17, hi = 24 },
+    { key = "dm", name = Tr["Мертвые копи"], lo = 17, hi = 26 },
+    { key = "sfk", name = Tr["Крепость Темного Клыка"], lo = 22, hi = 30 },
+    { key = "bfd", name = Tr["Непроглядная Пучина"], lo = 24, hi = 32 },
+    { key = "stocks", name = Tr["Тюрьма Штормграда"], lo = 24, hi = 32 },
+    { key = "excavation", name = Tr["Место раскопок: Болотина"], lo = 24, hi = 29 },
+    { key = "dalaran", name = Tr["Город Даларан"], lo = 28, hi = 33 },
+    { key = "gnomer", name = Tr["Гномреган"], lo = 29, hi = 38 },
+    { key = "rfk", name = Tr["Лабиринты Иглошкурых"], lo = 29, hi = 38 },
+    { key = "sm", name = Tr["Монастырь Алого ордена"], lo = 30, hi = 45 },
+    { key = "drowned", name = Tr["Затонувший город"], lo = 35, hi = 40 },
+    { key = "rfd", name = Tr["Курганы Иглошкурых"], lo = 37, hi = 46 },
+    { key = "kroldok", name = Tr["Крепость Крол'док"], lo = 40, hi = 45 },
+    { key = "ulda", name = Tr["Ульдаман"], lo = 41, hi = 51 },
+    { key = "zf", name = Tr["Зул'Фаррак"], lo = 44, hi = 54 },
+    { key = "mara", name = Tr["Мародон"], lo = 46, hi = 55 },
+    { key = "alcaz", name = Tr["Тюрьма Алькац"], lo = 48, hi = 53 },
+    { key = "st", name = Tr["Затонувший храм"], lo = 50, hi = 60 },
+    { key = "brd", name = Tr["Глубины Черной горы"], lo = 52, hi = 60 },
+    { key = "lbrs", name = Tr["Нижняя часть Пика Черной горы"], lo = 55, hi = 60 },
+    { key = "blackmaw", name = Tr["Крепость Чернобрюхов"], lo = 55, hi = 60 },
+    { key = "dme", name = Tr["Забытый Город"], lo = 56, hi = 60 },
+    { key = "ubrs", name = Tr["Верхняя часть Пика Черной горы"], lo = 58, hi = 60 },
+    { key = "scholo", name = Tr["Некроситет"], lo = 58, hi = 60 },
+    { key = "strat", name = Tr["Стратхольм"], lo = 58, hi = 60 },
+    { key = "shaper", name = Tr["Терраса Творца"], lo = 58, hi = 60 },
 }
 G.RAIDS = {
-    { key = "barrow", name = "Курганные глубины", lo = 60, hi = 60, size = 10 },
-    { key = "hyjal", name = "Вершина Хиджала", lo = 60, hi = 60, size = 20 },
-    { key = "ony", name = "Логово Ониксии", lo = 60, hi = 60, size = 40 },
+    { key = "barrow", name = Tr["Курганные глубины"], lo = 60, hi = 60, size = 10 },
+    { key = "hyjal", name = Tr["Вершина Хиджала"], lo = 60, hi = 60, size = 20 },
+    { key = "ony", name = Tr["Логово Ониксии"], lo = 60, hi = 60, size = 40 },
 }
 -- Battlegrounds: `size` players go in together (more than five — a raid).
 G.BATTLEGROUNDS = {
-    { key = "wsg", name = "Ущелье Песни Войны", lo = 10, hi = 60, size = 10 },
-    { key = "ab", name = "Низина Арати", lo = 20, hi = 60, size = 15 },
-    { key = "dsi", name = "Острова Черного Копья", lo = 30, hi = 60, size = 15 },
-    { key = "av", name = "Альтеракская долина", lo = 51, hi = 60, size = 40 },
+    { key = "wsg", name = Tr["Ущелье Песни Войны"], lo = 10, hi = 60, size = 10 },
+    { key = "ab", name = Tr["Низина Арати"], lo = 20, hi = 60, size = 15 },
+    { key = "dsi", name = Tr["Острова Черного Копья"], lo = 30, hi = 60, size = 15 },
+    { key = "av", name = Tr["Альтеракская долина"], lo = 51, hi = 60, size = 40 },
 }
 
 -- The place picker shows one of these lists at a time.
 G.CATEGORIES = {
-    { key = "low", text = "Подземелья до 35", kind = "dungeon" },
-    { key = "high", text = "Подземелья 35-60", kind = "dungeon" },
-    { key = "raid", text = "Рейды", kind = "raid" },
-    { key = "bg", text = "Поля боя", kind = "bg" },
-    { key = "other", text = "Другое" },
+    { key = "low", text = Tr["Подземелья до 35"], kind = "dungeon" },
+    { key = "high", text = Tr["Подземелья 35-60"], kind = "dungeon" },
+    { key = "raid", text = Tr["Рейды"], kind = "raid" },
+    { key = "bg", text = Tr["Поля боя"], kind = "bg" },
+    { key = "other", text = Tr["Другое"] },
 }
-G.KIND_NAMES = { dungeon = "Подземелья", raid = "Рейды", bg = "Поля боя" }
+G.KIND_NAMES = { dungeon = Tr["Подземелья"], raid = Tr["Рейды"], bg = Tr["Поля боя"] }
 
 G.BY_KEY = {}
 local function AddPlaces(list, kind)
@@ -161,7 +162,7 @@ function G.DungeonText(p)
     local d = G.BY_KEY[p.d]
     if d and d.lo == d.hi then return ("%s (%d)"):format(d.name, d.lo) end
     if d then return ("%s (%d-%d)"):format(d.name, d.lo, d.hi) end
-    return "Другое"
+    return Tr["Другое"]
 end
 
 function G.RolesText(roles)
@@ -221,15 +222,15 @@ end
 
 -- fields: m, d, r, x. Returns ok, err.
 function G.Post(fields)
-    if fields.m ~= "L" and fields.m ~= "S" then return false, "Выберите: собираю или ищу группу." end
+    if fields.m ~= "L" and fields.m ~= "S" then return false, Tr["Выберите: собираю или ищу группу."] end
     if fields.r == "" then
-        return false, fields.m == "L" and "Отметьте, кто нужен в группу." or "Отметьте, кем вы можете играть."
+        return false, fields.m == "L" and Tr["Отметьте, кто нужен в группу."] or Tr["Отметьте, кем вы можете играть."]
     end
     local x = Trim(fields.x)
-    if fields.d == "" and x == "" then return false, "Выберите, куда идёте, или напишите это в заметке." end
-    if fields.m == "S" and IsInGroup() then return false, "Вы уже в группе." end
+    if fields.d == "" and x == "" then return false, Tr["Выберите, куда идёте, или напишите это в заметке."] end
+    if fields.m == "S" and IsInGroup() then return false, Tr["Вы уже в группе."] end
     if fields.m == "L" and IsInGroup() and not UnitIsGroupLeader("player") then
-        return false, "Собирать группу может её лидер."
+        return false, Tr["Собирать группу может её лидер."]
     end
     local now = ns.Now()
     local p = {
@@ -238,7 +239,7 @@ function G.Post(fields)
         n = fields.m == "L" and GroupSize() or nil,
         t = now, e = now + G.TTL,
     }
-    if p.m == "L" and p.n >= G.Size(p) then return false, "Группа уже собрана." end
+    if p.m == "L" and p.n >= G.Size(p) then return false, Tr["Группа уже собрана."] end
     return ns.Sync.Put(G.COLL, ns.PlayerName(), p)
 end
 
@@ -248,7 +249,7 @@ function G.Remove(reason)
     local ok, err = ns.Sync.Delete(G.COLL, me)
     if ok then
         G.requests = {}
-        if reason then ns.Print("объявление о группе снято: " .. reason .. ".") end
+        if reason then ns.Print(Tr["объявление о группе снято: "] .. reason .. ".") end
         ns.Fire("LFG")
     end
     return ok, err
@@ -256,7 +257,7 @@ end
 
 function G.Extend()
     local p = G.Mine()
-    if not p then return false, "Объявления нет." end
+    if not p then return false, Tr["Объявления нет."] end
     local c = {}
     for k, v in pairs(p) do c[k] = v end
     c.e = ns.Now() + G.TTL
@@ -270,14 +271,14 @@ end
 local function CheckMine()
     local p = G.Mine()
     if not p then return end
-    if ns.Now() > p.e then return G.Remove("прошёл час") end
+    if ns.Now() > p.e then return G.Remove(Tr["прошёл час"]) end
     if p.m == "S" then
-        if IsInGroup() then G.Remove("вы в группе") end
+        if IsInGroup() then G.Remove(Tr["вы в группе"]) end
         return
     end
-    if IsInGroup() and not UnitIsGroupLeader("player") then return G.Remove("вы больше не лидер группы") end
+    if IsInGroup() and not UnitIsGroupLeader("player") then return G.Remove(Tr["вы больше не лидер группы"]) end
     local n = GroupSize()
-    if n >= G.Size(p) then return G.Remove("группа собрана") end
+    if n >= G.Size(p) then return G.Remove(Tr["группа собрана"]) end
     G.MakeRoom()
     if n ~= p.n then
         local c = {}
@@ -323,8 +324,8 @@ end
 
 function G.Want(leader, role)
     local p = ns.Sync.Get(G.COLL, leader)
-    if not G.IsLive(leader, p) or p.m ~= "L" then return false, "Объявление уже снято." end
-    if InMyGroup(leader) then return false, "Вы уже в этой группе." end
+    if not G.IsLive(leader, p) or p.m ~= "L" then return false, Tr["Объявление уже снято."] end
+    if InMyGroup(leader) then return false, Tr["Вы уже в этой группе."] end
     local grouped = IsInGroup() and true or nil
     ns.Sync.SendTo(leader, "lfg_want", { r = role, g = grouped })
     G.sent[leader] = ns.Now()
@@ -366,7 +367,7 @@ local function Invite(name)
     local m = ns.Roster.Get(name)
     local invite = (C_PartyInfo and C_PartyInfo.InviteUnit) or InviteUnit
     if not invite or not pcall(invite, m and m.fullName or name) then
-        return false, "Игра отклонила приглашение."
+        return false, Tr["Игра отклонила приглашение."]
     end
     return true
 end
@@ -374,8 +375,8 @@ end
 -- "Позвать": invite a player who looks for a group.
 function G.Call(name)
     local p = ns.Sync.Get(G.COLL, name)
-    if not G.IsLive(name, p) then return false, "Объявление уже снято." end
-    if IsInGroup() and not UnitIsGroupLeader("player") then return false, "Приглашать может лидер группы." end
+    if not G.IsLive(name, p) then return false, Tr["Объявление уже снято."] end
+    if IsInGroup() and not UnitIsGroupLeader("player") then return false, Tr["Приглашать может лидер группы."] end
     local ok, err = Invite(name)
     if not ok then return false, err end
     local mine = G.Mine()
@@ -428,14 +429,14 @@ local function AddRequest(name, role, whisper, grouped)
     local fresh = old == nil
     G.requests[name] = { r = role, at = ns.Now(), whisper = whisper, g = grouped or nil }
     if old and old.g and not grouped then
-        ns.Print(("%s теперь без группы — можно пригласить: /gcrown > «Группы»."):format(name))
+        ns.Print((Tr["%s теперь без группы — можно пригласить: /gcrown > «Группы»."]):format(name))
         PlaySound(SOUNDKIT and SOUNDKIT.READY_CHECK or 8960)
     end
     if fresh then
         local m = ns.Roster.Get(name)
-        ns.Print(("%s%s хочет в группу%s%s. Пригласить: /gcrown > «Группы»."):format(name,
+        ns.Print((Tr["%s%s хочет в группу%s%s. Пригласить: /gcrown > «Группы»."]):format(name,
             m and (" (" .. m.level .. ")") or "", role and (" — " .. G.ROLE_LOWER[role]) or "",
-            grouped and " (сейчас в другой группе)" or ""))
+            grouped and Tr[" (сейчас в другой группе)"] or ""))
         PlaySound(SOUNDKIT and SOUNDKIT.READY_CHECK or 8960)
     end
     ns.Fire("LFG")
@@ -453,7 +454,7 @@ ns.Sync.OnDirect("lfg_no", function(sender)
     if G.sent[sender] then
         G.sent[sender] = nil
         sentInGroup[sender] = nil
-        ns.Print(("%s не берёт вас в группу в этот раз."):format(sender))
+        ns.Print((Tr["%s не берёт вас в группу в этот раз."]):format(sender))
         ns.Fire("LFG")
     end
 end)
@@ -462,11 +463,11 @@ ns.Sync.OnDirect("lfg_call", function(sender, payload)
     local d = type(payload) == "table" and G.BY_KEY[payload.d or ""]
     local where = d and (": " .. d.name) or ""
     if type(payload) == "table" and payload.g and IsInGroup() then
-        ns.Print(("%s готов взять вас в группу%s. Выйдите из своей группы — лидер узнает и пригласит."):format(sender, where))
+        ns.Print((Tr["%s готов взять вас в группу%s. Выйдите из своей группы — лидер узнает и пригласит."]):format(sender, where))
         PlaySound(SOUNDKIT and SOUNDKIT.READY_CHECK or 8960)
         return
     end
-    ns.Print(("%s зовёт вас в группу%s — примите приглашение."):format(sender, where))
+    ns.Print((Tr["%s зовёт вас в группу%s — примите приглашение."]):format(sender, where))
 end)
 
 -- Guild chat line for players without the addon; they answer "+" in a whisper.
@@ -475,16 +476,16 @@ function G.ChatText()
     if not p or p.m ~= "L" then return nil end
     local where = G.BY_KEY[p.d] and G.DungeonText(p) or ""
     if p.x ~= "" then where = where ~= "" and (where .. ", " .. p.x) or p.x end
-    local text = ("[Группа] Собираю: %s. Нужны: %s (%d/%d). Хотите — напишите мне «+» в шёпот.")
+    local text = (Tr["[Группа] Собираю: %s. Нужны: %s (%d/%d). Хотите — напишите мне «+» в шёпот."])
         :format(where, G.RolesText(p.r), p.n or 1, G.Size(p))
     return ns.FitChat(text)
 end
 
 function G.AnnounceToGuild()
     local text = G.ChatText()
-    if not text then return false, "Сначала разместите объявление «Собираю группу»." end
+    if not text then return false, Tr["Сначала разместите объявление «Собираю группу»."] end
     local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
-    if not pcall(send, text, "GUILD") then return false, "Игра не дала написать в чат гильдии." end
+    if not pcall(send, text, "GUILD") then return false, Tr["Игра не дала написать в чат гильдии."] end
     return true
 end
 

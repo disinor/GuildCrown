@@ -2,6 +2,7 @@
 -- sync status and window options.
 
 local _, ns = ...
+local Tr = ns.Tr
 local UI = ns.UI
 local C = UI.C
 local Text = UI.Text
@@ -76,19 +77,19 @@ local function UpdateMatrix()
     view.copy:SetActive(not view.dirty)
     view.cancel:SetActive(view.dirty)
     local from = ns.Perms.Source()
-    local source = from == "info" and "Действуют права из информации о гильдии."
-        or from == "kept" and "Действуют последние сохранённые права."
-        or "Действуют права по умолчанию: всё могут глава гильдии и следующий за ним ранг."
+    local source = from == "info" and Tr["Действуют права из информации о гильдии."]
+        or from == "kept" and Tr["Действуют последние сохранённые права."]
+        or Tr["Действуют права по умолчанию: всё могут глава гильдии и следующий за ним ранг."]
     if not IsInGuild() then
-        view.status:SetText("Персонаж не состоит в гильдии.")
+        view.status:SetText(Tr["Персонаж не состоит в гильдии."])
     elseif view.message then
         view.status:SetText(view.message)
     elseif none and not view.dirty then
-        view.status:SetText(source .. " Нажмите «Сохранить права», чтобы их закрепить.")
+        view.status:SetText(source .. Tr[" Нажмите «Сохранить права», чтобы их закрепить."])
     elseif canEdit then
-        view.status:SetText(source .. " Отметьте права и нажмите «Сохранить».")
+        view.status:SetText(source .. Tr[" Отметьте права и нажмите «Сохранить»."])
     else
-        view.status:SetText(source .. " Изменять их может только глава гильдии.")
+        view.status:SetText(source .. Tr[" Изменять их может только глава гильдии."])
     end
 end
 
@@ -96,11 +97,11 @@ local function BuildMatrix(page)
     local w = page:GetWidth()
     local p = UI.Panel(page, w, 70 + 40 + #ns.Perms.LIST * ROW_H + 50)
     p:SetPoint("TOPLEFT", 0, -34)
-    UI.PanelHeader(p, "crown", "Права по рангам")
+    UI.PanelHeader(p, "crown", Tr["Права по рангам"])
     local note = Text(p, 11, C.dim)
     note:SetPoint("TOPRIGHT", -12, -14)
     note:SetJustifyH("RIGHT")
-    note:SetText("Ваш ранг подсвечен. Глава гильдии может всё.")
+    note:SetText(Tr["Ваш ранг подсвечен. Глава гильдии может всё."])
 
     view.cellW = math.floor((w - 24 - LABEL_W) / MAX_RANKS)
     local cellW = view.cellW
@@ -144,30 +145,30 @@ local function BuildMatrix(page)
         end
     end
 
-    view.save = UI.Button(p, 170, 28, "Сохранить права", "green", "check")
+    view.save = UI.Button(p, 170, 28, Tr["Сохранить права"], "green", "check")
     view.save:SetPoint("BOTTOMLEFT", 12, 12)
     view.save:SetScript("OnClick", function()
         local ok, err = ns.Perms.Save(view.draft)
-        view.message = ok and "Права сохранены у вас. Игроки с GuildCrown получат их, как только окажутся в сети вместе с вами." or err
+        view.message = ok and Tr["Права сохранены у вас. Игроки с GuildCrown получат их, как только окажутся в сети вместе с вами."] or err
         if ok then LoadDraft() end
         UpdateMatrix()
     end)
-    view.cancel = UI.Button(p, 170, 28, "Отменить изменения", "dark", "close")
+    view.cancel = UI.Button(p, 170, 28, Tr["Отменить изменения"], "dark", "close")
     view.cancel:SetPoint("LEFT", view.save, "RIGHT", 8, 0)
     view.cancel:SetScript("OnClick", function()
         LoadDraft()
         view.message = nil
         UpdateMatrix()
     end)
-    view.copy = UI.Button(p, 210, 28, "Строка для инфо гильдии", "dark", "shield", C.gold)
+    view.copy = UI.Button(p, 210, 28, Tr["Строка для инфо гильдии"], "dark", "shield", C.gold)
     view.copy:SetPoint("LEFT", view.cancel, "RIGHT", 8, 0)
     view.copy:SetScript("OnClick", function()
         local line = ns.Perms.InfoLine()
-        if line then UI.CopyWindow("Права для информации о гильдии", line) end
+        if line then UI.CopyWindow(Tr["Права для информации о гильдии"], line) end
     end)
-    UI.Tooltip(view.copy, "Строка для информации о гильдии", "Необязательно. Скопируйте строку и сами вставьте её в «Информацию о гильдии» "
-        .. "в окне игры: тогда права узнают все, даже когда вас нет в сети. Старую строку [GuildCrown...] замените новой. "
-        .. "Аддон не может сделать это сам: игра запрещает.")
+    UI.Tooltip(view.copy, Tr["Строка для информации о гильдии"], Tr["Необязательно. Скопируйте строку и сами вставьте её в «Информацию о гильдии» "]
+        .. Tr["в окне игры: тогда права узнают все, даже когда вас нет в сети. Старую строку [GuildCrown...] замените новой. "]
+        .. Tr["Аддон не может сделать это сам: игра запрещает."])
     view.status = Text(p, 12, C.dim)
     view.status:SetPoint("BOTTOMLEFT", 12, 50)
     view.status:SetPoint("RIGHT", -12, 0)
@@ -183,14 +184,14 @@ end
 local function UpdateSync()
     if not view.syncText then return end
     local lines = {
-        ("Версия аддона: |cffeee4cc%s|r"):format(ns.VERSION),
-        "У кого есть аддон: Статистика > Аддон.",
+        (Tr["Версия аддона: |cffeee4cc%s|r"]):format(ns.VERSION),
+        Tr["У кого есть аддон: Статистика > Аддон."],
     }
     local last = ns.Sync.lastSync
     if last then
-        lines[#lines + 1] = ("Последняя сверка: с %s, %s"):format(last.with, date("%H:%M", last.at))
+        lines[#lines + 1] = (Tr["Последняя сверка: с %s, %s"]):format(last.with, date("%H:%M", last.at))
     else
-        lines[#lines + 1] = "Сверок пока не было: другие копии аддона не отвечали."
+        lines[#lines + 1] = Tr["Сверок пока не было: другие копии аддона не отвечали."]
     end
     view.syncText:SetText(table.concat(lines, "\n"))
 end
@@ -198,47 +199,56 @@ end
 local function BuildSyncPanel(page, y, w, h)
     local p = UI.Panel(page, w, h)
     p:SetPoint("TOPLEFT", 0, y)
-    UI.PanelHeader(p, "refresh", "Синхронизация")
+    UI.PanelHeader(p, "refresh", Tr["Синхронизация"])
     view.syncText = Text(p, 13, C.dim)
     view.syncText:SetPoint("TOPLEFT", 14, -48)
     view.syncText:SetPoint("RIGHT", -14, 0)
     view.syncText:SetWordWrap(true)
     view.syncText:SetSpacing(6)
-    local b = UI.Button(p, 170, 26, "Сверить сейчас", "dark", "refresh", C.gold)
+    local b = UI.Button(p, 170, 26, Tr["Сверить сейчас"], "dark", "refresh", C.gold)
     b:SetPoint("BOTTOMLEFT", 12, 12)
     b:SetScript("OnClick", function()
         ns.Roster.Request(true)
         ns.Sync.SendHello()
     end)
-    UI.Tooltip(b, "Сверить сейчас", "Спросить у игроков с аддоном, нет ли у них более свежих данных.")
+    UI.Tooltip(b, Tr["Сверить сейчас"], Tr["Спросить у игроков с аддоном, нет ли у них более свежих данных."])
     local auto = UI.Toggle(p, ns.AutoInspect.IsOn(), function(on) ns.AutoInspect.SetOn(on) end)
     auto:SetPoint("BOTTOMRIGHT", -12, 14)
     local autoLabel = Text(p, 13, C.text)
     autoLabel:SetPoint("RIGHT", auto, "LEFT", -8, 0)
-    autoLabel:SetText("Автоосмотр согильдейцев")
-    UI.Tooltip(auto, "Автоосмотр", "Вне боя осматривать согильдейцев рядом, чтобы узнать ГС тех, у кого нет аддона: "
-        .. "цель, игрок под курсором, группа, рейд и видимые индикаторы здоровья. Каждого не чаще раза в 3 часа. Результат виден всей гильдии.")
+    autoLabel:SetText(Tr["Автоосмотр согильдейцев"])
+    UI.Tooltip(auto, Tr["Автоосмотр"], Tr["Вне боя осматривать согильдейцев рядом, чтобы узнать ГС тех, у кого нет аддона: "]
+        .. Tr["цель, игрок под курсором, группа, рейд и видимые индикаторы здоровья. Каждого не чаще раза в 3 часа. Результат виден всей гильдии."])
 end
 
 local function BuildWindowPanel(page, x, y, w, h)
     local p = UI.Panel(page, w, h)
     p:SetPoint("TOPLEFT", x, y)
-    UI.PanelHeader(p, "gear", "Окно")
+    UI.PanelHeader(p, "gear", Tr["Окно"])
     local t = Text(p, 13, C.dim)
     t:SetPoint("TOPLEFT", 14, -48)
     t:SetPoint("RIGHT", -14, 0)
     t:SetWordWrap(true)
     t:SetSpacing(6)
-    t:SetText("Масштаб: Ctrl + колесо мыши над окном.\nПеретаскивайте окно за заголовок.\nКоманды: /gcrown, /grecruit.")
-    local b = UI.Button(p, 170, 26, "Сбросить масштаб", "dark", "refresh", C.gold)
+    t:SetText(Tr["Масштаб: Ctrl + колесо мыши над окном.\nПеретаскивайте окно за заголовок.\nКоманды: /gcrown, /grecruit."])
+    local b = UI.Button(p, 170, 26, Tr["Сбросить масштаб"], "dark", "refresh", C.gold)
     b:SetPoint("BOTTOMLEFT", 12, 12)
     b:SetScript("OnClick", function() ns.ResetScale() end)
+    local lang = UI.Dropdown(p, 126, 26, function(v)
+        ns.SetLanguage(v)
+        UI.Confirm(Tr["Перезагрузить интерфейс, чтобы сменить язык аддона?"], Tr["Перезагрузить"], function() ReloadUI() end)
+    end)
+    lang:SetPoint("BOTTOMRIGHT", -12, 12)
+    lang:SetItems({ { value = "auto", text = Tr["Как в игре"] }, { value = "ru", text = "Русский" }, { value = "en", text = "English" } })
+    lang:SetValue(ns.LanguageChoice())
+    UI.Tooltip(lang, Tr["Язык / Language"],
+        Tr["Язык аддона. «Как в игре»: русский в русском клиенте, английский в остальных. Меняется после перезагрузки интерфейса."])
     local art = UI.Toggle(p, ns.ArtOn(), function(on) ns.SetArtOn(on) end)
     art:SetPoint("TOPRIGHT", -12, -9)
     local label = Text(p, 13, C.text)
     label:SetPoint("RIGHT", art, "LEFT", -8, 0)
-    label:SetText("Эмблема за страницами")
-    UI.Tooltip(art, "Эмблема за страницами", "Бледный рисунок вашей фракции за таблицами, вдобавок к боковому меню.")
+    label:SetText(Tr["Эмблема за страницами"])
+    UI.Tooltip(art, Tr["Эмблема за страницами"], Tr["Бледный рисунок вашей фракции за таблицами, вдобавок к боковому меню."])
     view.artToggle = art
 end
 
@@ -247,9 +257,9 @@ end
 ---------------------------------------------------------------------------
 
 local TABS = {
-    { key = "addon", label = "Права GuildCrown" },
-    { key = "whisper", label = "Автошёпот" },
-    { key = "ranks", label = "Ранги игры" },
+    { key = "addon", label = Tr["Права GuildCrown"] },
+    { key = "whisper", label = Tr["Автошёпот"] },
+    { key = "ranks", label = Tr["Ранги игры"] },
 }
 
 local function ShowTab(key)
@@ -304,7 +314,7 @@ end
 
 ns.Pages.settings = {
     Build = function(page)
-        UI.PageTitle(page, "Настройки")
+        UI.PageTitle(page, Tr["Настройки"])
         BuildTabs(page)
         BuildAddonTab(view.subs.addon)
         ns.SettingsWhisper.Build(view.subs.whisper)

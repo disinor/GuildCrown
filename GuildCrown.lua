@@ -1,4 +1,5 @@
 local addonName, ns = ...
+local Tr = ns.Tr
 local MAX_LEVEL = 60
 local WHO_LIMIT = 50
 local WHO_INTERVAL = 8
@@ -17,7 +18,7 @@ local pending, selected, prepared
 local communityRequest, loadedCommunityID, communityError
 local lastWhoAt, ownSend = -WHO_INTERVAL, false
 local searchBlocked = false
-local scanMessage = "Запустите поиск игроков без гильдии."
+local scanMessage = Tr["Запустите поиск игроков без гильдии."]
 local lastResult = ""
 local sendingChat, chatBlocked, announcementMessage, inviteWhisperStatus
 -- Auto mode (until switched off or the end of the session): whispers the
@@ -166,10 +167,10 @@ end
 
 local function CanInvite()
     if not IsInGuild() then
-        return false, "Вступите в гильдию, чтобы приглашать игроков."
+        return false, Tr["Вступите в гильдию, чтобы приглашать игроков."]
     end
     if CanGuildInvite and not CanGuildInvite() then
-        return false, "У вашего ранга нет права приглашать в гильдию."
+        return false, Tr["У вашего ранга нет права приглашать в гильдию."]
     end
     return true
 end
@@ -203,10 +204,10 @@ end
 
 local function CommunityInviteLink(club)
     if not db.communityID then return end
-    if not club then return nil, "Выбранное сообщество сейчас недоступно." end
-    if communityRequest then return nil, "Игра загружает ссылки сообщества..." end
+    if not club then return nil, Tr["Выбранное сообщество сейчас недоступно."] end
+    if communityRequest then return nil, Tr["Игра загружает ссылки сообщества..."] end
     if loadedCommunityID ~= club.clubId then
-        return nil, communityError or "Нажмите кнопку со стрелкой рядом с сообществом."
+        return nil, communityError or Tr["Нажмите кнопку со стрелкой рядом с сообществом."]
     end
 
     local newest
@@ -219,28 +220,28 @@ local function CommunityInviteLink(club)
         end
     end
     if not newest then
-        return nil, "Создайте ссылку в «Сообществах» и обновите её кнопкой со стрелкой."
+        return nil, Tr["Создайте ссылку в «Сообществах» и обновите её кнопкой со стрелкой."]
     end
     if GetClubTicketLink then
         local ok, link = pcall(GetClubTicketLink, newest.ticketId, club.name, club.clubType)
         if ok and Readable(link, "string") and link:find("|HclubTicket:", 1, true) then return link end
     end
-    return nil, "Игра не сформировала ссылку вступления."
+    return nil, Tr["Игра не сформировала ссылку вступления."]
 end
 
 -- Ready-made texts, the longest first: the first one that fits into a chat line
 -- with this guild's name (and the community link) is used.
 local LINK_BYTES = 130
 local READY_WHISPERS = {
-    "Привет! Гильдия «%s» ведёт набор. Рейды, статики, подземелья, и есть свой аддон GuildCrown для сборов и событий. Хочешь к нам?",
-    "Привет! Гильдия «%s» ведёт набор. У нас есть свой аддон для рейдов и событий. Хочешь к нам?",
-    "Привет! Гильдия «%s» ведёт набор. Хочешь к нам?",
+    Tr["Привет! Гильдия «%s» ведёт набор. Рейды, статики, подземелья, и есть свой аддон GuildCrown для сборов и событий. Хочешь к нам?"],
+    Tr["Привет! Гильдия «%s» ведёт набор. У нас есть свой аддон для рейдов и событий. Хочешь к нам?"],
+    Tr["Привет! Гильдия «%s» ведёт набор. Хочешь к нам?"],
 }
 local READY_ANNOUNCEMENTS = {
-    "Гильдия «%s» ведёт набор! Рейды, статики, подземелья, и есть свой аддон GuildCrown для сборов и событий. Пишите в личку!",
-    "Гильдия «%s» ведёт набор! Есть свой аддон для рейдов и событий. Пишите в личку!",
-    "Гильдия «%s» ведёт набор! Есть свой аддон. Пишите в ЛС!",
-    "Гильдия «%s» ведёт набор!",
+    Tr["Гильдия «%s» ведёт набор! Рейды, статики, подземелья, и есть свой аддон GuildCrown для сборов и событий. Пишите в личку!"],
+    Tr["Гильдия «%s» ведёт набор! Есть свой аддон для рейдов и событий. Пишите в личку!"],
+    Tr["Гильдия «%s» ведёт набор! Есть свой аддон. Пишите в ЛС!"],
+    Tr["Гильдия «%s» ведёт набор!"],
 }
 
 -- nil while the game has not told the guild's name.
@@ -264,13 +265,13 @@ local function AnnouncementLine()
     local guild = GetGuildInfo and GetGuildInfo("player")
     local message = db.announcementText
     if not IsInGuild() or not Readable(guild, "string") or guild == "" then
-        return message, "Название вашей гильдии пока недоступно."
+        return message, Tr["Название вашей гильдии пока недоступно."]
     end
     if message == nil then
         message = ReadyAnnouncement()
     end
     if not message:find("%S") then
-        return message, "Введите текст объявления."
+        return message, Tr["Введите текст объявления."]
     end
     local outgoing = message
     if db.communityID then
@@ -279,11 +280,11 @@ local function AnnouncementLine()
         outgoing = message .. " " .. link
     end
     if #outgoing > MAX_CHAT_BYTES then
-        if db.communityID then return message, "Сократите текст, чтобы поместилась ссылка." end
-        return message, ("Сократите текст до %d байт."):format(MAX_CHAT_BYTES)
+        if db.communityID then return message, Tr["Сократите текст, чтобы поместилась ссылка."] end
+        return message, (Tr["Сократите текст до %d байт."]):format(MAX_CHAT_BYTES)
     end
     if C_ChatInfo.InChatMessagingLockdown() then
-        return message, "Отправка в чат сейчас ограничена игрой."
+        return message, Tr["Отправка в чат сейчас ограничена игрой."]
     end
     return message, nil, outgoing
 end
@@ -294,12 +295,12 @@ local function AnnouncementDetails()
     if problem then return message, nil, problem end
     local channel = C_ChatInfo.GetGeneralChannelLocalID()
     if not Readable(channel, "number") or channel <= 0 then
-        return message, nil, "Сначала подключитесь к каналу «Общий»."
+        return message, nil, Tr["Сначала подключитесь к каналу «Общий»."]
     end
     return message, channel, nil, outgoing
 end
 
-local UNSAVED = "Не сохранено: нажмите галочку или Enter."
+local UNSAVED = Tr["Не сохранено: нажмите галочку или Enter."]
 
 local function RefreshAnnouncement()
     if not window then return end
@@ -312,7 +313,7 @@ local function RefreshAnnouncement()
     SetEnabled(window.yell, select(3, AnnouncementLine()) ~= nil and not box.editing)
     window.announcementStatus:SetText(box.editing and (box.problem or UNSAVED) or unavailable or announcementMessage or "")
     local club = SelectedCommunity()
-    window.community:SetLabel(club and club.name or (db.communityID and "Сообщество недоступно" or "Без ссылки"))
+    window.community:SetLabel(club and club.name or (db.communityID and Tr["Сообщество недоступно"] or Tr["Без ссылки"]))
     SetEnabled(window.reloadCommunity, club ~= nil and communityRequest == nil)
 end
 
@@ -326,7 +327,7 @@ local function RequestCommunityTickets()
     communityError = nil
     local privileges = C_Club.GetClubPrivileges(club.clubId)
     if not privileges or not privileges.canGetTicket then
-        communityError = "У вас нет доступа к ссылкам этого сообщества."
+        communityError = Tr["У вас нет доступа к ссылкам этого сообщества."]
         RefreshAnnouncement()
         return
     end
@@ -335,12 +336,12 @@ local function RequestCommunityTickets()
     local ok = pcall(C_Club.RequestTickets, club.clubId)
     if not ok then
         communityRequest = nil
-        communityError = "Не удалось загрузить ссылки из игры."
+        communityError = Tr["Не удалось загрузить ссылки из игры."]
     else
         C_Timer.After(10, function()
             if communityRequest ~= request then return end
             communityRequest = nil
-            communityError = "Игра не вернула ссылки. Обновите их кнопкой со стрелкой."
+            communityError = Tr["Игра не вернула ссылки. Обновите их кнопкой со стрелкой."]
             if window and window:IsShown() then RefreshAnnouncement() end
         end)
     end
@@ -351,13 +352,13 @@ local function WhisperDetails()
     local message = db.whisperText
     if message == nil then
         message = ReadyText(READY_WHISPERS)
-        if not message then return "", "Название гильдии пока недоступно." end
+        if not message then return "", Tr["Название гильдии пока недоступно."] end
     end
     if not message:find("%S") then
-        return message, "Личное сообщение отключено."
+        return message, Tr["Личное сообщение отключено."]
     end
     if #message > MAX_CHAT_BYTES then
-        return message, ("Сократите текст до %d байт."):format(MAX_CHAT_BYTES)
+        return message, (Tr["Сократите текст до %d байт."]):format(MAX_CHAT_BYTES)
     end
     return message
 end
@@ -417,39 +418,39 @@ local function Refresh(advanceSelection)
         end
     end
     window.empty:SetShown(#list == 0)
-    window.count:SetText(("Кандидатов: %d"):format(#list))
+    window.count:SetText((Tr["Кандидатов: %d"]):format(#list))
     window.auto:SetOn(auto.on)
-    window.autoLabel:SetText(auto.on and ("Авто: написали %d, ответили %d"):format(auto.sent, auto.answered)
-        or "Авто: поиск и приглашения в ЛС")
+    window.autoLabel:SetText(auto.on and (Tr["Авто: написали %d, ответили %d"]):format(auto.sent, auto.answered)
+        or Tr["Авто: поиск и приглашения в ЛС"])
 
     local scanWait = math.max(0, math.ceil(lastWhoAt + WHO_INTERVAL - GetTime()))
     local canInvite, reason = CanInvite()
     local classCount = #CLASS_IDS - #ExcludedClassIDs()
-    local searchButtonText = #searches > 0 and "Следующий /who" or "Найти игроков"
+    local searchButtonText = #searches > 0 and Tr["Следующий /who"] or Tr["Найти игроков"]
     if searchBlocked then
-        searchButtonText = "Поиск в игре"
+        searchButtonText = Tr["Поиск в игре"]
     elseif pending then
-        searchButtonText = "Жду ответ..."
+        searchButtonText = Tr["Жду ответ..."]
     elseif scanWait > 0 then
-        searchButtonText = ("Поиск через %d с"):format(scanWait)
+        searchButtonText = (Tr["Поиск через %d с"]):format(scanWait)
     end
     window.scan:SetLabel(searchButtonText)
     SetEnabled(window.scan, classCount > 0 and not searchBlocked and not pending
         and scanWait == 0 and not InCombatLockdown())
-    window.classFilter:SetLabel(classCount == #CLASS_IDS and "Классы: все"
-        or ("Классы: %d/%d"):format(classCount, #CLASS_IDS))
+    window.classFilter:SetLabel(classCount == #CLASS_IDS and Tr["Классы: все"]
+        or (Tr["Классы: %d/%d"]):format(classCount, #CLASS_IDS))
     SetEnabled(window.import, not pending)
     SetEnabled(window.prepare, canInvite and selected)
     SetEnabled(window.skip, prepared ~= nil or selected ~= nil)
     SetEnabled(window.mark, canInvite and prepared ~= nil)
-    window.scanStatus:SetText(classCount == 0 and "Выберите хотя бы один класс." or scanMessage)
+    window.scanStatus:SetText(classCount == 0 and Tr["Выберите хотя бы один класс."] or scanMessage)
     window.scanResult:SetText(lastResult)
     if not canInvite then
         window.inviteStatus:SetText(reason)
     elseif prepared then
-        window.inviteStatus:SetText(("%s: %s Скопируйте /ginvite в чат."):format(candidates[prepared].name, inviteWhisperStatus))
+        window.inviteStatus:SetText((Tr["%s: %s Скопируйте /ginvite в чат."]):format(candidates[prepared].name, inviteWhisperStatus))
     elseif selected then
-        window.inviteStatus:SetText(("Выбран игрок: %s"):format(candidates[selected].name))
+        window.inviteStatus:SetText((Tr["Выбран игрок: %s"]):format(candidates[selected].name))
     else
         window.inviteStatus:SetText("")
     end
@@ -472,14 +473,14 @@ local function SendAnnouncement()
         return
     end
     if SendChat(outgoing, "CHANNEL", tostring(channel)) then
-        announcementMessage = "Объявление передано игре."
+        announcementMessage = Tr["Объявление передано игре."]
     elseif db.communityID then
         local command = ("/%d %s"):format(channel, outgoing)
         local opened = ChatFrameUtil and ChatFrameUtil.OpenChat and pcall(ChatFrameUtil.OpenChat, command)
-        announcementMessage = opened and "Нажмите Enter, чтобы отправить объявление со ссылкой."
-            or "Игра отклонила объявление со ссылкой."
+        announcementMessage = opened and Tr["Нажмите Enter, чтобы отправить объявление со ссылкой."]
+            or Tr["Игра отклонила объявление со ссылкой."]
     else
-        announcementMessage = "Отправить не удалось. Скопируйте текст в «Общий»."
+        announcementMessage = Tr["Отправить не удалось. Скопируйте текст в «Общий»."]
     end
     RefreshAnnouncement()
 end
@@ -492,14 +493,14 @@ local function YellAnnouncement()
         return
     end
     if SendChat(outgoing, "YELL") then
-        announcementMessage = "Крикнули."
+        announcementMessage = Tr["Крикнули."]
     elseif db.communityID then
         local command = ("%s %s"):format(SLASH_YELL1 or "/y", outgoing)
         local opened = ChatFrameUtil and ChatFrameUtil.OpenChat and pcall(ChatFrameUtil.OpenChat, command)
-        announcementMessage = opened and "Нажмите Enter, чтобы крикнуть объявление со ссылкой."
-            or "Игра отклонила объявление со ссылкой."
+        announcementMessage = opened and Tr["Нажмите Enter, чтобы крикнуть объявление со ссылкой."]
+            or Tr["Игра отклонила объявление со ссылкой."]
     else
-        announcementMessage = "Крикнуть не удалось: игра отклонила сообщение."
+        announcementMessage = Tr["Крикнуть не удалось: игра отклонила сообщение."]
     end
     RefreshAnnouncement()
 end
@@ -514,25 +515,25 @@ end
 local function ReportResults(low, high, search)
     local count, total, added = CollectResults(low, high)
     if not count then
-        scanMessage = "Список /who сейчас недоступен. Повторите поиск."
+        scanMessage = Tr["Список /who сейчас недоступен. Повторите поиск."]
         Refresh()
         return
     end
-    local source = search and SearchText(search) or "Импорт /who"
-    lastResult = ("%s   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   %d из %d в списке   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   добавлено %d"):format(source, count, total, added)
+    local source = search and SearchText(search) or Tr["Импорт /who"]
+    lastResult = (Tr["%s   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   %d из %d в списке   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   добавлено %d"]):format(source, count, total, added)
     local currentSearch = search and searches[1] == search
     if currentSearch then table.remove(searches, 1) end
     if search and not currentSearch then
-        scanMessage = "Фильтр изменился. Можно запустить новый поиск."
+        scanMessage = Tr["Фильтр изменился. Можно запустить новый поиск."]
     elseif count < total or count >= WHO_LIMIT then
         if currentSearch and SplitSearch(search) then
-            scanMessage = ("Список заполнен. Уточняющих запросов в очереди: %d."):format(#searches)
+            scanMessage = (Tr["Список заполнен. Уточняющих запросов в очереди: %d."]):format(#searches)
         else
-            scanMessage = "Список заполнен. Уточните поиск по классу или зоне во вкладке /who и импортируйте."
+            scanMessage = Tr["Список заполнен. Уточните поиск по классу или зоне во вкладке /who и импортируйте."]
         end
     else
-        scanMessage = #searches > 0 and ("Запросов в очереди: %d."):format(#searches)
-            or "Поиск завершён. Можно начать новый."
+        scanMessage = #searches > 0 and (Tr["Запросов в очереди: %d."]):format(#searches)
+            or Tr["Поиск завершён. Можно начать новый."]
     end
     Refresh()
 end
@@ -541,7 +542,7 @@ local function SaveSearchRange()
     local low = Integer(window.low:GetText(), 1, MAX_LEVEL)
     local high = Integer(window.high:GetText(), 1, MAX_LEVEL)
     if not low or not high or low > high then
-        scanMessage = "Укажите диапазон уровней от 1 до 60."
+        scanMessage = Tr["Укажите диапазон уровней от 1 до 60."]
         Refresh()
         return false
     end
@@ -560,7 +561,7 @@ end
 local function BlockSearch()
     if pending then FinishSearch() end
     searchBlocked = true
-    scanMessage = "Запустите поиск во вкладке «Кто», затем нажмите «Импорт /who»."
+    scanMessage = Tr["Запустите поиск во вкладке «Кто», затем нажмите «Импорт /who»."]
     Refresh()
 end
 
@@ -578,7 +579,7 @@ local function StartSearch()
     local request = { search = search }
     pending = request
     lastWhoAt = GetTime()
-    scanMessage = ("Ожидание ответа на /who %s..."):format(SearchText(search))
+    scanMessage = (Tr["Ожидание ответа на /who %s..."]):format(SearchText(search))
     C_FriendList.SetWhoToUi(true)
     ownSend = true
     local ok = pcall(C_FriendList.SendWho, SearchText(search), nil, filters)
@@ -590,7 +591,7 @@ local function StartSearch()
     C_Timer.After(WHO_TIMEOUT, function()
         if pending == request then
             FinishSearch()
-            scanMessage = "Сервер не ответил. Повторите запрос или импортируйте список из вкладки «Кто»."
+            scanMessage = Tr["Сервер не ответил. Повторите запрос или импортируйте список из вкладки «Кто»."]
             Refresh()
         end
     end)
@@ -614,24 +615,24 @@ local function WhisperCandidate(candidate)
     local now = GetServerTime()
     local lastWhisper = db.whispered[candidate.key]
     if lastWhisper and lastWhisper + CONTACT_LIFETIME > now then
-        return "Личное сообщение уже отправлялось."
+        return Tr["Личное сообщение уже отправлялось."]
     end
     local message, issue = WhisperDetails()
     if issue then return issue end
     if C_ChatInfo.InChatMessagingLockdown() then
-        return "Игра сейчас ограничивает отправку личных сообщений."
+        return Tr["Игра сейчас ограничивает отправку личных сообщений."]
     end
     if not SendChat(message, "WHISPER", candidate.name) then
-        return "Личное сообщение не удалось отправить."
+        return Tr["Личное сообщение не удалось отправить."]
     end
     db.whispered[candidate.key] = now
-    return "Личное сообщение передано игре."
+    return Tr["Личное сообщение передано игре."]
 end
 
 local function StopAuto(why)
     if not auto.on then return end
     auto.on = false
-    ns.Print("автонабор остановлен" .. (why and (": " .. why) or "") .. ".")
+    ns.Print(Tr["автонабор остановлен"] .. (why and (": " .. why) or "") .. ".")
     Refresh()
 end
 
@@ -640,7 +641,7 @@ local function AutoWhisper()
     if not auto.on then return end
     local now = GetServerTime()
     if now - auto.lastWhisper < AUTO_WHISPER_GAP or C_ChatInfo.InChatMessagingLockdown() then return end
-    if not CanInvite() or not ns.Perms.ICan("recruit") then return StopAuto("нет права приглашать в гильдию") end
+    if not CanInvite() or not ns.Perms.ICan("recruit") then return StopAuto(Tr["нет права приглашать в гильдию"]) end
     local message, issue = WhisperDetails()
     if issue then return StopAuto(issue:gsub("%.$", "")) end
     local best
@@ -654,7 +655,7 @@ local function AutoWhisper()
     if not best then return end
     auto.lastWhisper = now
     if not SendChat(message, "WHISPER", best.name) then
-        return StopAuto("игра не дала отправить ЛС")
+        return StopAuto(Tr["игра не дала отправить ЛС"])
     end
     db.whispered[best.key] = now
     asked[best.key] = best
@@ -676,7 +677,7 @@ local function SetAuto(on)
     local allowed, reason = CanInvite()
     local _, issue = WhisperDetails()
     if not allowed or issue then
-        ns.Print("автонабор не включён: " .. (reason or issue))
+        ns.Print(Tr["автонабор не включён: "] .. (reason or issue))
         Refresh()
         return
     end
@@ -719,7 +720,7 @@ local function OnInviteReply(text, sender)
         c.reply, c.seenAt = text:gsub("|", " "), GetServerTime()
         candidates[c.key] = c
         if not prepared then selected = c.key end
-        ns.Notice.Banner("Ответ на приглашение", ("%s, %d ур.: %s"):format(c.name, c.level, c.reply))
+        ns.Notice.Banner(Tr["Ответ на приглашение"], (Tr["%s, %d ур.: %s"]):format(c.name, c.level, c.reply))
     end
     Refresh()
 end
@@ -801,14 +802,14 @@ local function ClassMenu(inPlace)
         searches = {}
         lastResult = ""
         if not pending and not searchBlocked then
-            scanMessage = "Список отфильтрован. Запустите поиск для новых результатов."
+            scanMessage = Tr["Список отфильтрован. Запустите поиск для новых результатов."]
         end
         Refresh()
         ClassMenu(true)
     end
     local items = {
-        { text = "Выбрать все", keepOpen = true, func = function() db.excludedClasses = {} Changed() end },
-        { text = "Снять все", keepOpen = true, func = function()
+        { text = Tr["Выбрать все"], keepOpen = true, func = function() db.excludedClasses = {} Changed() end },
+        { text = Tr["Снять все"], keepOpen = true, func = function()
             for _, classID in ipairs(CLASS_IDS) do db.excludedClasses[classID] = true end
             Changed()
         end },
@@ -828,12 +829,12 @@ local function ClassMenu(inPlace)
             }
         end
     end
-    UI.ContextMenu("Классы в поиске", items, inPlace)
+    UI.ContextMenu(Tr["Классы в поиске"], items, inPlace)
 end
 
 local function CommunityMenu()
     local items = {
-        { text = "Без ссылки", checked = db.communityID == nil, func = function()
+        { text = Tr["Без ссылки"], checked = db.communityID == nil, func = function()
             db.communityID, communityRequest, loadedCommunityID = nil, nil, nil
             announcementMessage = nil
             RefreshAnnouncement()
@@ -854,14 +855,14 @@ local function CommunityMenu()
             end
         end
     end
-    ns.UI.ContextMenu("Ссылка на сообщество", items)
+    ns.UI.ContextMenu(Tr["Ссылка на сообщество"], items)
 end
 
 -- Asks before a recruiting text is replaced: shows the old one and the new one.
 local function ConfirmText(question, old, new, onYes)
-    local function Shown(text) return text:find("%S") and ("«" .. text .. "»") or "пусто" end
-    ns.UI.Confirm(("%s\n\n|cffa39780Было:|r %s\n\n|cffffcc44Станет:|r %s"):format(question, Shown(old), Shown(new)),
-        "Сохранить", onYes)
+    local function Shown(text) return text:find("%S") and ("«" .. text .. "»") or Tr["пусто"] end
+    ns.UI.Confirm((Tr["%s\n\n|cffa39780Было:|r %s\n\n|cffffcc44Станет:|r %s"]):format(question, Shown(old), Shown(new)),
+        Tr["Сохранить"], onYes)
 end
 
 -- A text field that changes nothing until the player confirms it. Editing starts
@@ -879,13 +880,13 @@ local function TextEditor(parent, spec)
     box.save:SetPoint("LEFT", box, "RIGHT", 6, 0)
     box.cancel = UI.Button(parent, 28, 26, nil, "dark", "close")
     box.cancel:SetPoint("LEFT", box.save, "RIGHT", 6, 0)
-    box.fill = UI.Button(parent, 110, 26, "Подставить", "dark", "pencil", UI.C.gold)
+    box.fill = UI.Button(parent, 110, 26, Tr["Подставить"], "dark", "pencil", UI.C.gold)
     box.fill:SetPoint("LEFT", box, "RIGHT", 74, 0)
-    UI.Tooltip(box.fill, "Подставить готовый текст",
-        "Приглашение с названием вашей гильдии и упоминанием аддона. Перед заменой покажем старый и новый текст.")
-    UI.Tooltip(box.edit, "Изменить", "Новый текст начнёт действовать после подтверждения.")
-    UI.Tooltip(box.save, "Сохранить", "Показать старый и новый текст и сохранить.")
-    UI.Tooltip(box.cancel, "Отменить", "Вернуть сохранённый текст.")
+    UI.Tooltip(box.fill, Tr["Подставить готовый текст"],
+        Tr["Приглашение с названием вашей гильдии и упоминанием аддона. Перед заменой покажем старый и новый текст."])
+    UI.Tooltip(box.edit, Tr["Изменить"], Tr["Новый текст начнёт действовать после подтверждения."])
+    UI.Tooltip(box.save, Tr["Сохранить"], Tr["Показать старый и новый текст и сохранить."])
+    UI.Tooltip(box.cancel, Tr["Отменить"], Tr["Вернуть сохранённый текст."])
 
     function box:SetEditing(on)
         self.editing, self.problem = on, nil
@@ -957,13 +958,13 @@ local function BuildWindow(host)
     local searchH = h - textsH - 8
     local sp = UI.Panel(window, w, searchH)
     sp:SetPoint("TOPLEFT")
-    UI.PanelHeader(sp, "search", "Поиск игроков без гильдии")
+    UI.PanelHeader(sp, "search", Tr["Поиск игроков без гильдии"])
     window.count = Text(sp, 12, C.dim)
     window.count:SetPoint("TOPRIGHT", -12, -13)
 
     local lvl = Text(sp, 13, C.dim)
     lvl:SetPoint("TOPLEFT", 14, -52)
-    lvl:SetText("Уровни")
+    lvl:SetText(Tr["Уровни"])
     local function LevelBox(value)
         local box = UI.EditBox(sp, 40, 26)
         box:SetNumeric(true)
@@ -978,16 +979,16 @@ local function BuildWindow(host)
     dash:SetText("—")
     window.high = LevelBox(db.high)
     window.high:SetPoint("LEFT", dash, "RIGHT", 4, 0)
-    window.scan = UI.Button(sp, 170, 26, "Найти игроков", "gold", "search", C.gold)
+    window.scan = UI.Button(sp, 170, 26, Tr["Найти игроков"], "gold", "search", C.gold)
     window.scan:SetPoint("LEFT", window.high, "RIGHT", 10, 0)
     window.scan:SetScript("OnClick", StartSearch)
-    window.import = UI.Button(sp, 120, 26, "Импорт /who", "dark")
+    window.import = UI.Button(sp, 120, 26, Tr["Импорт /who"], "dark")
     window.import:SetPoint("LEFT", window.scan, "RIGHT", 6, 0)
     window.import:SetScript("OnClick", function()
         if not pending and SaveSearchRange() then ReportResults(db.low, db.high) end
     end)
-    UI.Tooltip(window.import, "Импорт /who", "Забрать игроков без гильдии из списка, который сейчас открыт во вкладке «Кто».")
-    window.classFilter = UI.Button(sp, 140, 26, "Классы: все", "dark", "arrow_down", C.gold)
+    UI.Tooltip(window.import, Tr["Импорт /who"], Tr["Забрать игроков без гильдии из списка, который сейчас открыт во вкладке «Кто»."])
+    window.classFilter = UI.Button(sp, 140, 26, Tr["Классы: все"], "dark", "arrow_down", C.gold)
     window.classFilter:SetPoint("LEFT", window.import, "RIGHT", 6, 0)
     window.classFilter:SetScript("OnClick", function() ClassMenu() end)
 
@@ -1000,16 +1001,16 @@ local function BuildWindow(host)
     window.autoLabel = Text(sp, 12, C.gold)
     window.autoLabel:SetPoint("RIGHT", window.auto, "LEFT", -8, 0)
     window.autoLabel:SetJustifyH("RIGHT")
-    UI.Tooltip(window.auto, "Автонабор",
-        "Сам пишет кандидатам приглашение из поля «Личное сообщение»: одному игроку раз в 30 секунд, "
-        .. "каждому не чаще раза в 2 недели. Список обновляется сам, когда вы щёлкаете мышью по игровому миру: "
-        .. "без щелчка игра не разрешает поиск. Кто ответил, поднимается наверх списка. "
-        .. "Окно можно закрыть. Выключается при выходе из игры.")
+    UI.Tooltip(window.auto, Tr["Автонабор"],
+        Tr["Сам пишет кандидатам приглашение из поля «Личное сообщение»: одному игроку раз в 30 секунд, "]
+        .. Tr["каждому не чаще раза в 2 недели. Список обновляется сам, когда вы щёлкаете мышью по игровому миру: "]
+        .. Tr["без щелчка игра не разрешает поиск. Кто ответил, поднимается наверх списка. "]
+        .. Tr["Окно можно закрыть. Выключается при выходе из игры."])
     window.scanResult = Text(sp, 11, C.dim)
     window.scanResult:SetPoint("TOPLEFT", 14, -104)
     window.scanResult:SetPoint("RIGHT", -14, 0)
 
-    local cols = { { "Персонаж", 8 }, { "Ур.", 220 }, { "Класс", 262 }, { "Зона", 400 } }
+    local cols = { { Tr["Персонаж"], 8 }, { Tr["Ур."], 220 }, { Tr["Класс"], 262 }, { Tr["Зона"], 400 } }
     for _, c in ipairs(cols) do
         local t = Text(sp, 11, C.gold)
         t:SetPoint("TOPLEFT", 8 + c[2], -124)
@@ -1036,7 +1037,7 @@ local function BuildWindow(host)
         row.area:SetPoint("RIGHT", -4, 0)
         row.area:SetWordWrap(false)
         row:SetScript("OnClick", OnCandidateClick)
-        UI.Tooltip(row, nil, "Левый клик — выбрать, правый — написать в личку.")
+        UI.Tooltip(row, nil, Tr["Левый клик — выбрать, правый — написать в личку."])
     end, function(row, c)
         row.candidate = c
         local info = c.classID and C_CreatureInfo.GetClassInfo(c.classID)
@@ -1046,28 +1047,28 @@ local function BuildWindow(host)
         row.name:SetTextColor(UI.Unpack(color))
         row.level:SetText(c.level)
         row.class:SetText(c.class)
-        row.area:SetText(c.reply and ("|cff59eb4dответ:|r " .. c.reply) or c.area)
+        row.area:SetText(c.reply and (Tr["|cff59eb4dответ:|r "] .. c.reply) or c.area)
     end)
     window.list:SetPoint("TOPLEFT", 8, -140)
     window.list:SetPoint("RIGHT", -8, 0)
-    window.empty = UI.EmptyText(sp, "Кандидатов пока нет: нажмите «Найти игроков».", -146)
+    window.empty = UI.EmptyText(sp, Tr["Кандидатов пока нет: нажмите «Найти игроков»."], -146)
 
     window.inviteStatus = Text(sp, 12, C.text)
     window.inviteStatus:SetPoint("BOTTOMLEFT", 14, 50)
     window.inviteStatus:SetPoint("RIGHT", -14, 0)
-    window.prepare = UI.Button(sp, 170, 28, "Личка и /ginvite", "green", "person_add")
+    window.prepare = UI.Button(sp, 170, 28, Tr["Личка и /ginvite"], "green", "person_add")
     window.prepare:SetPoint("BOTTOMLEFT", 12, 12)
     window.prepare:SetScript("OnClick", PrepareInvite)
-    UI.Tooltip(window.prepare, "Личка и /ginvite",
-        "Отправить игроку личное сообщение и подготовить команду /ginvite: скопируйте её в чат и нажмите Enter.")
-    window.mark = UI.Button(sp, 120, 28, "Отправлено", "dark", "check")
+    UI.Tooltip(window.prepare, Tr["Личка и /ginvite"],
+        Tr["Отправить игроку личное сообщение и подготовить команду /ginvite: скопируйте её в чат и нажмите Enter."])
+    window.mark = UI.Button(sp, 120, 28, Tr["Отправлено"], "dark", "check")
     window.mark:SetPoint("LEFT", window.prepare, "RIGHT", 6, 0)
     window.mark:SetScript("OnClick", MarkInvite)
-    UI.Tooltip(window.mark, "Отметить отправленным", "Игрок пропадёт из списка на 2 недели.")
-    window.skip = UI.Button(sp, 110, 28, "Пропустить", "dark", "close")
+    UI.Tooltip(window.mark, Tr["Отметить отправленным"], Tr["Игрок пропадёт из списка на 2 недели."])
+    window.skip = UI.Button(sp, 110, 28, Tr["Пропустить"], "dark", "close")
     window.skip:SetPoint("LEFT", window.mark, "RIGHT", 6, 0)
     window.skip:SetScript("OnClick", SkipCandidate)
-    window.command = UI.EditBox(sp, w - 12 - 170 - 6 - 120 - 6 - 110 - 10 - 14, 28, "здесь появится /ginvite")
+    window.command = UI.EditBox(sp, w - 12 - 170 - 6 - 120 - 6 - 110 - 10 - 14, 28, Tr["здесь появится /ginvite"])
     window.command:SetPoint("LEFT", window.skip, "RIGHT", 10, 0)
     window.command.value = ""
     window.command:HookScript("OnTextChanged", function(self, userInput)
@@ -1085,12 +1086,12 @@ local function BuildWindow(host)
             if box.value == command and box:HasFocus() then box:ClearFocus() end
         end)
     end)
-    UI.Tooltip(window.command, "Команда приглашения", "Ctrl+C > Enter > Ctrl+V > Enter.")
+    UI.Tooltip(window.command, Tr["Команда приглашения"], "Ctrl+C > Enter > Ctrl+V > Enter.")
 
     -- Texts: whisper and announcement
     local tp = UI.Panel(window, w, textsH)
     tp:SetPoint("TOPLEFT", 0, -searchH - 8)
-    UI.PanelHeader(tp, "megaphone", "Тексты")
+    UI.PanelHeader(tp, "megaphone", Tr["Тексты"])
     window.whisperTextStatus = Text(tp, 11, C.red)
     window.whisperTextStatus:SetPoint("TOPRIGHT", -12, -6)
     window.whisperTextStatus:SetJustifyH("RIGHT")
@@ -1103,29 +1104,29 @@ local function BuildWindow(host)
         t:SetPoint("TOPLEFT", 14, y - 6)
         t:SetText(text)
     end
-    Label(-42, "Личное сообщение")
+    Label(-42, Tr["Личное сообщение"])
     window.whisperText = TextEditor(tp, {
-        x = x, y = -42, w = fw, placeholder = "пусто — личку не отправлять",
-        question = "Изменить личное сообщение?",
+        x = x, y = -42, w = fw, placeholder = Tr["пусто — личку не отправлять"],
+        question = Tr["Изменить личное сообщение?"],
         saved = function() return (WhisperDetails()) end,
         check = function(text)
-            if #text > MAX_CHAT_BYTES then return ("Сократите текст до %d байт."):format(MAX_CHAT_BYTES) end
+            if #text > MAX_CHAT_BYTES then return (Tr["Сократите текст до %d байт."]):format(MAX_CHAT_BYTES) end
         end,
         save = function(text) db.whisperText = text end,
         refresh = RefreshWhisperText,
         ready = function() return ReadyText(READY_WHISPERS) end,
     })
-    UI.Tooltip(window.whisperText, "Личное сообщение",
-        "Уходит игроку по кнопке «Личка и /ginvite», не чаще раза в 2 недели одному игроку.")
+    UI.Tooltip(window.whisperText, Tr["Личное сообщение"],
+        Tr["Уходит игроку по кнопке «Личка и /ginvite», не чаще раза в 2 недели одному игроку."])
 
-    Label(-76, "Объявление")
+    Label(-76, Tr["Объявление"])
     window.announcementText = TextEditor(tp, {
-        x = x, y = -76, w = fw, placeholder = "текст для канала «Общий»",
-        question = "Изменить объявление?",
+        x = x, y = -76, w = fw, placeholder = Tr["текст для канала «Общий»"],
+        question = Tr["Изменить объявление?"],
         saved = function() return (AnnouncementDetails()) or "" end,
         check = function(text)
-            if not text:find("%S") then return "Введите текст объявления." end
-            if #text > MAX_CHAT_BYTES then return ("Сократите текст до %d байт."):format(MAX_CHAT_BYTES) end
+            if not text:find("%S") then return Tr["Введите текст объявления."] end
+            if #text > MAX_CHAT_BYTES then return (Tr["Сократите текст до %d байт."]):format(MAX_CHAT_BYTES) end
         end,
         save = function(text)
             db.announcementText = text
@@ -1135,21 +1136,21 @@ local function BuildWindow(host)
         ready = ReadyAnnouncement,
     })
 
-    window.announce = UI.Button(tp, 190, 28, "Объявить в «Общий»", "gold", "megaphone", C.gold)
+    window.announce = UI.Button(tp, 190, 28, Tr["Объявить в «Общий»"], "gold", "megaphone", C.gold)
     window.announce:SetPoint("TOPRIGHT", -12, -110)
-    Label(-110, "Сообщество")
+    Label(-110, Tr["Сообщество"])
     window.announce:SetScript("OnClick", SendAnnouncement)
-    window.yell = UI.Button(tp, 130, 28, "Крикнуть", "gold", "megaphone", C.gold)
+    window.yell = UI.Button(tp, 130, 28, Tr["Крикнуть"], "gold", "megaphone", C.gold)
     window.yell:SetPoint("RIGHT", window.announce, "LEFT", -6, 0)
     window.yell:SetScript("OnClick", YellAnnouncement)
-    UI.Tooltip(window.yell, "Крикнуть", "Тот же текст объявления криком: его услышат игроки рядом с вами.")
-    window.community = UI.Button(tp, 230, 28, "Без ссылки", "dark", "arrow_down", C.gold)
+    UI.Tooltip(window.yell, Tr["Крикнуть"], Tr["Тот же текст объявления криком: его услышат игроки рядом с вами."])
+    window.community = UI.Button(tp, 230, 28, Tr["Без ссылки"], "dark", "arrow_down", C.gold)
     window.community:SetPoint("TOPLEFT", x, -110)
     window.community:SetScript("OnClick", CommunityMenu)
-    UI.Tooltip(window.community, "Ссылка на сообщество",
-        "Добавить к объявлению ссылку-приглашение в сообщество (создаётся в окне «Сообщества»).")
+    UI.Tooltip(window.community, Tr["Ссылка на сообщество"],
+        Tr["Добавить к объявлению ссылку-приглашение в сообщество (создаётся в окне «Сообщества»)."])
     window.reloadCommunity = UI.Button(tp, 32, 28, nil, "dark", "refresh", C.gold)
-    UI.Tooltip(window.reloadCommunity, "Обновить ссылку", "Заново получить у игры ссылку на сообщество.")
+    UI.Tooltip(window.reloadCommunity, Tr["Обновить ссылку"], Tr["Заново получить у игры ссылку на сообщество."])
     window.reloadCommunity:SetPoint("LEFT", window.community, "RIGHT", 6, 0)
     window.reloadCommunity:SetScript("OnClick", RequestCommunityTickets)
 
@@ -1187,7 +1188,7 @@ ns.Recruit = {
     Refresh = function() Refresh() end,
     -- Asks first; onDone() after the player agreed.
     SetAnnouncement = function(text, onDone)
-        ConfirmText("Заменить объявление в наборе?", (AnnouncementDetails()) or "", text, function()
+        ConfirmText(Tr["Заменить объявление в наборе?"], (AnnouncementDetails()) or "", text, function()
             db.announcementText = text
             announcementMessage = nil
             if window then window.announcementText:SetEditing(false) end
@@ -1289,15 +1290,15 @@ local function CreateMinimapButton()
         if self:GetScript("OnUpdate") then return end
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:SetText("GuildCrown")
-        GameTooltip:AddLine("Управление гильдией", 1, 1, 1)
+        GameTooltip:AddLine(Tr["Управление гильдией"], 1, 1, 1)
         if unread > 0 then
-            GameTooltip:AddLine(("Непрочитанных сообщений: %d"):format(unread), 1, 0.45, 0.3)
-            GameTooltip:AddLine("Левый клик — открыть сообщения")
+            GameTooltip:AddLine((Tr["Непрочитанных сообщений: %d"]):format(unread), 1, 0.45, 0.3)
+            GameTooltip:AddLine(Tr["Левый клик — открыть сообщения"])
         else
-            GameTooltip:AddLine("Левый клик — главное окно")
+            GameTooltip:AddLine(Tr["Левый клик — главное окно"])
         end
-        GameTooltip:AddLine("Правый клик — набор в гильдию")
-        GameTooltip:AddLine("Перетащите, чтобы переместить кнопку")
+        GameTooltip:AddLine(Tr["Правый клик — набор в гильдию"])
+        GameTooltip:AddLine(Tr["Перетащите, чтобы переместить кнопку"])
         GameTooltip:Show()
     end)
     button:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1392,7 +1393,7 @@ events:SetScript("OnEvent", function(self, event, name, functionName)
         local request = pending
         FinishSearch()
         if request.interrupted then
-            scanMessage = "Поступил другой запрос /who. Повторите поиск или импортируйте список."
+            scanMessage = Tr["Поступил другой запрос /who. Повторите поиск или импортируйте список."]
             Refresh()
         else
             local search = request.search

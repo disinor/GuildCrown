@@ -9,6 +9,7 @@
 --     through "gsi" (id = the inspected player, data { s, i, t = when }).
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local GS = {}
 ns.GS = GS
@@ -217,12 +218,12 @@ end
 
 function GS.Describe(name)
     local s, i, source, t = GS.Get(name)
-    if not s then return "ГС неизвестен: нет GuildCrown и не осматривали" end
+    if not s then return Tr["ГС неизвестен: нет GuildCrown и не осматривали"] end
     local age = ns.Now() - t
-    local when = age < 3600 and "только что" or age < 86400 and (floor(age / 3600) .. " ч. назад")
-        or (floor(age / 86400) .. " дн. назад")
-    return ("ГС %d, ур. предметов %d (%s, %s)"):format(s, i,
-        source == "addon" and "из GuildCrown" or "по осмотру", when)
+    local when = age < 3600 and Tr["только что"] or age < 86400 and (floor(age / 3600) .. Tr[" ч. назад"])
+        or (floor(age / 86400) .. Tr[" дн. назад"])
+    return (Tr["ГС %d, ур. предметов %d (%s, %s)"]):format(s, i,
+        source == "addon" and Tr["из GuildCrown"] or Tr["по осмотру"], when)
 end
 
 ---------------------------------------------------------------------------

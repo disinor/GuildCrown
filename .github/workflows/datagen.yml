@@ -43,4 +43,6 @@ jobs:
           body: |
             Автоматическое обновление `data/*.lua` генератором `dev/datagen/build.py`.
             Сборка клиента и дата — в шапке каждого файла. Проверьте список изменений перед слиянием.
-          add-paths: data/*.lua
+          add-paths: |
+            data/*.lua
+            data/en/*.lua

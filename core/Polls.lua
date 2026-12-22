@@ -14,6 +14,7 @@
 -- since each copy has to count them.
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local P = {}
 ns.Polls = P
@@ -22,11 +23,11 @@ P.COLL = "polls"
 P.VOTES = "votes"
 P.MAX_OPTIONS = 6
 P.DURATIONS = {
-    { value = 3600, text = "1 час" },
-    { value = 6 * 3600, text = "6 часов" },
-    { value = 86400, text = "1 день" },
-    { value = 3 * 86400, text = "3 дня" },
-    { value = 7 * 86400, text = "7 дней" },
+    { value = 3600, text = Tr["1 час"] },
+    { value = 6 * 3600, text = Tr["6 часов"] },
+    { value = 86400, text = Tr["1 день"] },
+    { value = 3 * 86400, text = Tr["3 дня"] },
+    { value = 7 * 86400, text = Tr["7 дней"] },
 }
 local KEEP_DAYS = 30
 
@@ -169,15 +170,15 @@ end
 
 -- fields: q, o (list of strings, blanks skipped), multi, anon, aud, dur. Returns ok, err, id.
 function P.Create(fields)
-    if not P.CanCreate() then return false, "Нет права «Создавать опросы»." end
+    if not P.CanCreate() then return false, Tr["Нет права «Создавать опросы»."] end
     local q = Trim(fields.q, 150)
-    if q == "" then return false, "Напишите вопрос." end
+    if q == "" then return false, Tr["Напишите вопрос."] end
     local o = {}
     for _, text in ipairs(fields.o or {}) do
         text = Trim(text, 40)
         if text ~= "" then o[#o + 1] = text end
     end
-    if #o < 2 then return false, "Нужно хотя бы два варианта ответа." end
+    if #o < 2 then return false, Tr["Нужно хотя бы два варианта ответа."] end
     local now = ns.Now()
     local d = {
         q = q, o = o, multi = fields.multi and true or nil, anon = fields.anon and true or nil,
@@ -190,7 +191,7 @@ end
 
 function P.Close(id)
     local old = P.Get(id)
-    if not old then return false, "Опрос не найден." end
+    if not old then return false, Tr["Опрос не найден."] end
     local d = {}
     for k, v in pairs(old) do d[k] = v end
     d.closed = true
@@ -220,11 +221,11 @@ local REPEAT_GAP = 600
 -- Asks everyone who has not voted once more; an ended poll opens for another day.
 function P.Repeat(id)
     local old = P.Get(id)
-    if not old then return false, "Опрос не найден." end
-    if not P.CanManage(old) then return false, "Повторить опрос может его автор или глава гильдии." end
+    if not old then return false, Tr["Опрос не найден."] end
+    if not P.CanManage(old) then return false, Tr["Повторить опрос может его автор или глава гильдии."] end
     local now = ns.Now()
     if now - (old.r or old.t) < REPEAT_GAP then
-        return false, "Спрашивать можно не чаще раза в 10 минут."
+        return false, Tr["Спрашивать можно не чаще раза в 10 минут."]
     end
     local d = {}
     for k, v in pairs(old) do d[k] = v end
@@ -239,9 +240,9 @@ end
 
 function P.Vote(id, name, choices)
     local d = P.Get(id)
-    if not P.IsOpen(d) then return false, "Опрос уже завершён." end
-    if not ns.Audience.Includes(d.aud, name) then return false, "Этот опрос не для вас." end
-    if not ValidChoice(choices, d) then return false, "Выберите вариант ответа." end
+    if not P.IsOpen(d) then return false, Tr["Опрос уже завершён."] end
+    if not ns.Audience.Includes(d.aud, name) then return false, Tr["Этот опрос не для вас."] end
+    if not ValidChoice(choices, d) then return false, Tr["Выберите вариант ответа."] end
     return ns.Sync.Put(P.VOTES, id .. "|" .. name, { c = choices, at = ns.Now() })
 end
 
@@ -289,8 +290,8 @@ ns.Whisper.AddSource("poll", {
                         list[#list + 1] = {
                             -- a new key per round, or the journal says "already asked"
                             key = "poll|" .. id .. (d.r and ("|%x"):format(d.r) or ""), to = m.name,
-                            label = "Опрос: " .. Short(d.q, 30),
-                            text = "Опрос: " .. d.q, options = d.o,
+                            label = Tr["Опрос: "] .. Short(d.q, 30),
+                            text = Tr["Опрос: "] .. d.q, options = d.o,
                         }
                     end
                 end

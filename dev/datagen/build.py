@@ -1,4 +1,4 @@
-"""Builds GuildCrown/data/*.lua from the WoW Forever client tables.
+"""Builds GuildCrown/data/*.lua and data/en/*.lua (English names) from the WoW Forever client tables.
 
 Usage (from the addon folder):
   python3 dev/datagen/build.py                 # latest wowf build on wago.tools
@@ -33,6 +33,7 @@ def main(argv):
     build = args[0] if args else gcdata.latest_build()
     print("WoW Forever build", build)
     folder = gcdata.fetch(build, os.path.join(HERE, "cache"))
+    folder_en = gcdata.fetch(build, os.path.join(HERE, "cache"), gcdata.NAME_TABLES, locale=gcdata.LOCALE_EN)
     live = gcdata.load_json(os.path.join(HERE, "live.json"), {})
     profiles = gcdata.load_json(os.path.join(HERE, "profiles.json"), {})
     data, errors, warnings = gcdata.build_all(folder, live, profiles)
@@ -56,6 +57,13 @@ def main(argv):
     total = 0
     for name, comment in FILES:
         total += gcdata.emit(os.path.join(DATA, name + ".lua"), name, meta, rows[name], comment)
+    total += gcdata.emit(os.path.join(DATA, "Places.lua"), "Places", meta, gcdata.build_places(folder, folder_en),
+                         "dungeons, raids and battlegrounds, mapID -> \"Russian|English\"")
+    os.makedirs(os.path.join(DATA, "en"), exist_ok=True)
+    meta_en = dict(meta, source=meta["source"].replace(gcdata.LOCALE, gcdata.LOCALE_EN))
+    rows_en = gcdata.compact(gcdata.in_english(data, folder_en))
+    for name, comment in FILES:
+        total += gcdata.emit(os.path.join(DATA, "en", name + ".lua"), name, meta_en, rows_en[name], comment, "en")
     curated = {"profiles": profiles.get("profiles", {}), "worldBuffs": live.get("worldBuffs", [])}
     total += gcdata.emit(os.path.join(DATA, "Profiles.lua"), "Profiles", meta,
                          {"profiles": curated["profiles"], "worldBuffs": curated["worldBuffs"]},

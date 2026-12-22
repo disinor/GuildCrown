@@ -114,7 +114,7 @@ _G.C_GuildInfo = { GuildRoster = function() end, GetGuildTabardInfo = function()
 _G.IsControlKeyDown = function() return false end
 _G.IsShiftKeyDown = function() return false end
 _G.InCombatLockdown = function() return false end
-_G.GetLocale = function() return "ruRU" end
+_G.GetLocale = function() return os.getenv("GC_LOCALE") or "ruRU" end
 _G.C_FriendList = { SendWho = function() end, SetWhoToUi = function() end, GetNumWhoResults = function() return 0,0 end }
 _G.C_ChatInfo = { RegisterAddonMessagePrefix = function() return true end, SendAddonMessage = function(...) _G.SENT = (_G.SENT or 0) + 1 end, IsAddonMessagePrefixRegistered=function() return true end, InChatMessagingLockdown = function() return false end, GetGeneralChannelLocalID = function() return 1 end, SendChatMessage = function() end }
 _G.SendAddonMessage = C_ChatInfo.SendAddonMessage

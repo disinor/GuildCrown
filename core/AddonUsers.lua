@@ -10,6 +10,7 @@
 --   linksent  id = name: { at } — already got the link. "announce" right.
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local A = {}
 ns.AddonUsers = A
@@ -20,8 +21,8 @@ A.SENT = "linksent"
 A.RIGHT = "announce"
 A.URL_MAX = 150            -- bytes; the link must fit into one whisper
 A.TEXT_MAX = 200           -- letters
-A.DEFAULT_TEXT = "Как поставить: скачайте архив, папку GuildCrown из него положите в "
-    .. "World of Warcraft/_forever_/Interface/AddOns и перезайдите в игру. Открыть: /gcrown"
+A.DEFAULT_TEXT = Tr["Как поставить: скачайте архив, папку GuildCrown из него положите в "]
+    .. Tr["World of Warcraft/_forever_/Interface/AddOns и перезайдите в игру. Открыть: /gcrown"]
 
 local GAP = 2              -- seconds between whispers
 local GRACE = 60           -- a newcomer must be online this long (their addon says hello first)
@@ -150,14 +151,14 @@ local function Letters(text)
 end
 
 function A.SaveConfig(url, text, auto)
-    if not A.CanSend() then return false, "Нет права «Объявления и автошёпот»." end
+    if not A.CanSend() then return false, Tr["Нет права «Объявления и автошёпот»."] end
     url = tostring(url or ""):gsub("%s+", "")
     text = tostring(text or ""):gsub("[\r\n|]", " "):gsub("^%s+", ""):gsub("%s+$", "")
     if url ~= "" and not ValidUrl(url) then
-        return false, ("Это не похоже на ссылку (или она длиннее %d символов)."):format(A.URL_MAX)
+        return false, (Tr["Это не похоже на ссылку (или она длиннее %d символов)."]):format(A.URL_MAX)
     end
-    if auto and url == "" then return false, "Сначала вставьте ссылку." end
-    if Letters(text) > A.TEXT_MAX then return false, ("Пояснение длиннее %d букв."):format(A.TEXT_MAX) end
+    if auto and url == "" then return false, Tr["Сначала вставьте ссылку."] end
+    if Letters(text) > A.TEXT_MAX then return false, (Tr["Пояснение длиннее %d букв."]):format(A.TEXT_MAX) end
     local old = A.Config()
     local since = old.auto and old.since or ns.Now()
     return ns.Sync.Put(A.LINK, "cfg", { url = url, text = text, auto = auto and true or false, since = since })
@@ -165,7 +166,7 @@ end
 
 -- The whispers: the link in the first one, whole; then how to install.
 function A.Compose(cfg)
-    local head = ("[%s] Наш аддон GuildCrown: %s"):format(ns.GuildName() or "Гильдия", cfg.url)
+    local head = (Tr["[%s] Наш аддон GuildCrown: %s"]):format(ns.GuildName() or Tr["Гильдия"], cfg.url)
     if #head > 255 then head = "GuildCrown: " .. cfg.url end
     local lines = { head }
     for _, line in ipairs(ns.SplitChat(cfg.text, 3)) do lines[#lines + 1] = line end
@@ -175,11 +176,11 @@ end
 -- May `name` get the link? Returns true, or false and why not. `again`: also
 -- when they already got it.
 function A.CanGet(name, again)
-    if ns.IsMe(name) or A.State(name) then return false, "аддон уже есть" end
-    if not ns.Roster.IsOnline(name) then return false, "не в сети" end
+    if ns.IsMe(name) or A.State(name) then return false, Tr["аддон уже есть"] end
+    if not ns.Roster.IsOnline(name) then return false, Tr["не в сети"] end
     local log = ns.Whisper.Log(name)
-    if log and log.out then return false, "просил не писать" end
-    if not again and ns.Sync.Get(A.SENT, name) then return false, "уже отправляли" end
+    if log and log.out then return false, Tr["просил не писать"] end
+    if not again and ns.Sync.Get(A.SENT, name) then return false, Tr["уже отправляли"] end
     return true
 end
 
@@ -199,8 +200,8 @@ end
 
 -- Queues the link for `names`. Returns ok, err, how many.
 function A.Send(names, again)
-    if not A.CanSend() then return false, "Нет права «Объявления и автошёпот»." end
-    if A.Config().url == "" then return false, "Сначала вставьте ссылку и сохраните." end
+    if not A.CanSend() then return false, Tr["Нет права «Объявления и автошёпот»."] end
+    if A.Config().url == "" then return false, Tr["Сначала вставьте ссылку и сохраните."] end
     local n = 0
     for _, name in ipairs(names) do
         if not queued[name] and A.CanGet(name, again) then
@@ -210,7 +211,7 @@ function A.Send(names, again)
         end
     end
     ns.Fire("ADDON_USERS")
-    if n == 0 then return false, "Сейчас некому отправлять." end
+    if n == 0 then return false, Tr["Сейчас некому отправлять."] end
     return true, nil, n
 end
 
@@ -230,8 +231,8 @@ local function SendNext()
     if not ns.Whisper.SendWhisper(to, table.remove(lines, 1)) then
         ns.Sync.Delete(A.SENT, to)
         lines, queue, queued, sent = {}, {}, {}, 0
-        ns.Whisper.paused = "игра не дала отправить шёпот"
-        ns.Print("рассылка ссылки на аддон остановлена: игра не дала отправить ЛС.")
+        ns.Whisper.paused = Tr["игра не дала отправить шёпот"]
+        ns.Print(Tr["рассылка ссылки на аддон остановлена: игра не дала отправить ЛС."])
         ns.Fire("WHISPER")
     end
 end
@@ -257,7 +258,7 @@ end
 function A.Tick()
     if #lines == 0 and #queue == 0 then
         if sent > 0 then
-            ns.Print(("ссылка на аддон отправлена в ЛС, игроков: %d."):format(sent))
+            ns.Print((Tr["ссылка на аддон отправлена в ЛС, игроков: %d."]):format(sent))
             sent = 0
             ns.Fire("ADDON_USERS")
         end

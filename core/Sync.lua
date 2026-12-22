@@ -18,6 +18,7 @@
 --   D {k, p}             whisper — a direct message for a module (Sync.SendTo)
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local PREFIX = "GuildCrown1"
 local HELLO_INTERVAL = 20 * 60
@@ -162,10 +163,10 @@ end
 function Sync.Put(coll, id, data)
     local opts = Sync.collections[coll]
     local records = CollectionStore(coll)
-    if not opts or not records then return false, "Нет гильдии." end
+    if not opts or not records then return false, Tr["Нет гильдии."] end
     local me = ns.PlayerName()
     local old = records[id]
-    if not opts.canWrite(me, data, old, id) then return false, "Недостаточно прав." end
+    if not opts.canWrite(me, data, old, id) then return false, Tr["Недостаточно прав."] end
     local rec = { v = NextVersion(old), a = me, d = data }
     Write(coll, id, rec)
     Send({ t = "PUT", c = coll, i = id, r = rec }, "GUILD")
@@ -175,10 +176,10 @@ end
 function Sync.Delete(coll, id)
     local opts = Sync.collections[coll]
     local records = CollectionStore(coll)
-    if not opts or not records or not records[id] then return false, "Запись не найдена." end
+    if not opts or not records or not records[id] then return false, Tr["Запись не найдена."] end
     local me = ns.PlayerName()
     local old = records[id]
-    if not opts.canWrite(me, nil, old, id) then return false, "Недостаточно прав." end
+    if not opts.canWrite(me, nil, old, id) then return false, Tr["Недостаточно прав."] end
     local rec = { v = NextVersion(old), a = me, x = true }
     Write(coll, id, rec)
     Send({ t = "PUT", c = coll, i = id, r = rec }, "GUILD")

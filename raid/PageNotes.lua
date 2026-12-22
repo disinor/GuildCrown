@@ -2,6 +2,7 @@
 -- and the small window that shows a note to the raid.
 
 local _, ns = ...
+local Tr = ns.Tr
 local UI = ns.UI
 local C = UI.C
 local Text = UI.Text
@@ -119,8 +120,8 @@ function N.ShowWindow(id)
     local boss = r.e and BossName(r.e)
     f.title:SetText(r.n .. (boss and ("  |c" .. UI.Hex(C.dim) .. boss .. "|r") or ""))
     local task = N.TaskFor(r.tk, ns.PlayerName())
-    f.task:SetText(task and ("Ваша задача: " .. Colored(task, C.gold)) or Colored("Личной задачи нет.", C.dim))
-    f.text:SetText(r.x ~= "" and r.x or Colored("(без текста)", C.dim))
+    f.task:SetText(task and (Tr["Ваша задача: "] .. Colored(task, C.gold)) or Colored(Tr["Личной задачи нет."], C.dim))
+    f.text:SetText(r.x ~= "" and r.x or Colored(Tr["(без текста)"], C.dim))
     f.child:SetHeight(math.max(10, (f.text:GetStringHeight() or 10) + 4))
     f.shownId = id
     f:Show()
@@ -145,7 +146,7 @@ local function FillRow(row, item)
     local boss = d.e and BossName(d.e)
     local n = 0
     for _ in pairs(d.tk) do n = n + 1 end
-    row.info:SetText((boss or "") .. (n > 0 and ((boss and ", " or "") .. "задач: " .. n) or ""))
+    row.info:SetText((boss or "") .. (n > 0 and ((boss and ", " or "") .. Tr["задач: "] .. n) or ""))
 end
 
 local function LoadEditor()
@@ -161,7 +162,7 @@ local function LoadEditor()
     v.save:SetShown(can)
     v.del:SetShown(can and d ~= nil)
     v.show:SetShown(d ~= nil and IsInGroup())
-    v.by:SetText(d and ("Написал %s, %s"):format(d.by, date("%d.%m %H:%M", d.t)) or (can and "Новая заметка" or ""))
+    v.by:SetText(d and (Tr["Написал %s, %s"]):format(d.by, date("%d.%m %H:%M", d.t)) or (can and Tr["Новая заметка"] or ""))
 end
 
 function v.Refresh()
@@ -175,7 +176,7 @@ function v.Refresh()
 end
 
 function v.FillBosses(raidID)
-    local items = { { value = 0, text = "Без босса" } }
+    local items = { { value = 0, text = Tr["Без босса"] } }
     local raid = raidID and ns.Data.Raids[raidID]
     if raid then
         for _, e in ipairs(raid[4]) do items[#items + 1] = { value = e[1], text = e[2] } end
@@ -189,7 +190,7 @@ ns.RaidTabs.notes = {
         local w, h = page:GetWidth(), page:GetHeight()
         local left = UI.Panel(page, 230, h - 38)
         left:SetPoint("TOPLEFT", 0, -38)
-        v.new = UI.Button(left, 210, 26, "Новая заметка", "gold", "plus", C.gold)
+        v.new = UI.Button(left, 210, 26, Tr["Новая заметка"], "gold", "plus", C.gold)
         v.new:SetPoint("TOP", 0, -8)
         v.new:SetScript("OnClick", function()
             cur = nil
@@ -218,7 +219,7 @@ ns.RaidTabs.notes = {
         end, FillRow)
         v.list:SetPoint("TOPLEFT", 4, -40)
         v.list:SetPoint("RIGHT", -4, 0)
-        v.empty = UI.EmptyText(left, "Заметок пока нет.", -80)
+        v.empty = UI.EmptyText(left, Tr["Заметок пока нет."], -80)
 
         local right = UI.Panel(page, w - 236, h - 38)
         right:SetPoint("TOPRIGHT", 0, -38)
@@ -229,16 +230,16 @@ ns.RaidTabs.notes = {
             t:SetText(text)
             return t
         end
-        Label(-14, "Название")
-        v.title = UI.EditBox(right, rw - 110, 24, "например, «Рагнарос, тактика»")
+        Label(-14, Tr["Название"])
+        v.title = UI.EditBox(right, rw - 110, 24, Tr["например, «Рагнарос, тактика»"])
         v.title:SetPoint("TOPLEFT", 96, -8)
         v.title:SetMaxLetters(60)
-        Label(-46, "Босс")
+        Label(-46, Tr["Босс"])
         v.raidDrop = UI.Dropdown(right, 200, 24, function(val)
             v.FillBosses(val ~= 0 and val or nil)
         end)
         v.raidDrop:SetPoint("TOPLEFT", 96, -40)
-        local raids = { { value = 0, text = "Любой рейд" } }
+        local raids = { { value = 0, text = Tr["Любой рейд"] } }
         local ids = {}
         for id in pairs(ns.Data.Raids or {}) do ids[#ids + 1] = id end
         table.sort(ids, function(a, b)
@@ -250,13 +251,13 @@ ns.RaidTabs.notes = {
         v.raidDrop:SetItems(raids)
         v.bossDrop = UI.Dropdown(right, 220, 24)
         v.bossDrop:SetPoint("LEFT", v.raidDrop, "RIGHT", 8, 0)
-        UI.Tooltip(v.bossDrop, "Босс", "Заметка с боссом сама откроется у игроков, когда начнётся бой с ним (если её показали рейду).")
-        Label(-76, "Тактика")
+        UI.Tooltip(v.bossDrop, Tr["Босс"], Tr["Заметка с боссом сама откроется у игроков, когда начнётся бой с ним (если её показали рейду)."])
+        Label(-76, Tr["Тактика"])
         v.text = MultiEdit(right, rw - 24, 170, 2000)
         v.text:SetPoint("TOPLEFT", 12, -92)
-        local tl = Label(-272, "Задачи: каждая строка «Имя: задача»")
-        UI.Tooltip(tl, "Задачи", "Одна строка - один игрок. Можно писать только имя, без фамилии. "
-            .. "Игрок с аддоном увидит свою задачу вверху окна заметки.")
+        local tl = Label(-272, Tr["Задачи: каждая строка «Имя: задача»"])
+        UI.Tooltip(tl, Tr["Задачи"], Tr["Одна строка - один игрок. Можно писать только имя, без фамилии. "]
+            .. Tr["Игрок с аддоном увидит свою задачу вверху окна заметки."])
         v.tasks = MultiEdit(right, rw - 24, 150, 4000)
         v.tasks:SetPoint("TOPLEFT", 12, -288)
         v.by = Text(right, 11, C.dim)
@@ -265,40 +266,40 @@ ns.RaidTabs.notes = {
         v.status:SetPoint("BOTTOMLEFT", 12, 46)
         v.status:SetPoint("RIGHT", -12, 0)
         v.status:SetJustifyH("LEFT")
-        v.save = UI.Button(right, 130, 28, "Сохранить", "green", "check")
+        v.save = UI.Button(right, 130, 28, Tr["Сохранить"], "green", "check")
         v.save:SetPoint("BOTTOMLEFT", 12, 10)
         v.save:SetScript("OnClick", function()
             local ok, err, id = N.Save(cur, { title = v.title:GetText(), encounter = v.bossDrop.value,
                 text = v.text.box:GetText(), tasks = v.tasks.box:GetText() })
-            if not ok then Status(err or "Не получилось.") return end
+            if not ok then Status(err or Tr["Не получилось."]) return end
             cur = id
             LoadEditor()
             v.Refresh()
-            Status("Заметка сохранена, гильдия её увидит.", true)
+            Status(Tr["Заметка сохранена, гильдия её увидит."], true)
         end)
-        v.show = UI.Button(right, 170, 28, "Показать рейду", "gold", "megaphone", C.gold)
+        v.show = UI.Button(right, 170, 28, Tr["Показать рейду"], "gold", "megaphone", C.gold)
         v.show:SetPoint("LEFT", v.save, "RIGHT", 6, 0)
         v.show:SetScript("OnClick", function()
             local ok, err = N.ShowToRaid(cur)
-            if ok then Status("Отправил игрокам с аддоном.", true) else Status(err) end
+            if ok then Status(Tr["Отправил игрокам с аддоном."], true) else Status(err) end
         end)
-        UI.Tooltip(v.show, "Показать рейду", "У игроков с аддоном откроется окно с заметкой и их личной задачей. "
-            .. "Сохраните заметку перед показом.")
-        v.del = UI.Button(right, 110, 28, "Удалить", "danger", "trash")
+        UI.Tooltip(v.show, Tr["Показать рейду"], Tr["У игроков с аддоном откроется окно с заметкой и их личной задачей. "]
+            .. Tr["Сохраните заметку перед показом."])
+        v.del = UI.Button(right, 110, 28, Tr["Удалить"], "danger", "trash")
         v.del:SetPoint("BOTTOMRIGHT", -12, 10)
         v.del:SetScript("OnClick", function()
-            UI.Confirm("Удалить заметку у всех?", "Удалить", function()
+            UI.Confirm(Tr["Удалить заметку у всех?"], Tr["Удалить"], function()
                 local ok, err = N.Delete(cur)
-                if not ok then Status(err or "Не получилось.") return end
+                if not ok then Status(err or Tr["Не получилось."]) return end
                 cur = nil
                 LoadEditor()
                 v.Refresh()
-                Status("Заметка удалена.", true)
+                Status(Tr["Заметка удалена."], true)
             end)
         end)
         v.readonly = Text(right, 11, C.dim)
         v.readonly:SetPoint("BOTTOMLEFT", 12, 18)
-        v.readonly:SetText("Писать заметки могут глава и те, кто проводит рейды.")
+        v.readonly:SetText(Tr["Писать заметки могут глава и те, кто проводит рейды."])
         LoadEditor()
     end,
     Refresh = function()

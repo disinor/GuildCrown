@@ -1,6 +1,7 @@
 -- GuildCrown UI kit: colours, fonts and themed widgets shared by every page.
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local UI = {}
 ns.UI = UI
@@ -707,9 +708,9 @@ function UI.Confirm(text, yesLabel, onYes)
         confirm.text:SetPoint("TOPRIGHT", -20, -22)
         confirm.text:SetJustifyH("CENTER")
         confirm.text:SetWordWrap(true)
-        confirm.yes = UI.Button(box, 180, 30, "Да", "danger", "check")
+        confirm.yes = UI.Button(box, 180, 30, Tr["Да"], "danger", "check")
         confirm.yes:SetPoint("BOTTOMRIGHT", box, "BOTTOM", -6, 18)
-        confirm.no = UI.Button(box, 180, 30, "Отмена", "dark", "close")
+        confirm.no = UI.Button(box, 180, 30, Tr["Отмена"], "dark", "close")
         confirm.no:SetPoint("BOTTOMLEFT", box, "BOTTOM", 6, 18)
         confirm.no:SetScript("OnClick", function() confirm:Hide() end)
         confirm.yes:SetScript("OnClick", function()
@@ -720,7 +721,7 @@ function UI.Confirm(text, yesLabel, onYes)
         confirm:SetScript("OnHide", function() confirm.onYes = nil end)
     end
     confirm.text:SetText(text)
-    confirm.yes:SetLabel(yesLabel or "Да")
+    confirm.yes:SetLabel(yesLabel or Tr["Да"])
     confirm.onYes = onYes
     confirm:Show()
     confirm.box:SetHeight(math.max(150, (confirm.text:GetStringHeight() or 0) + 92))
@@ -750,7 +751,7 @@ function UI.CopyWindow(title, text)
         copyWin.title:SetPoint("TOPLEFT", 14, -12)
         local hint = Text(copyWin, 11, C.dim)
         hint:SetPoint("TOPRIGHT", -44, -14)
-        hint:SetText("Ctrl+A, затем Ctrl+C")
+        hint:SetText(Tr["Ctrl+A, затем Ctrl+C"])
         local close = UI.Button(copyWin, 26, 26, nil, "dark", "close")
         close:SetPoint("TOPRIGHT", -8, -8)
         close:SetScript("OnClick", function() copyWin:Hide() end)
@@ -897,11 +898,11 @@ function UI.LevelLimit(parent, x, y, getAudience)
     end)
     l.pick:SetPoint("TOPLEFT", x, y)
     l.pick:SetItems({
-        { value = "", text = "Любой уровень" },
-        { value = "lo", text = "Этот уровень и выше" },
-        { value = "hi", text = "Этот уровень и ниже" },
+        { value = "", text = Tr["Любой уровень"] },
+        { value = "lo", text = Tr["Этот уровень и выше"] },
+        { value = "hi", text = Tr["Этот уровень и ниже"] },
     })
-    l.box = UI.EditBox(parent, 44, 26, "ур.")
+    l.box = UI.EditBox(parent, 44, 26, Tr["ур."])
     l.box:SetPoint("LEFT", l.pick, "RIGHT", 6, 0)
     l.box:SetNumeric(true)
     l.box:SetMaxLetters(2)
@@ -915,7 +916,7 @@ function UI.LevelLimit(parent, x, y, getAudience)
         local aud = getAudience()
         if self.value ~= "" then
             local level = tonumber(self.box:GetText())
-            if not level or level < 1 then return nil, "Укажите уровень числом." end
+            if not level or level < 1 then return nil, Tr["Укажите уровень числом."] end
             aud[self.value] = level
         end
         return aud
@@ -923,7 +924,7 @@ function UI.LevelLimit(parent, x, y, getAudience)
     function l:Update()
         self.box:SetShown(self.value ~= "")
         local aud = self:Audience()
-        self.count:SetText(aud and ("игроков: %d"):format(#ns.Audience.Members(aud)) or "")
+        self.count:SetText(aud and (Tr["игроков: %d"]):format(#ns.Audience.Members(aud)) or "")
     end
     function l:Set(aud)
         self.value = aud and (aud.lo and "lo" or aud.hi and "hi") or ""

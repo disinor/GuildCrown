@@ -9,6 +9,7 @@
 -- Message (prefix GuildCrownN, raid/party): N { id, n, e, x, tk }.
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local N = {}
 ns.Notes = N
@@ -82,24 +83,24 @@ end
 
 -- fields: title, encounter, text, tasks (text). Returns ok, err, id.
 function N.Save(id, fields)
-    if not CanEdit() then return false, "Заметки пишут глава и те, кто проводит рейды." end
+    if not CanEdit() then return false, Tr["Заметки пишут глава и те, кто проводит рейды."] end
     local title = (fields.title or ""):gsub("^%s+", ""):gsub("%s+$", "")
-    if title == "" then return false, "Нужно название." end
+    if title == "" then return false, Tr["Нужно название."] end
     local tk, bad = N.ParseTasks(fields.tasks)
     if #bad > 0 then
-        return false, ("Не понял строки задач: %s. Пишите «Имя: задача»."):format(table.concat(bad, ", "))
+        return false, (Tr["Не понял строки задач: %s. Пишите «Имя: задача»."]):format(table.concat(bad, ", "))
     end
     local d = { n = title:sub(1, 60), e = tonumber(fields.encounter), x = (fields.text or ""):sub(1, 2000), tk = tk,
         by = ns.PlayerName(), t = ns.Now() }
     if d.e == 0 then d.e = nil end
-    if not N.Valid(d) then return false, "Слишком длинно: текст до 2000 знаков, задач до 40." end
+    if not N.Valid(d) then return false, Tr["Слишком длинно: текст до 2000 знаков, задач до 40."] end
     id = id or ns.Sync.NewId()
     local ok, err = ns.Sync.Put(N.COLL, id, d)
     return ok, err, id
 end
 
 function N.Delete(id)
-    if not CanEdit() then return false, "Заметки удаляют глава и те, кто проводит рейды." end
+    if not CanEdit() then return false, Tr["Заметки удаляют глава и те, кто проводит рейды."] end
     return ns.Sync.Delete(N.COLL, id)
 end
 
@@ -133,10 +134,10 @@ N.received = {}
 
 function N.ShowToRaid(id)
     local d = N.Get(id)
-    if not d then return false, "Заметка не найдена." end
-    if not IsInGroup() then return false, "Вы не в группе." end
+    if not d then return false, Tr["Заметка не найдена."] end
+    if not IsInGroup() then return false, Tr["Вы не в группе."] end
     if not (UnitIsGroupLeader("player") or UnitIsGroupAssistant("player") or ns.Loot.IAmLooter()) then
-        return false, "Показывать заметки рейду может лидер или помощник."
+        return false, Tr["Показывать заметки рейду может лидер или помощник."]
     end
     N.Send({ t = "N", id = id, n = d.n, e = d.e, x = d.x, tk = d.tk })
     N.received[id] = { n = d.n, e = d.e, x = d.x, tk = d.tk, from = ns.PlayerName() }

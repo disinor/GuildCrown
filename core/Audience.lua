@@ -6,6 +6,7 @@
 -- hi = level  (this level and lower).
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local A = {}
 ns.Audience = A
@@ -44,21 +45,21 @@ function A.Includes(a, name)
 end
 
 local function BaseText(a)
-    if not a or a.k == "all" then return "вся гильдия" end
+    if not a or a.k == "all" then return Tr["вся гильдия"] end
     if a.k == "rank" then
-        return ("ранг «%s» и выше"):format(ns.Roster.RankName(a.r))
+        return (Tr["ранг «%s» и выше"]):format(ns.Roster.RankName(a.r))
     end
     if a.k == "static" then
         local d = ns.Statics.Get(a.s)
-        return d and ("статик «%s»"):format(d.name) or "удалённый статик"
+        return d and (Tr["статик «%s»"]):format(d.name) or Tr["удалённый статик"]
     end
     return "?"
 end
 
 function A.Text(a)
     local text = BaseText(a)
-    if a and a.lo then text = ("%s, от %d ур."):format(text, a.lo) end
-    if a and a.hi then text = ("%s, до %d ур."):format(text, a.hi) end
+    if a and a.lo then text = (Tr["%s, от %d ур."]):format(text, a.lo) end
+    if a and a.hi then text = (Tr["%s, до %d ур."]):format(text, a.hi) end
     return text
 end
 
@@ -73,13 +74,13 @@ end
 
 -- Drop-down items: the value is a string, see A.FromValue.
 function A.Items()
-    local items = { { value = "all", text = "Вся гильдия" } }
+    local items = { { value = "all", text = Tr["Вся гильдия"] } }
     local n = math.min(10, ns.Roster.NumRanks())
     for r = 0, n - 2 do
-        items[#items + 1] = { value = "rank:" .. r, text = ("Ранг «%s» и выше"):format(ns.Roster.RankName(r)) }
+        items[#items + 1] = { value = "rank:" .. r, text = (Tr["Ранг «%s» и выше"]):format(ns.Roster.RankName(r)) }
     end
     for _, s in ipairs(ns.Statics.List()) do
-        items[#items + 1] = { value = "static:" .. s.id, text = ("Статик «%s»"):format(s.d.name) }
+        items[#items + 1] = { value = "static:" .. s.id, text = (Tr["Статик «%s»"]):format(s.d.name) }
     end
     return items
 end

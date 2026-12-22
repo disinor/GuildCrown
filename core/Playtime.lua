@@ -26,6 +26,7 @@
 -- there; the whole time is "ptall" plus the days after u.
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local T = {}
 ns.Playtime = T
@@ -375,9 +376,12 @@ end
 
 -- "45 мин", "5,3 ч", "120 ч"
 function T.Format(minutes)
-    if minutes < 60 then return ("%d мин"):format(minutes) end
-    if minutes < 6000 then return (("%.1f ч"):format(minutes / 60):gsub("%.", ",")) end
-    return ("%d ч"):format(math.floor(minutes / 60 + 0.5))
+    if minutes < 60 then return (Tr["%d мин"]):format(minutes) end
+    if minutes < 6000 then
+        local text = (Tr["%.1f ч"]):format(minutes / 60)
+        return ns.LOCALE == "ru" and (text:gsub("%.", ",")) or text
+    end
+    return (Tr["%d ч"]):format(math.floor(minutes / 60 + 0.5))
 end
 
 function T.Text(m)
@@ -449,10 +453,10 @@ end
 -- "10 д 4 ч", "5 ч", "45 мин"
 function T.FormatLong(sec)
     local days, hours = math.floor(sec / 86400), math.floor(sec % 86400 / 3600)
-    if days >= 100 or (days > 0 and hours == 0) then return ("%d д"):format(days) end
-    if days > 0 then return ("%d д %d ч"):format(days, hours) end
-    if hours > 0 then return ("%d ч"):format(hours) end
-    return ("%d мин"):format(math.floor(sec / 60))
+    if days >= 100 or (days > 0 and hours == 0) then return (Tr["%d д"]):format(days) end
+    if days > 0 then return (Tr["%d д %d ч"]):format(days, hours) end
+    if hours > 0 then return (Tr["%d ч"]):format(hours) end
+    return (Tr["%d мин"]):format(math.floor(sec / 60))
 end
 
 function T.PlayedText(m)
@@ -483,24 +487,24 @@ function T.ShownText(m)
     return T.Mode() == "rec" and T.RecordedText(m) or T.Mode() == "played" and T.PlayedText(m) or ""
 end
 
-T.PLAYED_NOTE = "Всё время, наигранное персонажем (как /played). Игра сообщает его только самому игроку, "
-    .. "поэтому оно известно у тех, у кого стоит GuildCrown 1.34 или новее."
+T.PLAYED_NOTE = Tr["Всё время, наигранное персонажем (как /played). Игра сообщает его только самому игроку, "]
+    .. Tr["поэтому оно известно у тех, у кого стоит GuildCrown 1.34 или новее."]
 
-T.RECORDED_NOTE = "Время в игре, записанное аддоном: от входа до выхода. Аддон самому игроку не нужен, но считать "
-    .. "можно, только пока в игре есть хоть один человек с GuildCrown."
+T.RECORDED_NOTE = Tr["Время в игре, записанное аддоном: от входа до выхода. Аддон самому игроку не нужен, но считать "]
+    .. Tr["можно, только пока в игре есть хоть один человек с GuildCrown."]
 
-T.NOTE = "Записанное время считается, пока в игре есть хоть один игрок с GuildCrown 1.34 или новее."
+T.NOTE = Tr["Записанное время считается, пока в игре есть хоть один игрок с GuildCrown 1.34 или новее."]
 
 -- For tooltips.
 function T.Describe(m)
     local total, level = T.Played(m)
-    local first = total and ("Наиграно всего: " .. T.FormatLong(total) .. (level and (", на этом уровне: " .. T.FormatLong(level)) or ""))
-        or "Наиграно всего: неизвестно, у игрока нет GuildCrown 1.34"
+    local first = total and (Tr["Наиграно всего: "] .. T.FormatLong(total) .. (level and (Tr[", на этом уровне: "] .. T.FormatLong(level)) or ""))
+        or Tr["Наиграно всего: неизвестно, у игрока нет GuildCrown 1.34"]
     local r = T.Get(m)
     if not r then
-        return T.Recorded(m) and (first .. "\nЗаписано всего: " .. T.RecordedText(m)) or first
+        return T.Recorded(m) and (first .. Tr["\nЗаписано всего: "] .. T.RecordedText(m)) or first
     end
-    first = first .. "\nЗаписано всего: " .. T.RecordedText(m) .. (T.Since() and (" (с " .. T.Since() .. ")") or "")
-    return first .. "\n" .. ("Записано: сегодня %s, за 7 дней %s, за %d дней %s\nЗаходил дней: %d, в среднем %s в такой день"):format(
+    first = first .. Tr["\nЗаписано всего: "] .. T.RecordedText(m) .. (T.Since() and (Tr[" (с "] .. T.Since() .. ")") or "")
+    return first .. "\n" .. (Tr["Записано: сегодня %s, за 7 дней %s, за %d дней %s\nЗаходил дней: %d, в среднем %s в такой день"]):format(
         T.Format(r.today), T.Format(r.week), T.DAYS, T.Format(r.month), r.days, T.Format(math.floor(r.month / r.days + 0.5)))
 end

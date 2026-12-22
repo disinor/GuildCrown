@@ -2,6 +2,7 @@
 -- there and for how long, boss kills, the reserve.
 
 local _, ns = ...
+local Tr = ns.Tr
 local UI = ns.UI
 local C = UI.C
 local Text = UI.Text
@@ -14,7 +15,7 @@ view.form = form -- for tests
 local STATUS_COLOR = {
     plan = C.yellow, live = C.green, pause = { 1, 0.6, 0.2 }, done = C.dim, cancel = C.faint,
 }
-local WEEKDAYS = { "Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб" }
+local WEEKDAYS = { Tr["Вс"], Tr["Пн"], Tr["Вт"], Tr["Ср"], Tr["Чт"], Tr["Пт"], Tr["Сб"] }
 
 local function WhenText(at)
     local t = date("*t", at)
@@ -24,8 +25,8 @@ end
 -- "1 ч 05 мин", "35 мин"
 local function DurText(sec)
     local m = math.floor(sec / 60)
-    if m < 60 then return m .. " мин" end
-    return ("%d ч %02d мин"):format(math.floor(m / 60), m % 60)
+    if m < 60 then return m .. Tr[" мин"] end
+    return (Tr["%d ч %02d мин"]):format(math.floor(m / 60), m % 60)
 end
 
 local function Colored(text, color)
@@ -38,7 +39,7 @@ local function Status(text, good)
 end
 
 local function Result(ok, err, okText)
-    if ok then Status(okText or "", true) else Status(err or "Не получилось.") end
+    if ok then Status(okText or "", true) else Status(err or Tr["Не получилось."]) end
     view.Refresh()
 end
 
@@ -56,7 +57,7 @@ local function FillListRow(row, item)
     row.item = item
     row.sel:SetShown(item.id == view.selected)
     row.name:SetText(d.n)
-    row.sub:SetText(("%s  %s"):format(WhenText(d.t0 or d.ps), d.z ~= "" and d.z or ""))
+    row.sub:SetText(("%s  %s"):format(WhenText(d.t0 or d.ps), ns.Data.PlaceName(d.z or "")))
     row.state:SetText(R.STATUS[d.st])
     row.state:SetTextColor(UI.Unpack(STATUS_COLOR[d.st]))
 end
@@ -138,26 +139,26 @@ local function People(id, d)
 end
 
 local STATE_TEXT = {
-    ["in"] = Colored("в рейде", C.green), left = Colored("вышел", C.yellow), was = Colored("был", C.green),
-    bench = Colored("резерв", C.text), none = Colored("не пришёл", C.red),
-    excused = Colored("уважительно", C.dim),
+    ["in"] = Colored(Tr["в рейде"], C.green), left = Colored(Tr["вышел"], C.yellow), was = Colored(Tr["был"], C.green),
+    bench = Colored(Tr["резерв"], C.text), none = Colored(Tr["не пришёл"], C.red),
+    excused = Colored(Tr["уважительно"], C.dim),
 }
 
-local PLAN_TAG = { N = "предупредил", L = "обещал опоздать" }
+local PLAN_TAG = { N = Tr["предупредил"], L = Tr["обещал опоздать"] }
 
 -- The status with what the plan said, e.g. "не пришёл, предупредил".
 local function StateText(p)
     if p.upcoming then
         local color = ({ Y = C.green, L = C.yellow, N = C.red })[p.plan] or C.dim
-        return Colored(p.plan and ns.RaidReport.PLAN_TEXT[p.plan] or "нет ответа", color)
+        return Colored(p.plan and ns.RaidReport.PLAN_TEXT[p.plan] or Tr["нет ответа"], color)
     end
     local text = STATE_TEXT[p.state]
     if p.state == "none" and p.plan == "N" then
-        return Colored("не пришёл, предупредил", C.dim)
+        return Colored(Tr["не пришёл, предупредил"], C.dim)
     end
     if (p.state == "in" or p.state == "was" or p.state == "left") then
-        if p.planned and not p.plan and not p.bench then text = text .. Colored(", вне плана", C.yellow) end
-        if p.plan == "N" then text = text .. Colored(", хотя отказался", C.yellow) end
+        if p.planned and not p.plan and not p.bench then text = text .. Colored(Tr[", вне плана"], C.yellow) end
+        if p.plan == "N" then text = text .. Colored(Tr[", хотя отказался"], C.yellow) end
     elseif p.plan and PLAN_TAG[p.plan] then
         text = text .. Colored(", " .. PLAN_TAG[p.plan], C.dim)
     end
@@ -167,14 +168,14 @@ end
 local function FillPerson(row, p)
     row.p = p
     local m = ns.Roster.Get(p.name)
-    row.name:SetText(p.name .. (m and "" or Colored("  не из гильдии", C.faint)))
+    row.name:SetText(p.name .. (m and "" or Colored(Tr["  не из гильдии"], C.faint)))
     row.name:SetTextColor(UI.Unpack(m and UI.ClassColor(m.classFile) or C.text))
     row.time:SetText((p.sec > 0 or p.state == "in") and DurText(p.sec) or "—")
     row.share:SetText(p.sec > 0 and (math.floor(p.share * 100 + 0.5) .. "%") or "")
     local tags = {}
-    if p.bench and p.state ~= "bench" then tags[#tags + 1] = "резерв" end
-    if p.late then tags[#tags + 1] = "опоздал" end
-    if p.early then tags[#tags + 1] = "ушёл раньше" end
+    if p.bench and p.state ~= "bench" then tags[#tags + 1] = Tr["резерв"] end
+    if p.late then tags[#tags + 1] = Tr["опоздал"] end
+    if p.early then tags[#tags + 1] = Tr["ушёл раньше"] end
     row.state:SetText(StateText(p) .. (#tags > 0 and Colored(", " .. table.concat(tags, ", "), C.dim) or ""))
 end
 
@@ -184,27 +185,27 @@ local function PersonMenu(row)
     local name = row.p.name
     local items = {}
     if R.IsBench(d, name) then
-        items[#items + 1] = { text = "Убрать из резерва", func = function()
-            Done(name .. " убран из резерва.", R.SetBench(id, name, false))
+        items[#items + 1] = { text = Tr["Убрать из резерва"], func = function()
+            Done(name .. Tr[" убран из резерва."], R.SetBench(id, name, false))
         end }
     else
-        items[#items + 1] = { text = "В резерв", func = function()
-            Done(name .. " в резерве.", R.SetBench(id, name, true))
+        items[#items + 1] = { text = Tr["В резерв"], func = function()
+            Done(name .. Tr[" в резерве."], R.SetBench(id, name, true))
         end }
     end
     if R.IsExcused(d, name) then
-        items[#items + 1] = { text = "Снять уважительную причину", func = function()
-            Done("Отметка снята: " .. name .. ".", R.SetExcused(id, name, false))
+        items[#items + 1] = { text = Tr["Снять уважительную причину"], func = function()
+            Done(Tr["Отметка снята: "] .. name .. ".", R.SetExcused(id, name, false))
         end }
     elseif R.Presence(d, name) == 0 then
-        items[#items + 1] = { text = "Отсутствует по уважительной причине", func = function()
-            Done(name .. ": уважительная причина.", R.SetExcused(id, name, true))
+        items[#items + 1] = { text = Tr["Отсутствует по уважительной причине"], func = function()
+            Done(name .. Tr[": уважительная причина."], R.SetExcused(id, name, true))
         end }
     end
     if name ~= d.lead and ns.Perms.Can(name, "raids") then
-        items[#items + 1] = { text = "Передать рейд этому игроку", func = function()
-            UI.Confirm(("Передать рейд «%s» игроку %s? Вести учёт будет его клиент."):format(d.n, name),
-                "Передать", function() Done("Рейд передан: " .. name .. ".", R.SetLead(id, name)) end)
+        items[#items + 1] = { text = Tr["Передать рейд этому игроку"], func = function()
+            UI.Confirm((Tr["Передать рейд «%s» игроку %s? Вести учёт будет его клиент."]):format(d.n, name),
+                Tr["Передать"], function() Done(Tr["Рейд передан: "] .. name .. ".", R.SetLead(id, name)) end)
         end }
     end
     UI.ContextMenu(name, items)
@@ -215,20 +216,20 @@ end
 ---------------------------------------------------------------------------
 
 local function BossText(d)
-    if #d.k == 0 then return "Боссы: пока никого." end
+    if #d.k == 0 then return Tr["Боссы: пока никого."] end
     local parts = {}
     local kills, wipes = 0, 0
     for _, k in ipairs(d.k) do
         if k[3] == 1 then
             kills = kills + 1
-            parts[#parts + 1] = Colored(k[4] or ("#" .. k[1]), C.green) .. " " .. date("%H:%M", d.t0 + k[2])
+            parts[#parts + 1] = Colored(ns.Data.BossName(k[1], k[4]), C.green) .. " " .. date("%H:%M", d.t0 + k[2])
         else
             wipes = wipes + 1
         end
     end
     local raid = d.m ~= 0 and ns.Data.Raid(d.m)
-    local head = raid and ("Боссы %d/%d"):format(kills, #raid.bosses) or ("Боссы: " .. kills)
-    return head .. (wipes > 0 and (", вайпов " .. wipes) or "") .. (#parts > 0 and (": " .. table.concat(parts, ", ")) or "")
+    local head = raid and (Tr["Боссы %d/%d"]):format(kills, #raid.bosses) or (Tr["Боссы: "] .. kills)
+    return head .. (wipes > 0 and (Tr[", вайпов "] .. wipes) or "") .. (#parts > 0 and (": " .. table.concat(parts, ", ")) or "")
 end
 
 local function UpdateButtons(id, d)
@@ -265,14 +266,14 @@ local function UpdateDetail()
     if not d then return end
     view.title:SetText(d.n)
     local st = d.s and ns.Statics.Get(d.s)
-    view.sub:SetText(("%s%s  |  лидер: %s"):format(d.z ~= "" and d.z or "Рейд не выбран",
-        st and ("  |  статик «" .. st.name .. "»") or "", d.lead))
+    view.sub:SetText((Tr["%s%s  |  лидер: %s"]):format(d.z ~= "" and ns.Data.PlaceName(d.z) or Tr["Рейд не выбран"],
+        st and (Tr["  |  статик «"] .. st.name .. "»") or "", d.lead))
     local stateText = Colored(R.STATUS[d.st], STATUS_COLOR[d.st])
     local timing
     if d.st == "plan" or d.st == "cancel" then
-        timing = ("план: %s - %s"):format(WhenText(d.ps), date("%H:%M", d.pe))
+        timing = (Tr["план: %s - %s"]):format(WhenText(d.ps), date("%H:%M", d.pe))
     else
-        timing = ("начат %s, идёт %s"):format(WhenText(d.t0), DurText(R.Duration(d)))
+        timing = (Tr["начат %s, идёт %s"]):format(WhenText(d.t0), DurText(R.Duration(d)))
         if d.t1 then timing = ("%s - %s, %s"):format(WhenText(d.t0), date("%H:%M", d.t1), DurText(R.Duration(d))) end
     end
     view.state:SetText(stateText .. "   " .. timing)
@@ -282,20 +283,20 @@ local function UpdateDetail()
         if p.state == "in" then inNow = inNow + 1 end
         if p.sec > 0 or p.state == "in" then ever = ever + 1 end
     end
-    view.counts:SetText(("В рейде сейчас: %d   Было всего: %d   В резерве: %d"):format(inNow, ever, #d.bench))
+    view.counts:SetText((Tr["В рейде сейчас: %d   Было всего: %d   В резерве: %d"]):format(inNow, ever, #d.bench))
     view.bosses:SetText(BossText(d))
-    view.note:SetText((d.note or "") ~= "" and ("Заметка: " .. d.note) or "")
+    view.note:SetText((d.note or "") ~= "" and (Tr["Заметка: "] .. d.note) or "")
     view.people:SetItems(people)
     local ev = d.ev and ns.Events.Get(d.ev)
     local planLine = d.st ~= "plan" and ns.RaidReport.PlanLine(d)
     if d.st == "plan" and ev then
         local n = ns.Events.Signups(d.ev, ev)
-        planLine = ("Запись: будут %d, опоздают %d, не смогут %d, не ответили %d"):format(n.Y, n.L, n.N, n.none)
+        planLine = (Tr["Запись: будут %d, опоздают %d, не смогут %d, не ответили %d"]):format(n.Y, n.L, n.N, n.none)
     end
-    view.plan:SetText(planLine or (d.st == "plan" and R.CanRun(d) and ns.Events.CanCreate() and Colored("Записи нет: нажмите «Открыть запись», чтобы игроки отметились.", C.dim) or ""))
+    view.plan:SetText(planLine or (d.st == "plan" and R.CanRun(d) and ns.Events.CanCreate() and Colored(Tr["Записи нет: нажмите «Открыть запись», чтобы игроки отметились."], C.dim) or ""))
     local live = d.st == "live" and d.lead == ns.PlayerName()
-    view.hint:SetText(live and "Учёт ведёт ваш клиент: держите игру открытой до конца рейда."
-        or (d.st == "live" and ("Учёт ведёт клиент " .. d.lead .. ".") or ""))
+    view.hint:SetText(live and Tr["Учёт ведёт ваш клиент: держите игру открытой до конца рейда."]
+        or (d.st == "live" and (Tr["Учёт ведёт клиент "] .. d.lead .. ".") or ""))
 end
 
 function view.Refresh()
@@ -323,7 +324,7 @@ local function DayItems()
     for offset = 0, 20 do
         local t = date("*t", DayStart(offset))
         local name = ("%s %02d.%02d"):format(WEEKDAYS[t.wday], t.day, t.month)
-        if offset == 0 then name = "Сегодня, " .. name elseif offset == 1 then name = "Завтра, " .. name end
+        if offset == 0 then name = Tr["Сегодня, "] .. name elseif offset == 1 then name = Tr["Завтра, "] .. name end
         items[#items + 1] = { value = offset, text = name }
     end
     return items
@@ -339,12 +340,12 @@ local function RaidItems()
     for _, r in ipairs(ns.Data.LiveRaids()) do
         items[#items + 1] = { value = r.id, text = r.name .. " (" .. r.size .. ")" }
     end
-    items[#items + 1] = { value = 0, text = "Другое" }
+    items[#items + 1] = { value = 0, text = Tr["Другое"] }
     return items
 end
 
 local function StaticItems()
-    local items = { { value = "", text = "Без статика" } }
+    local items = { { value = "", text = Tr["Без статика"] } }
     for _, item in ipairs(ns.Statics.List()) do
         items[#items + 1] = { value = item.id, text = item.d.name }
     end
@@ -357,14 +358,14 @@ local function BuildForm(parent)
     f:SetFrameLevel(parent:GetFrameLevel() + 30)
     f:EnableMouse(true)
     form.frame = f
-    form.header = UI.PanelHeader(f, "swords", "Новый рейд")
+    form.header = UI.PanelHeader(f, "swords", Tr["Новый рейд"])
     local x, w = 130, parent:GetWidth() - 130 - 16
     local function Label(y, text)
         local t = Text(f, 13, C.dim)
         t:SetPoint("TOPLEFT", 16, y - 5)
         t:SetText(text)
     end
-    Label(-52, "Статик")
+    Label(-52, Tr["Статик"])
     form.static = UI.Dropdown(f, w, 26, function(v)
         form.staticValue = v
         local st = v ~= "" and ns.Statics.Get(v)
@@ -379,16 +380,16 @@ local function BuildForm(parent)
     end)
     form.static:SetPoint("TOPLEFT", x, -52)
 
-    Label(-88, "Название")
-    form.name = UI.EditBox(f, w, 26, "например, «Обитель, полный клир»")
+    Label(-88, Tr["Название"])
+    form.name = UI.EditBox(f, w, 26, Tr["например, «Обитель, полный клир»"])
     form.name:SetPoint("TOPLEFT", x, -88)
     form.name:SetMaxLetters(50)
 
-    Label(-124, "Рейд")
+    Label(-124, Tr["Рейд"])
     form.map = UI.Dropdown(f, w, 26, function(v) form.mapValue = v end)
     form.map:SetPoint("TOPLEFT", x, -124)
 
-    Label(-160, "Начало")
+    Label(-160, Tr["Начало"])
     form.dayPick = UI.Dropdown(f, 190, 26, function(v) form.day = v end)
     form.dayPick:SetPoint("TOPLEFT", x, -160)
     form.hourPick = UI.Dropdown(f, 70, 26, function(v) form.hour = v end)
@@ -401,38 +402,38 @@ local function BuildForm(parent)
     form.minPick:SetItems({ { value = 0, text = ":00" }, { value = 15, text = ":15" },
         { value = 30, text = ":30" }, { value = 45, text = ":45" } })
 
-    Label(-196, "Длительность")
+    Label(-196, Tr["Длительность"])
     form.durPick = UI.Dropdown(f, 190, 26, function(v) form.dur = v end)
     form.durPick:SetPoint("TOPLEFT", x, -196)
     local durs = {}
-    for h = 1, 6 do durs[#durs + 1] = { value = h * 3600, text = h .. " ч" } end
+    for h = 1, 6 do durs[#durs + 1] = { value = h * 3600, text = h .. Tr[" ч"] } end
     form.durPick:SetItems(durs)
 
-    Label(-232, "Заметка")
-    form.note = UI.EditBox(f, w, 26, "сбор, требования, тактика...")
+    Label(-232, Tr["Заметка"])
+    form.note = UI.EditBox(f, w, 26, Tr["сбор, требования, тактика..."])
     form.note:SetPoint("TOPLEFT", x, -232)
     form.note:SetMaxLetters(200)
 
-    Label(-268, "Запись")
+    Label(-268, Tr["Запись"])
     form.event = UI.Dropdown(f, w, 26, function(v) form.eventValue = v end)
     form.event:SetPoint("TOPLEFT", x, -268)
-    UI.Tooltip(form.event, "Запись", "Событие, на которое игроки отмечаются «Буду / Опоздаю / Не смогу». "
-        .. "По ответам и составу статика после рейда видно, кто обещал и не пришёл.")
+    UI.Tooltip(form.event, Tr["Запись"], Tr["Событие, на которое игроки отмечаются «Буду / Опоздаю / Не смогу». "]
+        .. Tr["По ответам и составу статика после рейда видно, кто обещал и не пришёл."])
 
     local about = Text(f, 11, C.dim)
     about:SetPoint("TOPLEFT", 16, -306)
     about:SetPoint("RIGHT", -16, 0)
     about:SetWordWrap(true)
     about:SetJustifyH("LEFT")
-    about:SetText("Когда нажмёте «Начать», ваш клиент будет записывать, кто и сколько времени был в рейдовой "
-        .. "группе, и убитых боссов. Запас статика попадёт в резерв рейда.")
+    about:SetText(Tr["Когда нажмёте «Начать», ваш клиент будет записывать, кто и сколько времени был в рейдовой "]
+        .. Tr["группе, и убитых боссов. Запас статика попадёт в резерв рейда."])
 
     form.status = Text(f, 12, C.red)
     form.status:SetPoint("TOPLEFT", 16, -350)
     form.status:SetPoint("RIGHT", -16, 0)
-    form.save = UI.Button(f, 180, 30, "Сохранить", "green", "check")
+    form.save = UI.Button(f, 180, 30, Tr["Сохранить"], "green", "check")
     form.save:SetPoint("TOPLEFT", 16, -374)
-    form.cancel = UI.Button(f, 140, 30, "Отмена", "dark", "close")
+    form.cancel = UI.Button(f, 140, 30, Tr["Отмена"], "dark", "close")
     form.cancel:SetPoint("LEFT", form.save, "RIGHT", 8, 0)
     form.cancel:SetScript("OnClick", function() f:Hide() end)
     form.save:SetScript("OnClick", function()
@@ -444,7 +445,7 @@ local function BuildForm(parent)
             event = newEvent and "" or (form.eventValue or ""),
         })
         if not ok then
-            form.status:SetText(err or "Не получилось сохранить.")
+            form.status:SetText(err or Tr["Не получилось сохранить."])
             return
         end
         if newEvent then
@@ -452,13 +453,13 @@ local function BuildForm(parent)
             if not eok then
                 f:Hide()
                 view.selected = id
-                Result(false, "Рейд сохранён, но событие не создано: " .. (eerr or "ошибка") .. ".")
+                Result(false, Tr["Рейд сохранён, но событие не создано: "] .. (eerr or Tr["ошибка"]) .. ".")
                 return
             end
         end
         f:Hide()
         view.selected = id
-        Result(true, nil, form.id and "Рейд сохранён." or "Рейд создан. Нажмите «Начать», когда соберётесь.")
+        Result(true, nil, form.id and Tr["Рейд сохранён."] or Tr["Рейд создан. Нажмите «Начать», когда соберётесь."])
     end)
     f:Hide()
 end
@@ -466,7 +467,7 @@ end
 function view.OpenForm(id)
     local d = id and R.Get(id)
     form.id = d and id or nil
-    form.header:SetText(d and "Изменить рейд" or "Новый рейд")
+    form.header:SetText(d and Tr["Изменить рейд"] or Tr["Новый рейд"])
     form.status:SetText("")
     form.map:SetItems(RaidItems())
     form.static:SetItems(StaticItems())
@@ -486,9 +487,9 @@ function view.OpenForm(id)
     form.map:SetValue(form.mapValue)
     form.staticValue = d and d.s or ""
     form.static:SetValue(form.staticValue)
-    local events = { { value = "", text = "Без записи" } }
+    local events = { { value = "", text = Tr["Без записи"] } }
     if ns.Events.CanCreate() and not (d and d.ev and ns.Events.Get(d.ev)) then
-        events[#events + 1] = { value = "new", text = "Создать событие для записи" }
+        events[#events + 1] = { value = "new", text = Tr["Создать событие для записи"] }
     end
     for _, it in ipairs(ns.RaidReport.EventItems()) do events[#events + 1] = it end
     form.event:SetItems(events)
@@ -511,14 +512,14 @@ local function ActionButton(key, w, label, style, glyph, fn)
 end
 
 local TABS = {
-    { key = "sessions", label = "Рейды" },
-    { key = "attendance", label = "Посещаемость" },
+    { key = "sessions", label = Tr["Рейды"] },
+    { key = "attendance", label = Tr["Посещаемость"] },
     { key = "epgp", label = "EPGP" },
-    { key = "loot", label = "Лут" },
-    { key = "prep", label = "Подготовка" },
-    { key = "comp", label = "Состав" },
-    { key = "notes", label = "Заметки" },
-    { key = "history", label = "История" },
+    { key = "loot", label = Tr["Лут"] },
+    { key = "prep", label = Tr["Подготовка"] },
+    { key = "comp", label = Tr["Состав"] },
+    { key = "notes", label = Tr["Заметки"] },
+    { key = "history", label = Tr["История"] },
 }
 view.tabs = {}
 -- Other files add tabs: ns.RaidTabs[key] = { Build = fn(frame), Refresh = fn() }
@@ -553,23 +554,23 @@ local function BuildSessions(page)
         -- List
         local lp = UI.Panel(page, lw, h - top)
         lp:SetPoint("TOPLEFT", 0, -top)
-        UI.PanelHeader(lp, "swords", "Рейды")
-        view.create = UI.Button(lp, 120, 22, "Новый рейд", "gold", "plus", C.gold)
+        UI.PanelHeader(lp, "swords", Tr["Рейды"])
+        view.create = UI.Button(lp, 120, 22, Tr["Новый рейд"], "gold", "plus", C.gold)
         view.create:SetPoint("TOPRIGHT", -10, -8)
         view.create:SetScript("OnClick", function() view.OpenForm(nil) end)
         local rows = math.max(4, math.floor((h - top - 50) / 40))
         view.list = UI.ScrollList(lp, rows, 40, MakeListRow, FillListRow)
         view.list:SetPoint("TOPLEFT", 6, -44)
         view.list:SetPoint("RIGHT", -6, 0)
-        view.listEmpty = UI.EmptyText(lp, "Рейдов пока нет.", -60)
+        view.listEmpty = UI.EmptyText(lp, Tr["Рейдов пока нет."], -60)
 
         -- Detail
         local dw = w - lw - 8
         local d = UI.Panel(page, dw, h - top)
         d:SetPoint("TOPLEFT", lw + 8, -top)
         view.detail = d
-        view.detailEmpty = UI.EmptyText(d, R.CanCreate() and "Создайте рейд кнопкой «Новый рейд»."
-            or "Рейды создают игроки с правом «Проводить рейды».", -60)
+        view.detailEmpty = UI.EmptyText(d, R.CanCreate() and Tr["Создайте рейд кнопкой «Новый рейд»."]
+            or Tr["Рейды создают игроки с правом «Проводить рейды»."], -60)
         local body = CreateFrame("Frame", nil, d)
         body:SetAllPoints()
         view.detailBody = body
@@ -587,58 +588,58 @@ local function BuildSessions(page)
         view.counts:SetPoint("TOPLEFT", 12, -76)
 
         view.buttons = {}
-        ActionButton("start", 110, "Начать", "green", "check", function()
-            Done("Рейд начат: учёт присутствия идёт.", R.Start(view.selected))
+        ActionButton("start", 110, Tr["Начать"], "green", "check", function()
+            Done(Tr["Рейд начат: учёт присутствия идёт."], R.Start(view.selected))
         end)
-        ActionButton("pause", 100, "Пауза", "dark", nil, function()
-            Done("Рейд на паузе: время не считается.", R.Pause(view.selected))
+        ActionButton("pause", 100, Tr["Пауза"], "dark", nil, function()
+            Done(Tr["Рейд на паузе: время не считается."], R.Pause(view.selected))
         end)
-        ActionButton("resume", 130, "Продолжить", "green", "check", function()
-            Done("Рейд продолжается.", R.Resume(view.selected))
+        ActionButton("resume", 130, Tr["Продолжить"], "green", "check", function()
+            Done(Tr["Рейд продолжается."], R.Resume(view.selected))
         end)
-        ActionButton("finish", 120, "Завершить", "gold", "check", function()
+        ActionButton("finish", 120, Tr["Завершить"], "gold", "check", function()
             local rd = R.Get(view.selected)
-            UI.Confirm(("Завершить рейд «%s»? Учёт присутствия остановится."):format(rd and rd.n or ""), "Завершить",
-                function() Done("Рейд завершён. Итоги - кнопка «Отчёт».", R.Finish(view.selected)) end)
+            UI.Confirm((Tr["Завершить рейд «%s»? Учёт присутствия остановится."]):format(rd and rd.n or ""), Tr["Завершить"],
+                function() Done(Tr["Рейд завершён. Итоги - кнопка «Отчёт»."], R.Finish(view.selected)) end)
         end)
-        ActionButton("edit", 110, "Изменить", "dark", "pencil", function() view.OpenForm(view.selected) end)
-        ActionButton("cancel", 110, "Отменить", "danger", "close", function()
-            UI.Confirm("Отменить запланированный рейд?", "Отменить рейд",
-                function() Done("Рейд отменён.", R.Cancel(view.selected)) end)
+        ActionButton("edit", 110, Tr["Изменить"], "dark", "pencil", function() view.OpenForm(view.selected) end)
+        ActionButton("cancel", 110, Tr["Отменить"], "danger", "close", function()
+            UI.Confirm(Tr["Отменить запланированный рейд?"], Tr["Отменить рейд"],
+                function() Done(Tr["Рейд отменён."], R.Cancel(view.selected)) end)
         end)
-        ActionButton("award", 140, "Начислить EP", "gold", "plus", function()
+        ActionButton("award", 140, Tr["Начислить EP"], "gold", "plus", function()
             local rd = R.Get(view.selected)
             if not rd then return end
             local award = ns.EPGP.RaidAward(rd)
             local n, sum = 0, 0
             for _, a in pairs(award) do n, sum = n + 1, sum + a.ep end
             if n == 0 then
-                Status("Начислять некому: проверьте настройки EP на вкладке EPGP.")
+                Status(Tr["Начислять некому: проверьте настройки EP на вкладке EPGP."])
                 return
             end
-            UI.Confirm(("Начислить EP за рейд «%s»: %d игрокам, всего %s EP? Подробности по игрокам - в подсказке у участников.")
-                :format(rd.n, n, ns.EPGP.Num(sum)), "Начислить",
-                function() Done("EP за рейд начислены.", ns.EPGP.AwardRaid(view.selected)) end)
+            UI.Confirm((Tr["Начислить EP за рейд «%s»: %d игрокам, всего %s EP? Подробности по игрокам - в подсказке у участников."])
+                :format(rd.n, n, ns.EPGP.Num(sum)), Tr["Начислить"],
+                function() Done(Tr["EP за рейд начислены."], ns.EPGP.AwardRaid(view.selected)) end)
         end)
-        ActionButton("export", 100, "Отчёт", "dark", nil, function()
+        ActionButton("export", 100, Tr["Отчёт"], "dark", nil, function()
             local rd = R.Get(view.selected)
-            if rd then UI.CopyWindow("Отчёт: " .. rd.n, ns.RaidReport.Text(view.selected)) end
+            if rd then UI.CopyWindow(Tr["Отчёт: "] .. rd.n, ns.RaidReport.Text(view.selected)) end
         end)
-        ActionButton("chat", 100, "В чат", "dark", "megaphone", function()
+        ActionButton("chat", 100, Tr["В чат"], "dark", "megaphone", function()
             local lines = ns.RaidReport.ChatLines(view.selected)
             if #lines == 0 then return end
-            UI.Confirm("Написать итоги рейда в чат гильдии?\n\n" .. table.concat(lines, "\n"), "Написать", function()
+            UI.Confirm(Tr["Написать итоги рейда в чат гильдии?\n\n"] .. table.concat(lines, "\n"), Tr["Написать"], function()
                 local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
                 for _, l in ipairs(lines) do pcall(send, l, "GUILD") end
-                Status("Итоги написаны в чат гильдии.", true)
+                Status(Tr["Итоги написаны в чат гильдии."], true)
             end)
         end)
-        ActionButton("event", 150, "Открыть запись", "gold", "calendar", function()
-            Done("Создано событие: игроки могут записаться на странице «События».", ns.RaidReport.CreateEvent(view.selected))
+        ActionButton("event", 150, Tr["Открыть запись"], "gold", "calendar", function()
+            Done(Tr["Создано событие: игроки могут записаться на странице «События»."], ns.RaidReport.CreateEvent(view.selected))
         end)
-        ActionButton("delete", 110, "Удалить", "danger", "trash", function()
-            UI.Confirm("Удалить рейд из истории у всех? Это не отменить.", "Удалить",
-                function() Done("Рейд удалён.", R.Delete(view.selected)) end)
+        ActionButton("delete", 110, Tr["Удалить"], "danger", "trash", function()
+            UI.Confirm(Tr["Удалить рейд из истории у всех? Это не отменить."], Tr["Удалить"],
+                function() Done(Tr["Рейд удалён."], R.Delete(view.selected)) end)
         end)
 
         view.bosses = Text(body, 12, C.text)
@@ -651,12 +652,12 @@ local function BuildSessions(page)
         view.note:SetPoint("RIGHT", -12, 0)
         view.note:SetWordWrap(false)
 
-        local cols = { { "Игрок", 8 }, { "Время", 250 }, { "Доля", 340 }, { "Статус", 400 } }
+        local cols = { { Tr["Игрок"], 8 }, { Tr["Время"], 250 }, { Tr["Доля"], 340 }, { Tr["Статус"], 400 } }
         for _, c in ipairs(cols) do
             local t = Text(body, 11, C.gold)
             t:SetPoint("TOPLEFT", 6 + c[2], -176)
             t:SetText(c[1])
-            if c[1] == "Доля" then UI.HelpText(t, "SHARE") end
+            if c[1] == Tr["Доля"] then UI.HelpText(t, "SHARE") end
         end
         local prow = math.max(4, math.floor((h - top - 194 - 60) / 22))
         view.people = UI.ScrollList(body, prow, 22, function(row)
@@ -680,14 +681,14 @@ local function BuildSessions(page)
                 local spans = R.ParseSpans(rd.p[self.p.name])
                 local lines = {}
                 for _, s in ipairs(spans) do
-                    lines[#lines + 1] = date("%H:%M", rd.t0 + s[1]) .. " - " .. (s[2] and date("%H:%M", rd.t0 + s[2]) or "сейчас")
+                    lines[#lines + 1] = date("%H:%M", rd.t0 + s[1]) .. " - " .. (s[2] and date("%H:%M", rd.t0 + s[2]) or Tr["сейчас"])
                 end
-                local tip = #lines > 0 and ("В рейде: " .. table.concat(lines, ", ")) or "В рейде не был."
+                local tip = #lines > 0 and (Tr["В рейде: "] .. table.concat(lines, ", ")) or Tr["В рейде не был."]
                 if rd.st == "done" then
                     local a = ns.EPGP.RaidAward(rd)[self.p.name]
-                    if a then tip = tip .. ("\nEP за рейд: %s (%s)"):format(ns.EPGP.Num(a.ep), a.why) end
+                    if a then tip = tip .. (Tr["\nEP за рейд: %s (%s)"]):format(ns.EPGP.Num(a.ep), a.why) end
                 end
-                if R.CanRun(rd) then tip = tip .. "\nПравый клик: резерв, уважительная причина, передать рейд." end
+                if R.CanRun(rd) then tip = tip .. Tr["\nПравый клик: резерв, уважительная причина, передать рейд."] end
                 return tip
             end)
         end, FillPerson)
@@ -718,7 +719,7 @@ end
 
 ns.Pages.raids = {
     Build = function(page)
-        UI.PageTitle(page, "Рейды")
+        UI.PageTitle(page, Tr["Рейды"])
         view.subs, view.tabButtons = {}, {}
         local x = 0
         for i = #TABS, 1, -1 do

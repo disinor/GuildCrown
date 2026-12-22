@@ -3,31 +3,32 @@
 -- raid module can rely on in WoW Forever. Prints into a copy window.
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local FUNCTIONS = {
-    { "Осмотр", { "NotifyInspect", "ClearInspectPlayer", "CanInspect", "CheckInteractDistance",
+    { Tr["Осмотр"], { "NotifyInspect", "ClearInspectPlayer", "CanInspect", "CheckInteractDistance",
         "GetInventoryItemLink", "GetInventoryItemID", "GetInspectSpecialization", "GetTalentTabInfo",
         "GetNumTalentTabs", "GetTalentInfo", "GetSpecialization", "C_SpecializationInfo.GetSpecialization",
         "C_PaperDollInfo.GetInspectItemLevel", "GetAverageItemLevel" } },
-    { "Бафы", { "UnitAura", "UnitBuff", "UnitDebuff", "C_UnitAuras.GetAuraDataByIndex",
+    { Tr["Бафы"], { "UnitAura", "UnitBuff", "UnitDebuff", "C_UnitAuras.GetAuraDataByIndex",
         "C_UnitAuras.GetBuffDataByIndex", "C_UnitAuras.GetPlayerAuraBySpellID", "AuraUtil.ForEachAura",
         "AuraUtil.FindAuraByName" } },
-    { "Предметы", { "GetItemInfo", "C_Item.GetItemInfo", "GetItemInfoInstant", "C_Item.GetItemInfoInstant",
+    { Tr["Предметы"], { "GetItemInfo", "C_Item.GetItemInfo", "GetItemInfoInstant", "C_Item.GetItemInfoInstant",
         "C_Item.RequestLoadItemDataByID", "Item.CreateFromItemID", "GetItemStats", "C_Item.GetItemStats",
         "GetItemCount", "C_Item.GetItemCount", "C_TooltipInfo.GetHyperlink", "C_TooltipInfo.GetInventoryItem",
         "GetItemSpell", "C_Item.GetItemSpell", "C_Container.GetContainerItemInfo", "GetContainerItemInfo" } },
-    { "Лут", { "GetLootMethod", "C_PartyInfo.GetLootMethod", "SetLootMethod", "C_PartyInfo.SetLootMethod",
+    { Tr["Лут"], { "GetLootMethod", "C_PartyInfo.GetLootMethod", "SetLootMethod", "C_PartyInfo.SetLootMethod",
         "GetLootThreshold", "GetMasterLootCandidate", "GiveMasterLoot", "GetNumLootItems", "GetLootSlotLink",
         "GetLootSlotInfo", "LootSlotHasItem", "GetLootSourceInfo", "GetLootRollItemLink", "GetLootRollItemInfo",
         "RollOnLoot", "RandomRoll", "C_Loot.IsLegacyLootModeEnabled" } },
-    { "Рейд", { "DoReadyCheck", "GetReadyCheckStatus", "ConfirmReadyCheck", "GetRaidRosterInfo",
+    { Tr["Рейд"], { "DoReadyCheck", "GetReadyCheckStatus", "ConfirmReadyCheck", "GetRaidRosterInfo",
         "SetRaidSubgroup", "SwapRaidSubgroup", "InviteUnit", "C_PartyInfo.InviteUnit", "ConvertToRaid",
         "C_PartyInfo.ConvertToRaid", "UnitGroupRolesAssigned", "GetPartyAssignment", "SetPartyAssignment",
         "UnitSetRole", "SetRaidTarget", "IsEncounterInProgress", "GetInstanceInfo", "GetDifficultyInfo",
         "UnitIsGroupAssistant", "PromoteToAssistant", "C_PartyInfo.ConfirmLeaveParty" } },
-    { "Боссы", { "EJ_GetEncounterInfo", "C_EncounterJournal.GetEncounterInfo", "GetSavedInstanceInfo",
+    { Tr["Боссы"], { "EJ_GetEncounterInfo", "C_EncounterJournal.GetEncounterInfo", "GetSavedInstanceInfo",
         "GetNumSavedInstances", "RequestRaidInfo" } },
-    { "Связь", { "C_ChatInfo.SendAddonMessage", "C_ChatInfo.SendAddonMessageLogged",
+    { Tr["Связь"], { "C_ChatInfo.SendAddonMessage", "C_ChatInfo.SendAddonMessageLogged",
         "C_ChatInfo.RegisterAddonMessagePrefix", "C_ChatInfo.SendChatMessage", "SendChatMessage",
         "C_BattleNet.GetFriendAccountInfo" } },
 }
@@ -54,19 +55,19 @@ local function Lookup(path)
 end
 
 local function Safe(fn, ...)
-    if type(fn) ~= "function" then return "нет функции" end
+    if type(fn) ~= "function" then return Tr["нет функции"] end
     local res = { pcall(fn, ...) }
-    if not res[1] then return "ошибка: " .. tostring(res[2]) end
+    if not res[1] then return Tr["ошибка: "] .. tostring(res[2]) end
     local out = {}
     for i = 2, math.min(#res, 8) do out[#out + 1] = tostring(res[i]) end
-    return #out > 0 and table.concat(out, ", ") or "(пусто)"
+    return #out > 0 and table.concat(out, ", ") or Tr["(пусто)"]
 end
 
 function ns.ApiProbe()
     local L = {}
     local function Add(text) L[#L + 1] = text end
     local version, build, date, toc = GetBuildInfo()
-    Add(("GuildCrown %s, клиент %s.%s (%s), интерфейс %s, WOW_PROJECT_ID %s"):format(ns.VERSION or "?",
+    Add((Tr["GuildCrown %s, клиент %s.%s (%s), интерфейс %s, WOW_PROJECT_ID %s"]):format(ns.VERSION or "?",
         tostring(version), tostring(build), tostring(date), tostring(toc), tostring(WOW_PROJECT_ID)))
     Add("")
     for _, group in ipairs(FUNCTIONS) do
@@ -79,8 +80,8 @@ function ns.ApiProbe()
                 no[#no + 1] = name
             end
         end
-        Add(("[%s] есть: %s"):format(group[1], table.concat(yes, ", ")))
-        if #no > 0 then Add(("[%s] НЕТ: %s"):format(group[1], table.concat(no, ", "))) end
+        Add((Tr["[%s] есть: %s"]):format(group[1], table.concat(yes, ", ")))
+        if #no > 0 then Add((Tr["[%s] НЕТ: %s"]):format(group[1], table.concat(no, ", "))) end
     end
     Add("")
     local frame = CreateFrame("Frame")
@@ -89,23 +90,23 @@ function ns.ApiProbe()
         if pcall(frame.RegisterEvent, frame, e) then okEv[#okEv + 1] = e else badEv[#badEv + 1] = e end
     end
     frame:UnregisterAllEvents()
-    Add("[События] есть: " .. table.concat(okEv, ", "))
-    if #badEv > 0 then Add("[События] НЕТ: " .. table.concat(badEv, ", ")) end
+    Add(Tr["[События] есть: "] .. table.concat(okEv, ", "))
+    if #badEv > 0 then Add(Tr["[События] НЕТ: "] .. table.concat(badEv, ", ")) end
     Add("")
-    Add("[Сейчас] GetLootMethod: " .. Safe(GetLootMethod))
-    if C_PartyInfo and C_PartyInfo.GetLootMethod then Add("[Сейчас] C_PartyInfo.GetLootMethod: " .. Safe(C_PartyInfo.GetLootMethod)) end
-    Add("[Сейчас] GetLootThreshold: " .. Safe(GetLootThreshold))
-    Add("[Сейчас] IsInRaid / IsInGroup: " .. Safe(IsInRaid) .. " / " .. Safe(IsInGroup))
-    Add("[Сейчас] GetInstanceInfo: " .. Safe(GetInstanceInfo))
-    Add("[Сейчас] UnitGroupRolesAssigned(player): " .. Safe(UnitGroupRolesAssigned, "player"))
+    Add(Tr["[Сейчас] GetLootMethod: "] .. Safe(GetLootMethod))
+    if C_PartyInfo and C_PartyInfo.GetLootMethod then Add(Tr["[Сейчас] C_PartyInfo.GetLootMethod: "] .. Safe(C_PartyInfo.GetLootMethod)) end
+    Add(Tr["[Сейчас] GetLootThreshold: "] .. Safe(GetLootThreshold))
+    Add(Tr["[Сейчас] IsInRaid / IsInGroup: "] .. Safe(IsInRaid) .. " / " .. Safe(IsInGroup))
+    Add(Tr["[Сейчас] GetInstanceInfo: "] .. Safe(GetInstanceInfo))
+    Add(Tr["[Сейчас] UnitGroupRolesAssigned(player): "] .. Safe(UnitGroupRolesAssigned, "player"))
     if GetNumTalentTabs then
         local tabs = {}
         for i = 1, (GetNumTalentTabs() or 0) do tabs[#tabs + 1] = Safe(GetTalentTabInfo, i) end
-        Add("[Сейчас] GetTalentTabInfo: " .. table.concat(tabs, " | "))
+        Add(Tr["[Сейчас] GetTalentTabInfo: "] .. table.concat(tabs, " | "))
     end
-    Add("[Сейчас] GetAverageItemLevel: " .. Safe(GetAverageItemLevel))
+    Add(Tr["[Сейчас] GetAverageItemLevel: "] .. Safe(GetAverageItemLevel))
     Add("")
-    Add("[Экипировка] слот: ссылка (поле 2 после ID — чарка)")
+    Add(Tr["[Экипировка] слот: ссылка (поле 2 после ID — чарка)"])
     for _, slot in ipairs(SLOTS) do
         local link = GetInventoryItemLink("player", slot)
         if link then
@@ -113,7 +114,7 @@ function ns.ApiProbe()
         end
     end
     Add("")
-    Add("[Бафы игрока] имя, spellId")
+    Add(Tr["[Бафы игрока] имя, spellId"])
     for i = 1, 40 do
         local name, spellId
         if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
@@ -126,5 +127,5 @@ function ns.ApiProbe()
         if not name then break end
         Add(("  %s, %s"):format(tostring(name), tostring(spellId)))
     end
-    ns.UI.CopyWindow("Проверка API клиента", table.concat(L, "\n"))
+    ns.UI.CopyWindow(Tr["Проверка API клиента"], table.concat(L, "\n"))
 end

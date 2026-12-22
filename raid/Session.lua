@@ -23,20 +23,18 @@
 -- from presence at the kill time, so it is not stored twice.
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local R = {}
 ns.Raids = R
 
 R.COLL = "rsess"
 R.STATUS = {
-    plan = "Запланирован", live = "Идёт", pause = "На паузе", done = "Завершён", cancel = "Отменён",
+    plan = Tr["Запланирован"], live = Tr["Идёт"], pause = Tr["На паузе"], done = Tr["Завершён"], cancel = Tr["Отменён"],
 }
 local TICK = 5          -- seconds between roster checks while a raid is live
 local SAVE_GAP = 15     -- at most one write per this many seconds, unless something ends
 local BEAT_GAP = 300    -- a reload shorter than this keeps presence going
-
--- Statics may name a raid differently from the game; these resolve to a map.
-local ALIASES = { ["Курганные глубины"] = 3052 }
 
 ---------------------------------------------------------------------------
 -- Validation and rights
@@ -286,11 +284,8 @@ end
 -- mapID for a raid name (static's raid text, game zone), or 0.
 function R.MapForName(name)
     if not name or name == "" then return 0 end
-    if ALIASES[name] then return ALIASES[name] end
-    for id, r in pairs(ns.Data.Raids or {}) do
-        if r[1] == name then return id end
-    end
-    return 0
+    local id = ns.Data.PlaceID(name)
+    return id and ns.Data.Raids[id] and id or 0
 end
 
 ---------------------------------------------------------------------------
@@ -348,20 +343,20 @@ end
 -- fields: name, map, static, ps, pe, note. Returns ok, err, id.
 function R.Save(id, fields)
     local name = Trim(fields.name, 50)
-    if name == "" then return false, "Введите название рейда." end
+    if name == "" then return false, Tr["Введите название рейда."] end
     if type(fields.ps) ~= "number" or type(fields.pe) ~= "number" or fields.pe <= fields.ps then
-        return false, "Окончание должно быть позже начала."
+        return false, Tr["Окончание должно быть позже начала."]
     end
     local map = fields.map or 0
     local zone = map ~= 0 and ns.Data.Raid(map) and ns.Data.Raid(map).name or Trim(fields.zone, 50)
     local d
     if id then
         local old = R.Get(id)
-        if not old then return false, "Рейд не найден." end
-        if not R.CanRun(old) then return false, "Изменять рейд может только его лидер или глава гильдии." end
+        if not old then return false, Tr["Рейд не найден."] end
+        if not R.CanRun(old) then return false, Tr["Изменять рейд может только его лидер или глава гильдии."] end
         d = Editable(id, old)
     else
-        if not R.CanCreate() then return false, "Нужно право «Проводить рейды»." end
+        if not R.CanCreate() then return false, Tr["Нужно право «Проводить рейды»."] end
         local me = ns.PlayerName()
         d = { by = me, lead = me, t = ns.Now(), st = "plan", p = {}, bench = {}, k = {} }
         id = ns.Sync.NewId()
@@ -384,14 +379,14 @@ end
 
 function R.Delete(id)
     local d = R.Get(id)
-    if not d then return false, "Рейд не найден." end
-    if d.st == "live" or d.st == "pause" then return false, "Сначала завершите рейд." end
+    if not d then return false, Tr["Рейд не найден."] end
+    if d.st == "live" or d.st == "pause" then return false, Tr["Сначала завершите рейд."] end
     return ns.Sync.Delete(R.COLL, id)
 end
 
 function R.SetBench(id, name, on)
     local d = R.Get(id)
-    if not d or not R.CanRun(d) then return false, "Только лидер рейда может менять резерв." end
+    if not d or not R.CanRun(d) then return false, Tr["Только лидер рейда может менять резерв."] end
     d = Editable(id, d)
     local found
     for i, n in ipairs(d.bench) do if n == name then found = i end end
@@ -408,7 +403,7 @@ end
 -- Marks an absence as excused (warned in advance, a reason the lead accepts).
 function R.SetExcused(id, name, on)
     local d = R.Get(id)
-    if not d or not R.CanRun(d) then return false, "Только лидер рейда может отмечать уважительные причины." end
+    if not d or not R.CanRun(d) then return false, Tr["Только лидер рейда может отмечать уважительные причины."] end
     d = Editable(id, d)
     d.ex = d.ex or {}
     local found
@@ -421,8 +416,8 @@ end
 
 function R.SetLead(id, name)
     local d = R.Get(id)
-    if not d or not R.CanRun(d) then return false, "Передать рейд может только его лидер или глава гильдии." end
-    if not ns.Perms.Can(name, "raids") then return false, name .. " не может проводить рейды: нет права." end
+    if not d or not R.CanRun(d) then return false, Tr["Передать рейд может только его лидер или глава гильдии."] end
+    if not ns.Perms.Can(name, "raids") then return false, name .. Tr[" не может проводить рейды: нет права."] end
     d = Editable(id, d)
     d.lead = name
     local ok, err = Store(id, d)
@@ -546,8 +541,8 @@ end
 -- Status changes. Each returns ok, err.
 local function Change(id, fn)
     local d = R.Get(id)
-    if not d then return false, "Рейд не найден." end
-    if not R.CanRun(d) then return false, "Управлять рейдом может только его лидер или глава гильдии." end
+    if not d then return false, Tr["Рейд не найден."] end
+    if not R.CanRun(d) then return false, Tr["Управлять рейдом может только его лидер или глава гильдии."] end
     d = Editable(id, d)
     local err = fn(d)
     if err then return false, err end
@@ -567,9 +562,9 @@ end
 
 function R.Start(id)
     local other = R.MyActive()
-    if other and other ~= id then return false, "У вас уже идёт другой рейд: сначала завершите его." end
+    if other and other ~= id then return false, Tr["У вас уже идёт другой рейд: сначала завершите его."] end
     return Change(id, function(d)
-        if d.st ~= "plan" then return "Рейд уже начат." end
+        if d.st ~= "plan" then return Tr["Рейд уже начат."] end
         d.st, d.t0 = "live", ns.Now()
         d.pl = ns.RaidReport.Snapshot(d)
     end)
@@ -577,7 +572,7 @@ end
 
 function R.Pause(id)
     return Change(id, function(d)
-        if d.st ~= "live" then return "Рейд не идёт." end
+        if d.st ~= "live" then return Tr["Рейд не идёт."] end
         local at = Offset(d)
         for name, spans in pairs(d.p) do d.p[name] = CloseSpan(spans, at) end
         d.pz = OpenSpan(d.pz, at)
@@ -587,7 +582,7 @@ end
 
 function R.Resume(id)
     return Change(id, function(d)
-        if d.st ~= "pause" then return "Рейд не на паузе." end
+        if d.st ~= "pause" then return Tr["Рейд не на паузе."] end
         d.pz = CloseSpan(d.pz, Offset(d))
         d.st = "live"
     end)
@@ -595,7 +590,7 @@ end
 
 function R.Finish(id)
     return Change(id, function(d)
-        if d.st ~= "live" and d.st ~= "pause" then return "Рейд не идёт." end
+        if d.st ~= "live" and d.st ~= "pause" then return Tr["Рейд не идёт."] end
         local at = Offset(d)
         for name, spans in pairs(d.p) do d.p[name] = CloseSpan(spans, at) end
         d.pz = CloseSpan(d.pz, at)
@@ -606,7 +601,7 @@ end
 
 function R.Cancel(id)
     return Change(id, function(d)
-        if d.st ~= "plan" then return "Отменить можно только рейд, который ещё не начат." end
+        if d.st ~= "plan" then return Tr["Отменить можно только рейд, который ещё не начат."] end
         d.st = "cancel"
     end)
 end
@@ -614,7 +609,7 @@ end
 -- Links the raid to an event with the sign-ups ("" or nil unlinks).
 function R.SetEvent(id, ev)
     return Change(id, function(d)
-        if d.st == "done" or d.st == "cancel" then return "Рейд уже закончен." end
+        if d.st == "done" or d.st == "cancel" then return Tr["Рейд уже закончен."] end
         d.ev = ev ~= "" and ev or nil
     end)
 end

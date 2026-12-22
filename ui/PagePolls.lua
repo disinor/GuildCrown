@@ -1,6 +1,7 @@
 -- GuildCrown: "Опросы" page — list of polls, results, voting, the create form.
 
 local _, ns = ...
+local Tr = ns.Tr
 local UI = ns.UI
 local C = UI.C
 local Text = UI.Text
@@ -22,7 +23,7 @@ local function Status(text, good)
 end
 
 local function Result(ok, err, okText)
-    if ok then Status(okText or "", true) else Status(err or "Не получилось.") end
+    if ok then Status(okText or "", true) else Status(err or Tr["Не получилось."]) end
     view.Refresh()
 end
 
@@ -32,12 +33,12 @@ local function Done(okText, ok, err)
 end
 
 local function EndText(d)
-    if d.closed then return "завершён" end
+    if d.closed then return Tr["завершён"] end
     local left = d.e - ns.Now()
-    if left <= 0 then return "завершён" end
-    if left >= 86400 then return ("ещё %d д"):format(math.ceil(left / 86400)) end
-    if left >= 3600 then return ("ещё %d ч"):format(math.ceil(left / 3600)) end
-    return ("ещё %d мин"):format(math.ceil(left / 60))
+    if left <= 0 then return Tr["завершён"] end
+    if left >= 86400 then return (Tr["ещё %d д"]):format(math.ceil(left / 86400)) end
+    if left >= 3600 then return (Tr["ещё %d ч"]):format(math.ceil(left / 3600)) end
+    return (Tr["ещё %d мин"]):format(math.ceil(left / 60))
 end
 
 ---------------------------------------------------------------------------
@@ -74,7 +75,7 @@ local function FillListRow(row, item)
     row.q:SetText(d.q)
     row.q:SetTextColor(UI.Unpack(item.open and C.gold or C.dim))
     local _, _, total, audience = P.Results(item.id, d)
-    row.sub:SetText(("%s |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t ответили %d из %d |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t %s"):format(EndText(d), total, audience, d.by))
+    row.sub:SetText((Tr["%s |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t ответили %d из %d |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t %s"]):format(EndText(d), total, audience, d.by))
 end
 
 ---------------------------------------------------------------------------
@@ -96,7 +97,7 @@ local function OnOption(i)
         view.draft[i] = not view.draft[i]
         view.UpdateDetail()
     else
-        Done("Ваш ответ: " .. d.o[i] .. ".", P.Vote(view.selected, ns.PlayerName(), { i }))
+        Done(Tr["Ваш ответ: "] .. d.o[i] .. ".", P.Vote(view.selected, ns.PlayerName(), { i }))
     end
 end
 
@@ -143,10 +144,10 @@ function view.UpdateDetail()
     local id = view.selected
     local me = ns.PlayerName()
     view.q:SetText(d.q)
-    local meta = { "автор " .. d.by, "для: " .. ns.Audience.Text(d.aud) }
-    meta[#meta + 1] = P.IsOpen(d) and ("до " .. ns.Events.WhenText(d.e)) or "завершён"
-    if d.multi then meta[#meta + 1] = "можно несколько ответов" end
-    if d.anon then meta[#meta + 1] = "анонимный" end
+    local meta = { Tr["автор "] .. d.by, Tr["для: "] .. ns.Audience.Text(d.aud) }
+    meta[#meta + 1] = P.IsOpen(d) and (Tr["до "] .. ns.Events.WhenText(d.e)) or Tr["завершён"]
+    if d.multi then meta[#meta + 1] = Tr["можно несколько ответов"] end
+    if d.anon then meta[#meta + 1] = Tr["анонимный"] end
     view.meta:SetText(table.concat(meta, "  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  "))
 
     local counts, voters, total, audience = P.Results(id, d)
@@ -176,14 +177,14 @@ function view.UpdateDetail()
     view.vote:SetActive(next(view.draft) ~= nil)
     local hint
     if canVote then
-        hint = d.multi and "Отметьте варианты и нажмите «Ответить»." or "Нажмите на вариант, чтобы ответить."
-        if next(mine) then hint = hint .. " Ответ можно изменить, пока опрос открыт." end
+        hint = d.multi and Tr["Отметьте варианты и нажмите «Ответить»."] or Tr["Нажмите на вариант, чтобы ответить."]
+        if next(mine) then hint = hint .. Tr[" Ответ можно изменить, пока опрос открыт."] end
     elseif P.IsOpen(d) then
-        hint = "Этот опрос не для вас."
+        hint = Tr["Этот опрос не для вас."]
     else
-        hint = "Опрос завершён."
+        hint = Tr["Опрос завершён."]
     end
-    view.hint:SetText(("Ответили %d из %d.  %s"):format(total, audience, hint))
+    view.hint:SetText((Tr["Ответили %d из %d.  %s"]):format(total, audience, hint))
     view.hint:ClearAllPoints()
     view.hint:SetPoint("TOPLEFT", 12, y - (canVote and d.multi and 38 or 6))
     view.hint:SetPoint("RIGHT", -12, 0)
@@ -209,7 +210,7 @@ function view.UpdateDetail()
     view.voters:SetPoint("RIGHT", -8, 0)
     if d.anon then
         view.voters:SetItems({})
-        view.votersNote:SetText("Анонимный опрос: видно только число ответов.")
+        view.votersNote:SetText(Tr["Анонимный опрос: видно только число ответов."])
     else
         local items = {}
         for _, v in ipairs(voters) do
@@ -223,11 +224,11 @@ function view.UpdateDetail()
         for _, m in ipairs(silent) do
             items[#items + 1] = { name = m.name, silent = true, order = math.huge,
                 away = m.online and -1 or (m.lastOnlineDays or math.huge),
-                text = "не ответил" .. (m.online and ", в сети" or (m.lastOnlineText and (", был " .. m.lastOnlineText) or "")) }
+                text = Tr["не ответил"] .. (m.online and Tr[", в сети"] or (m.lastOnlineText and (Tr[", был "] .. m.lastOnlineText) or "")) }
         end
         SortVoters(items)
         view.voters:SetItems(items)
-        view.votersNote:SetText(#items == 0 and "Ответов пока нет." or "")
+        view.votersNote:SetText(#items == 0 and Tr["Ответов пока нет."] or "")
     end
     for _, h in ipairs(view.heads) do h:SetShown(#view.voters.items > 0) end
     view.votersNote:ClearAllPoints()
@@ -244,7 +245,7 @@ local function BuildForm(parent)
     f:SetFrameLevel(parent:GetFrameLevel() + 30)
     f:EnableMouse(true)
     form.frame = f
-    UI.PanelHeader(f, "poll", "Новый опрос")
+    UI.PanelHeader(f, "poll", Tr["Новый опрос"])
     local x, w = 130, parent:GetWidth() - 130 - 16
     local function Label(y, text)
         local t = Text(f, 13, C.dim)
@@ -252,33 +253,33 @@ local function BuildForm(parent)
         t:SetText(text)
     end
 
-    Label(-52, "Вопрос")
-    form.q = UI.EditBox(f, w, 26, "например, «Во сколько удобнее рейд в субботу?»")
+    Label(-52, Tr["Вопрос"])
+    form.q = UI.EditBox(f, w, 26, Tr["например, «Во сколько удобнее рейд в субботу?»"])
     form.q:SetPoint("TOPLEFT", x, -52)
     form.q:SetMaxLetters(150)
 
-    Label(-88, "Варианты")
+    Label(-88, Tr["Варианты"])
     form.o = {}
     local ow = math.floor((w - 6) / 2)
     for i = 1, P.MAX_OPTIONS do
         local col, rowi = (i - 1) % 2, math.floor((i - 1) / 2)
-        local box = UI.EditBox(f, ow, 26, ("вариант %d"):format(i))
+        local box = UI.EditBox(f, ow, 26, (Tr["вариант %d"]):format(i))
         box:SetPoint("TOPLEFT", x + col * (ow + 6), -88 - rowi * 32)
         box:SetMaxLetters(40)
         form.o[i] = box
     end
 
-    Label(-190, "Кому")
+    Label(-190, Tr["Кому"])
     form.aud = UI.Dropdown(f, w, 26, function(v)
         form.audValue = v
         form.level:Update()
     end)
     form.aud:SetPoint("TOPLEFT", x, -190)
 
-    Label(-226, "Уровень")
+    Label(-226, Tr["Уровень"])
     form.level = UI.LevelLimit(f, x, -226, function() return ns.Audience.FromValue(form.audValue) end)
 
-    Label(-262, "Срок")
+    Label(-262, Tr["Срок"])
     form.dur = UI.Dropdown(f, 160, 26, function(v) form.durValue = v end)
     form.dur:SetPoint("TOPLEFT", x, -262)
     form.dur:SetItems(P.DURATIONS)
@@ -287,29 +288,29 @@ local function BuildForm(parent)
     form.multi:SetPoint("TOPLEFT", x, -302)
     local t1 = Text(f, 13, C.text)
     t1:SetPoint("LEFT", form.multi, "RIGHT", 8, 0)
-    t1:SetText("Можно выбрать несколько вариантов")
+    t1:SetText(Tr["Можно выбрать несколько вариантов"])
     form.anon = UI.Check(f, 18)
     form.anon:SetPoint("TOPLEFT", x, -328)
     local t2 = Text(f, 13, C.text)
     t2:SetPoint("LEFT", form.anon, "RIGHT", 8, 0)
-    t2:SetText("Анонимный: показывать только числа")
+    t2:SetText(Tr["Анонимный: показывать только числа"])
 
     local note = Text(f, 11, C.dim)
     note:SetPoint("TOPLEFT", 16, -358)
     note:SetPoint("RIGHT", -16, 0)
     note:SetWordWrap(true)
     note:SetJustifyH("LEFT")
-    note:SetText("У игроков с GuildCrown появится окно с вопросом. Остальных спросит автошёпот "
-        .. "(Настройки > Автошёпот): они ответят цифрой, в опросе с несколькими ответами — одним вариантом. "
-        .. "Кто не в сети, того спросим, когда зайдёт, пока опрос открыт.")
+    note:SetText(Tr["У игроков с GuildCrown появится окно с вопросом. Остальных спросит автошёпот "]
+        .. Tr["(Настройки > Автошёпот): они ответят цифрой, в опросе с несколькими ответами — одним вариантом. "]
+        .. Tr["Кто не в сети, того спросим, когда зайдёт, пока опрос открыт."])
 
     form.status = Text(f, 12, C.red)
     form.status:SetPoint("TOPLEFT", 16, -398)
     form.status:SetPoint("RIGHT", -16, 0)
 
-    form.save = UI.Button(f, 180, 30, "Создать опрос", "green", "check")
+    form.save = UI.Button(f, 180, 30, Tr["Создать опрос"], "green", "check")
     form.save:SetPoint("TOPLEFT", 16, -422)
-    form.cancel = UI.Button(f, 140, 30, "Отмена", "dark", "close")
+    form.cancel = UI.Button(f, 140, 30, Tr["Отмена"], "dark", "close")
     form.cancel:SetPoint("LEFT", form.save, "RIGHT", 8, 0)
     form.cancel:SetScript("OnClick", function() f:Hide() end)
     form.save:SetScript("OnClick", function()
@@ -325,12 +326,12 @@ local function BuildForm(parent)
             aud = aud, dur = form.durValue,
         })
         if not ok then
-            form.status:SetText(err or "Не получилось создать опрос.")
+            form.status:SetText(err or Tr["Не получилось создать опрос."])
             return
         end
         f:Hide()
         view.selected = id
-        Result(true, nil, "Опрос создан.")
+        Result(true, nil, Tr["Опрос создан."])
     end)
     f:Hide()
 end
@@ -362,18 +363,18 @@ function view.Refresh()
     if not view.selected and items[1] then view.selected = items[1].id end
     view.list:SetItems(items)
     view.listEmpty:SetShown(#items == 0)
-    view.listEmpty:SetText(P.CanCreate() and "Опросов пока нет. Нажмите «Создать опрос»."
-        or "Опросов пока нет. Создают их ранги с правом «Создавать опросы».")
+    view.listEmpty:SetText(P.CanCreate() and Tr["Опросов пока нет. Нажмите «Создать опрос»."]
+        or Tr["Опросов пока нет. Создают их ранги с правом «Создавать опросы»."])
     view.create:SetShown(P.CanCreate())
     view.UpdateDetail()
 end
 
 ns.Pages.polls = {
     Build = function(page)
-        UI.PageTitle(page, "Опросы")
+        UI.PageTitle(page, Tr["Опросы"])
         local w, h = page:GetWidth(), page:GetHeight()
 
-        view.create = UI.Button(page, 180, 28, "Создать опрос", "gold", "plus", C.gold)
+        view.create = UI.Button(page, 180, 28, Tr["Создать опрос"], "gold", "plus", C.gold)
         view.create:SetPoint("TOPRIGHT", 0, -2)
         view.create:SetScript("OnClick", function() view.OpenForm() end)
         view.status = Text(page, 12, C.green)
@@ -391,7 +392,7 @@ ns.Pages.polls = {
         local rw = w - LIST_W - 8
         local right = UI.Panel(page, rw, h - 38)
         right:SetPoint("TOPLEFT", LIST_W + 8, -38)
-        view.noSelection = UI.EmptyText(right, "Выберите опрос слева.", -20)
+        view.noSelection = UI.EmptyText(right, Tr["Выберите опрос слева."], -20)
         local d = CreateFrame("Frame", nil, right)
         d:SetAllPoints()
         view.detail = d
@@ -406,42 +407,42 @@ ns.Pages.polls = {
         view.meta = Text(d, 11, C.dim)
         view.meta:SetPoint("TOPLEFT", 12, -58)
         view.meta:SetPoint("RIGHT", -190, 0)
-        view.again = UI.Button(d, 170, 24, "Спросить ещё раз", "gold", "refresh", C.gold)
+        view.again = UI.Button(d, 170, 24, Tr["Спросить ещё раз"], "gold", "refresh", C.gold)
         view.again:SetPoint("TOPRIGHT", -10, -48)
-        UI.Tooltip(view.again, "Спросить ещё раз", "Повторить вопрос тем, кто не ответил. Ответившим ничего не придёт.")
+        UI.Tooltip(view.again, Tr["Спросить ещё раз"], Tr["Повторить вопрос тем, кто не ответил. Ответившим ничего не придёт."])
         view.again:SetScript("OnClick", function()
             local id, dd = view.selected, Selected()
             if not dd then return end
             local n = P.Silent(id, dd)
-            local text = ("Повторить вопрос тем, кто не ответил?\nСейчас в сети: с аддоном %d (окно), без аддона %d (ЛС). Не в сети: %d — спросим, когда зайдут.")
+            local text = (Tr["Повторить вопрос тем, кто не ответил?\nСейчас в сети: с аддоном %d (окно), без аддона %d (ЛС). Не в сети: %d — спросим, когда зайдут."])
                 :format(n.popup, n.whisper, n.offline)
-            if n.out > 0 then text = text .. ("\nПросили не писать: %d."):format(n.out) end
-            if not P.IsOpen(dd) then text = text .. "\nОпрос завершён: он откроется ещё на сутки." end
+            if n.out > 0 then text = text .. (Tr["\nПросили не писать: %d."]):format(n.out) end
+            if not P.IsOpen(dd) then text = text .. Tr["\nОпрос завершён: он откроется ещё на сутки."] end
             if not ns.Whisper.ActiveSender() then
-                text = text .. "\nАвтошёпот выключен (Настройки > Автошёпот): без аддона никого не спросим."
+                text = text .. Tr["\nАвтошёпот выключен (Настройки > Автошёпот): без аддона никого не спросим."]
             end
-            UI.Confirm(text, "Спросить", function() Done("Спрашиваем ещё раз.", P.Repeat(id)) end)
+            UI.Confirm(text, Tr["Спросить"], function() Done(Tr["Спрашиваем ещё раз."], P.Repeat(id)) end)
         end)
         view.meta:SetWordWrap(false)
 
         view.delete = UI.Button(d, 32, 28, nil, "danger", "trash")
         view.delete:SetPoint("TOPRIGHT", -10, -10)
-        UI.Tooltip(view.delete, "Удалить опрос", "Удалить опрос и ответы у всех.")
+        UI.Tooltip(view.delete, Tr["Удалить опрос"], Tr["Удалить опрос и ответы у всех."])
         view.delete:SetScript("OnClick", function()
             local id = view.selected
-            UI.Confirm("Удалить опрос у всех? Отменить это нельзя.", "Удалить", function()
+            UI.Confirm(Tr["Удалить опрос у всех? Отменить это нельзя."], Tr["Удалить"], function()
                 local ok, err = P.Delete(id)
                 if ok then view.selected = nil end
-                Result(ok, err, "Опрос удалён.")
+                Result(ok, err, Tr["Опрос удалён."])
             end)
         end)
         view.close = UI.Button(d, 32, 28, nil, "dark", "check", C.gold)
         view.close:SetPoint("RIGHT", view.delete, "LEFT", -6, 0)
-        UI.Tooltip(view.close, "Завершить опрос", "Закрыть голосование сейчас. Итоги останутся.")
+        UI.Tooltip(view.close, Tr["Завершить опрос"], Tr["Закрыть голосование сейчас. Итоги останутся."])
         view.close:SetScript("OnClick", function()
             local id = view.selected
-            UI.Confirm("Завершить опрос сейчас?", "Завершить", function()
-                Done("Опрос завершён.", P.Close(id))
+            UI.Confirm(Tr["Завершить опрос сейчас?"], Tr["Завершить"], function()
+                Done(Tr["Опрос завершён."], P.Close(id))
             end)
         end)
 
@@ -470,7 +471,7 @@ ns.Pages.polls = {
             UI.Tooltip(row, function() local dd = Selected() return dd and dd.o[i] end, function()
                 local dd = Selected()
                 if not dd then return nil end
-                if dd.anon then return "Анонимный опрос: имена не показываются." end
+                if dd.anon then return Tr["Анонимный опрос: имена не показываются."] end
                 local _, voters = P.Results(view.selected, dd)
                 local names = {}
                 for _, v in ipairs(voters) do
@@ -478,18 +479,18 @@ ns.Pages.polls = {
                         if c == i then names[#names + 1] = v.name end
                     end
                 end
-                return #names > 0 and table.concat(names, ", ") or "Никто не выбрал."
+                return #names > 0 and table.concat(names, ", ") or Tr["Никто не выбрал."]
             end)
             view.options[i] = row
         end
-        view.vote = UI.Button(d, 150, 28, "Ответить", "green", "check")
+        view.vote = UI.Button(d, 150, 28, Tr["Ответить"], "green", "check")
         view.vote:SetScript("OnClick", function()
             local dd = Selected()
             if not dd then return end
             local choices = {}
             for i = 1, #dd.o do if view.draft[i] then choices[#choices + 1] = i end end
             view.draft = {}
-            Done("Ответ принят.", P.Vote(view.selected, ns.PlayerName(), choices))
+            Done(Tr["Ответ принят."], P.Vote(view.selected, ns.PlayerName(), choices))
         end)
         view.hint = Text(d, 12, C.dim)
         view.hint:SetWordWrap(true)
@@ -521,9 +522,9 @@ ns.Pages.polls = {
         -- Column headers: a click sorts, another click turns the order around.
         view.heads = {}
         for _, col in ipairs({
-            { key = "name", label = "Игрок", x = 10, w = 170 },
-            { key = "answer", label = "Ответ", x = 194, w = 120 },
-            { key = "gs", label = "ГС", x = rw - 84, w = 56 },
+            { key = "name", label = Tr["Игрок"], x = 10, w = 170 },
+            { key = "answer", label = Tr["Ответ"], x = 194, w = 120 },
+            { key = "gs", label = Tr["ГС"], x = rw - 84, w = 56 },
         }) do
             local b = CreateFrame("Button", nil, d)
             b:SetSize(col.w, HEAD_H - 2)

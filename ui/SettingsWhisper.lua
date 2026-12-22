@@ -2,6 +2,7 @@
 -- who sends now, and the shared journal of questions and answers.
 
 local _, ns = ...
+local Tr = ns.Tr
 local UI = ns.UI
 local C = UI.C
 local Text = UI.Text
@@ -29,11 +30,11 @@ local function OpenMenu(entry)
     local m = ns.Roster.Get(name)
     local items = {}
     if m then
-        items[#items + 1] = { text = "Написать в ЛС", func = function() ns.GuildActions.Whisper(m) end }
+        items[#items + 1] = { text = Tr["Написать в ЛС"], func = function() ns.GuildActions.Whisper(m) end }
     end
     if entry.d and entry.d.out then
         items[#items + 1] = {
-            text = "Разрешить автошёпот снова", disabled = not W.HasRight(ns.PlayerName()),
+            text = Tr["Разрешить автошёпот снова"], disabled = not W.HasRight(ns.PlayerName()),
             func = function()
                 local ok, err = W.Allow(name)
                 if not ok then V.message = err end
@@ -49,7 +50,7 @@ local function FillRow(row, entry)
     row.name:SetTextColor(UI.Unpack(NameColor(entry.name)))
     if entry.queued then
         row.q:SetText(entry.item.label)
-        row.status:SetText(entry.why and ("в очереди: " .. entry.why) or "сейчас отправим")
+        row.status:SetText(entry.why and (Tr["в очереди: "] .. entry.why) or Tr["сейчас отправим"])
         row.status:SetTextColor(UI.Unpack(C.dim))
         row.when:SetText("")
         return
@@ -57,19 +58,19 @@ local function FillRow(row, entry)
     local d = entry.d
     row.q:SetText(d.q or "")
     if d.out then
-        row.status:SetText("отказался (0)")
+        row.status:SetText(Tr["отказался (0)"])
         row.status:SetTextColor(UI.Unpack(C.red))
     elseif entry.gone then
-        row.status:SetText("больше не ждём")
+        row.status:SetText(Tr["больше не ждём"])
         row.status:SetTextColor(UI.Unpack(C.dim))
     elseif d.open then
-        row.status:SetText("ждём ответа")
+        row.status:SetText(Tr["ждём ответа"])
         row.status:SetTextColor(UI.Unpack(C.gold))
     elseif d.a then
-        row.status:SetText("ответил: " .. d.a)
+        row.status:SetText(Tr["ответил: "] .. d.a)
         row.status:SetTextColor(UI.Unpack(C.green))
     else
-        row.status:SetText("без ответа")
+        row.status:SetText(Tr["без ответа"])
         row.status:SetTextColor(UI.Unpack(C.dim))
     end
     row.when:SetText(When(d.at) .. (d.by and ("  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t " .. d.by) or ""))
@@ -85,19 +86,19 @@ function S.Update()
     local senders = W.Senders()
     local lines = {}
     if not IsInGuild() then
-        lines[1] = "Персонаж не состоит в гильдии."
+        lines[1] = Tr["Персонаж не состоит в гильдии."]
     else
         if not right then
-            lines[#lines + 1] = "|cffff7359Включить может игрок с правом «Объявления и автошёпот» (выдаёт глава гильдии).|r"
+            lines[#lines + 1] = Tr["|cffff7359Включить может игрок с правом «Объявления и автошёпот» (выдаёт глава гильдии).|r"]
         end
         if W.paused then
-            lines[#lines + 1] = "|cffff7359Автошёпот остановлен: " .. W.paused .. ".|r"
+            lines[#lines + 1] = Tr["|cffff7359Автошёпот остановлен: "] .. W.paused .. ".|r"
         end
         if senders[1] then
-            lines[#lines + 1] = ("Сейчас отправляет: |cffeee4cc%s|r%s"):format(senders[1],
-                #senders > 1 and ("   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   в запасе: " .. table.concat(senders, ", ", 2)) or "")
+            lines[#lines + 1] = (Tr["Сейчас отправляет: |cffeee4cc%s|r%s"]):format(senders[1],
+                #senders > 1 and (Tr["   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   в запасе: "] .. table.concat(senders, ", ", 2)) or "")
         else
-            lines[#lines + 1] = "Сейчас никто не отправляет: нет в сети игроков, включивших автошёпот."
+            lines[#lines + 1] = Tr["Сейчас никто не отправляет: нет в сети игроков, включивших автошёпот."]
         end
     end
     V.status:SetText(V.message or table.concat(lines, "\n"))
@@ -111,7 +112,7 @@ function S.Update()
     for _, e in ipairs(journal) do items[#items + 1] = e end
     V.list:SetItems(items)
     V.empty:SetShown(#items == 0)
-    V.totals:SetText(("Спрошено %d  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  ответили %d  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  ждём %d  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  отказались %d")
+    V.totals:SetText((Tr["Спрошено %d  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  ответили %d  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  ждём %d  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  отказались %d"])
         :format(totals.asked, totals.answered, totals.open, totals.out))
 end
 
@@ -123,36 +124,36 @@ local function HelpText()
     local t = date("*t", ns.Now() + 86400)
     local at = time({ year = t.year, month = t.month, day = t.day, hour = 20, min = 0 })
     local event = table.concat(W.Compose({
-        text = ("%s «%s»: %s."):format(E.KIND_NAMES.raid, "Вершина Хиджала", E.WhenText(at)),
-        options = { "буду", "опоздаю", "не смогу" },
+        text = ("%s «%s»: %s."):format(E.KIND_NAMES.raid, Tr["Вершина Хиджала"], E.WhenText(at)),
+        options = { Tr["буду"], Tr["опоздаю"], Tr["не смогу"] },
     }), " ")
     local lines = {
-        Head("Кому приходит"),
-        "Игрокам гильдии без GuildCrown, когда они в сети. У кого аддон есть, видит окно с вопросом, шёпот ему не идёт.",
-        "Пишет один игрок: старший по рангу из тех, кто в сети и включил автошёпот. Игра при этом должна быть запущена.",
+        Head(Tr["Кому приходит"]),
+        Tr["Игрокам гильдии без GuildCrown, когда они в сети. У кого аддон есть, видит окно с вопросом, шёпот ему не идёт."],
+        Tr["Пишет один игрок: старший по рангу из тех, кто в сети и включил автошёпот. Игра при этом должна быть запущена."],
         "",
-        Head("О чём спрашивает"),
-        "Опросы, события (за 7 дней до начала и ближе) и сборы статиков. Только тех, для кого они созданы: ранг, статик, уровень.",
-        "После включения спросит и по уже созданным опросам и событиям, если игрок ещё не ответил.",
+        Head(Tr["О чём спрашивает"]),
+        Tr["Опросы, события (за 7 дней до начала и ближе) и сборы статиков. Только тех, для кого они созданы: ранг, статик, уровень."],
+        Tr["После включения спросит и по уже созданным опросам и событиям, если игрок ещё не ответил."],
         "",
-        Head("Что видит игрок, например"),
+        Head(Tr["Что видит игрок, например"]),
         Quote(event),
         "",
-        Head("Что он может ответить"),
-        Quote("1, 2, 3...") .. " — номер варианта. Ответ сразу попадает в опрос, событие или сбор. Игроку придёт: " .. Quote(R.saved:format("буду")),
-        Quote("0") .. " — больше не писать, никто из отправителей его не побеспокоит. Придёт: " .. Quote(R.out),
-        Quote("+") .. " — после «0» снова получать вопросы. Придёт: " .. Quote(R.back),
-        "Цифра, которой нет среди вариантов. Придёт: " .. Quote(R.range:format(3)),
-        "Ответ, когда опрос или событие уже закрыты. Придёт: " .. Quote(R.closed),
-        "Любой другой текст — обычное личное сообщение: вы увидите его в чате, аддон на него не отвечает.",
+        Head(Tr["Что он может ответить"]),
+        Quote("1, 2, 3...") .. Tr[" — номер варианта. Ответ сразу попадает в опрос, событие или сбор. Игроку придёт: "] .. Quote(R.saved:format(Tr["буду"])),
+        Quote("0") .. Tr[" — больше не писать, никто из отправителей его не побеспокоит. Придёт: "] .. Quote(R.out),
+        Quote("+") .. Tr[" — после «0» снова получать вопросы. Придёт: "] .. Quote(R.back),
+        Tr["Цифра, которой нет среди вариантов. Придёт: "] .. Quote(R.range:format(3)),
+        Tr["Ответ, когда опрос или событие уже закрыты. Придёт: "] .. Quote(R.closed),
+        Tr["Любой другой текст — обычное личное сообщение: вы увидите его в чате, аддон на него не отвечает."],
         "",
-        Head("Как часто"),
-        "Один вопрос за раз, следующий не раньше чем через 10 минут. Пока игрок не ответил, другой вопрос ждёт до 12 часов.",
-        "Один и тот же вопрос дважды не приходит, кроме «Спросить ещё раз» в опросе.",
-        "Если опрос, событие, сбор или статик удалили или закрыли, вопрос сразу уходит из очереди.",
+        Head(Tr["Как часто"]),
+        Tr["Один вопрос за раз, следующий не раньше чем через 10 минут. Пока игрок не ответил, другой вопрос ждёт до 12 часов."],
+        Tr["Один и тот же вопрос дважды не приходит, кроме «Спросить ещё раз» в опросе."],
+        Tr["Если опрос, событие, сбор или статик удалили или закрыли, вопрос сразу уходит из очереди."],
         "",
-        Head("Что ещё может прийти"),
-        "Объявление, если его отправили в ЛС, и ссылка на аддон новичкам, если это включено в «Статистика» > «Аддон».",
+        Head(Tr["Что ещё может прийти"]),
+        Tr["Объявление, если его отправили в ЛС, и ссылка на аддон новичкам, если это включено в «Статистика» > «Аддон»."],
     }
     return table.concat(lines, "\n")
 end
@@ -162,8 +163,8 @@ local function BuildHelp(frame, w, h)
     f:SetPoint("TOPLEFT", 0, -34)
     f:SetFrameLevel(frame:GetFrameLevel() + 40)
     f:EnableMouse(true)
-    UI.PanelHeader(f, "megaphone", "Как работает автошёпот")
-    local close = UI.Button(f, 110, 24, "Закрыть", "dark", "close")
+    UI.PanelHeader(f, "megaphone", Tr["Как работает автошёпот"])
+    local close = UI.Button(f, 110, 24, Tr["Закрыть"], "dark", "close")
     close:SetPoint("TOPRIGHT", -10, -7)
     close:SetScript("OnClick", function() f:Hide() end)
     f.text = Text(f, 12, C.dim)
@@ -182,7 +183,7 @@ function S.Build(frame)
     local topH = 168
     local p = UI.Panel(frame, w, topH)
     p:SetPoint("TOPLEFT", 0, -34)
-    UI.PanelHeader(p, "megaphone", "Автошёпот")
+    UI.PanelHeader(p, "megaphone", Tr["Автошёпот"])
     V.panel = p
 
     local about = Text(p, 12, C.dim)
@@ -190,11 +191,11 @@ function S.Build(frame)
     about:SetPoint("RIGHT", -14, 0)
     about:SetWordWrap(true)
     about:SetJustifyH("LEFT")
-    about:SetText("Игрокам без GuildCrown вопросы гильдии (опросы, события, сборы) приходят шёпотом от одного "
-        .. "из включивших автошёпот. Они отвечают номером варианта, и ответ сам попадает в опрос или событие; "
-        .. "«0» — больше не писать, «+» — писать снова. Тексты сообщений и правила: «Подробнее».")
+    about:SetText(Tr["Игрокам без GuildCrown вопросы гильдии (опросы, события, сборы) приходят шёпотом от одного "]
+        .. Tr["из включивших автошёпот. Они отвечают номером варианта, и ответ сам попадает в опрос или событие; "]
+        .. Tr["«0» — больше не писать, «+» — писать снова. Тексты сообщений и правила: «Подробнее»."])
 
-    V.more = UI.Button(p, 130, 24, "Подробнее", "gold", "mail", C.gold)
+    V.more = UI.Button(p, 130, 24, Tr["Подробнее"], "gold", "mail", C.gold)
     V.more:SetPoint("TOPRIGHT", -10, -7)
     V.more:SetScript("OnClick", function() V.help:Show() end)
 
@@ -206,9 +207,9 @@ function S.Build(frame)
     V.toggle:SetPoint("TOPLEFT", 14, -96)
     local label = Text(p, 13, C.text)
     label:SetPoint("LEFT", V.toggle, "RIGHT", 10, 0)
-    label:SetText("Отправлять автошёпот с этого персонажа")
+    label:SetText(Tr["Отправлять автошёпот с этого персонажа"])
 
-    V.resume = UI.Button(p, 150, 24, "Возобновить", "gold", "refresh", C.gold)
+    V.resume = UI.Button(p, 150, 24, Tr["Возобновить"], "gold", "refresh", C.gold)
     V.resume:SetPoint("TOPRIGHT", -12, -94)
     V.resume:SetScript("OnClick", function()
         W.Resume()
@@ -225,12 +226,12 @@ function S.Build(frame)
     local jh = h - 34 - topH - 8
     local j = UI.Panel(frame, w, jh)
     j:SetPoint("TOPLEFT", 0, -34 - topH - 8)
-    UI.PanelHeader(j, "mail", "Журнал")
+    UI.PanelHeader(j, "mail", Tr["Журнал"])
     V.totals = Text(j, 11, C.dim)
     V.totals:SetPoint("TOPRIGHT", -12, -14)
     V.totals:SetJustifyH("RIGHT")
 
-    local cols = { { "Игрок", 12 }, { "Вопрос", 200 }, { "Статус", 420 }, { "Когда |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t кто спросил", 600 } }
+    local cols = { { Tr["Игрок"], 12 }, { Tr["Вопрос"], 200 }, { Tr["Статус"], 420 }, { Tr["Когда |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t кто спросил"], 600 } }
     for _, c in ipairs(cols) do
         local t = Text(j, 11, C.gold)
         t:SetPoint("TOPLEFT", c[2], -44)
@@ -262,7 +263,7 @@ function S.Build(frame)
     end, FillRow)
     V.list:SetPoint("TOPLEFT", 8, -62)
     V.list:SetPoint("RIGHT", -8, 0)
-    V.empty = UI.EmptyText(j, "Пока никому ничего не отправляли.", -66)
+    V.empty = UI.EmptyText(j, Tr["Пока никому ничего не отправляли."], -66)
     BuildHelp(frame, w, h)
     S.view = V -- for debugging
 end

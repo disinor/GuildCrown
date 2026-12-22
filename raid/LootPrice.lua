@@ -11,6 +11,7 @@
 -- Settings: record "rcfg"/"loot". Own prices: collection "gpitem", id = item id.
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local P = {}
 ns.LootPrice = P
@@ -29,13 +30,13 @@ P.SLOT = {
     INVTYPE_THROWN = 0.5, INVTYPE_RELIC = 0.5, INVTYPE_WAND = 0.5,
 }
 P.SLOT_TEXT = {
-    INVTYPE_2HWEAPON = "двуручное", INVTYPE_WEAPONMAINHAND = "правая рука", INVTYPE_WEAPON = "одноручное",
-    INVTYPE_HEAD = "голова", INVTYPE_CHEST = "грудь", INVTYPE_ROBE = "грудь", INVTYPE_LEGS = "ноги",
-    INVTYPE_SHOULDER = "плечи", INVTYPE_HAND = "кисти рук", INVTYPE_WAIST = "пояс", INVTYPE_FEET = "ступни",
-    INVTYPE_TRINKET = "аксессуар", INVTYPE_RANGED = "дальний бой", INVTYPE_RANGEDRIGHT = "дальний бой",
-    INVTYPE_NECK = "шея", INVTYPE_CLOAK = "спина", INVTYPE_WRIST = "запястья", INVTYPE_FINGER = "палец",
-    INVTYPE_WEAPONOFFHAND = "левая рука", INVTYPE_SHIELD = "щит", INVTYPE_HOLDABLE = "левая рука",
-    INVTYPE_THROWN = "метательное", INVTYPE_RELIC = "реликвия", INVTYPE_WAND = "жезл",
+    INVTYPE_2HWEAPON = Tr["двуручное"], INVTYPE_WEAPONMAINHAND = Tr["правая рука"], INVTYPE_WEAPON = Tr["одноручное"],
+    INVTYPE_HEAD = Tr["голова"], INVTYPE_CHEST = Tr["грудь"], INVTYPE_ROBE = Tr["грудь"], INVTYPE_LEGS = Tr["ноги"],
+    INVTYPE_SHOULDER = Tr["плечи"], INVTYPE_HAND = Tr["кисти рук"], INVTYPE_WAIST = Tr["пояс"], INVTYPE_FEET = Tr["ступни"],
+    INVTYPE_TRINKET = Tr["аксессуар"], INVTYPE_RANGED = Tr["дальний бой"], INVTYPE_RANGEDRIGHT = Tr["дальний бой"],
+    INVTYPE_NECK = Tr["шея"], INVTYPE_CLOAK = Tr["спина"], INVTYPE_WRIST = Tr["запястья"], INVTYPE_FINGER = Tr["палец"],
+    INVTYPE_WEAPONOFFHAND = Tr["левая рука"], INVTYPE_SHIELD = Tr["щит"], INVTYPE_HOLDABLE = Tr["левая рука"],
+    INVTYPE_THROWN = Tr["метательное"], INVTYPE_RELIC = Tr["реликвия"], INVTYPE_WAND = Tr["жезл"],
 }
 -- Equipment slots an item of that kind goes to (for "what do you wear there").
 P.INV_SLOTS = {
@@ -50,11 +51,11 @@ local QUALITY = { [3] = 0.5, [4] = 1, [5] = 2 }
 
 -- Answers a player can give, in priority order, and their share of the price.
 P.RESPONSES = {
-    { key = "bis", text = "BiS", long = "Лучший предмет для меня (BiS)", digit = 1 },
-    { key = "ms", text = "MS", long = "Основная роль (MS)", digit = 2 },
-    { key = "up", text = "Ап", long = "Небольшое улучшение", digit = 3 },
-    { key = "os", text = "OS", long = "Вторая роль (OS)", digit = 4 },
-    { key = "pass", text = "Пас", long = "Не нужно", digit = 0 },
+    { key = "bis", text = "BiS", long = Tr["Лучший предмет для меня (BiS)"], digit = 1 },
+    { key = "ms", text = "MS", long = Tr["Основная роль (MS)"], digit = 2 },
+    { key = "up", text = Tr["Ап"], long = Tr["Небольшое улучшение"], digit = 3 },
+    { key = "os", text = "OS", long = Tr["Вторая роль (OS)"], digit = 4 },
+    { key = "pass", text = Tr["Пас"], long = Tr["Не нужно"], digit = 0 },
 }
 P.RESPONSE = {}
 for i, r in ipairs(P.RESPONSES) do
@@ -86,10 +87,10 @@ function P.ValidConfig(d)
 end
 
 function P.SaveConfig(c)
-    if not ns.EPGP.ICan() then return false, "Настройки лута меняют глава и те, кто начисляет EP/GP." end
+    if not ns.EPGP.ICan() then return false, Tr["Настройки лута меняют глава и те, кто начисляет EP/GP."] end
     local d = {}
     for k in pairs(P.DEFAULTS) do d[k] = c[k] end
-    if not P.ValidConfig(d) then return false, "Проверьте числа: проценты 0-200, таймер 10-300 секунд." end
+    if not P.ValidConfig(d) then return false, Tr["Проверьте числа: проценты 0-200, таймер 10-300 секунд."] end
     return ns.Sync.Put(ns.Attendance.CFG, P.CFG_ID, d)
 end
 
@@ -153,12 +154,12 @@ function P.Cost(gp, response, c)
 end
 
 function P.SetPrice(itemID, gp, note)
-    if not ns.EPGP.ICan() then return false, "Цены меняют глава и те, кто начисляет EP/GP." end
+    if not ns.EPGP.ICan() then return false, Tr["Цены меняют глава и те, кто начисляет EP/GP."] end
     itemID = P.ItemID(itemID)
-    if not itemID then return false, "Нужен номер предмета или ссылка на него." end
+    if not itemID then return false, Tr["Нужен номер предмета или ссылка на него."] end
     if gp == nil then return ns.Sync.Delete(P.ITEMS, tostring(itemID)) end
     gp = tonumber(gp)
-    if not gp or gp < 0 or gp > 100000 then return false, "Цена - число от 0 до 100000." end
+    if not gp or gp < 0 or gp > 100000 then return false, Tr["Цена - число от 0 до 100000."] end
     return ns.Sync.Put(P.ITEMS, tostring(itemID), { gp = math.floor(gp + 0.5), n = note ~= "" and note or nil })
 end
 
@@ -171,7 +172,7 @@ end
 
 -- "19019=500 комментарий" per line.
 function P.ExportText()
-    local lines = { "# GuildCrown: свои цены GP. Строка: номер предмета=GP комментарий" }
+    local lines = { Tr["# GuildCrown: свои цены GP. Строка: номер предмета=GP комментарий"] }
     for _, p in ipairs(P.OwnPrices()) do
         lines[#lines + 1] = ("%d=%d%s"):format(p.id, p.gp, p.n and (" " .. p.n) or "")
     end
@@ -180,7 +181,7 @@ end
 
 -- Returns count imported, list of bad line numbers.
 function P.Import(text)
-    if not ns.EPGP.ICan() then return 0, {}, "Цены меняют глава и те, кто начисляет EP/GP." end
+    if not ns.EPGP.ICan() then return 0, {}, Tr["Цены меняют глава и те, кто начисляет EP/GP."] end
     local n, bad, i = 0, {}, 0
     for raw in (tostring(text or "") .. "\n"):gmatch("([^\n]*)\n") do
         i = i + 1

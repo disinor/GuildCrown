@@ -14,20 +14,21 @@
 -- The guild master (rank 0) always has every right.
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local Perms = {}
 ns.Perms = Perms
 
 Perms.LIST = {
-    { key = "statics_manage", label = "Создавать и удалять статики" },
-    { key = "statics_any", label = "Управлять любым статиком" },
-    { key = "events", label = "Создавать события" },
-    { key = "polls", label = "Создавать опросы" },
-    { key = "announce", label = "Объявления и автошёпот" },
-    { key = "recruit", label = "Набор в гильдию" },
-    { key = "stats", label = "Видеть статистику гильдии" },
-    { key = "raids", label = "Проводить рейды" },
-    { key = "epgp", label = "Начислять EP/GP" },
+    { key = "statics_manage", label = Tr["Создавать и удалять статики"] },
+    { key = "statics_any", label = Tr["Управлять любым статиком"] },
+    { key = "events", label = Tr["Создавать события"] },
+    { key = "polls", label = Tr["Создавать опросы"] },
+    { key = "announce", label = Tr["Объявления и автошёпот"] },
+    { key = "recruit", label = Tr["Набор в гильдию"] },
+    { key = "stats", label = Tr["Видеть статистику гильдии"] },
+    { key = "raids", label = Tr["Проводить рейды"] },
+    { key = "epgp", label = Tr["Начислять EP/GP"] },
 }
 Perms.BIT = {}
 for i, p in ipairs(Perms.LIST) do Perms.BIT[p.key] = 2 ^ (i - 1) end
@@ -174,9 +175,9 @@ end
 -- players online. Returns true, or false and a reason to show.
 function Perms.Save(newMasks)
     if not Perms.CanEditTable() then
-        return false, "Изменять права может только глава гильдии."
+        return false, Tr["Изменять права может только глава гильдии."]
     end
-    if not ns.GuildKey() then return false, "Название гильдии пока недоступно. Повторите через минуту." end
+    if not ns.GuildKey() then return false, Tr["Название гильдии пока недоступно. Повторите через минуту."] end
     local numRanks = math.min(MAX_RANKS, ns.Roster.NumRanks())
     local hex, ext = {}, {}
     for r = 0, numRanks - 1 do
@@ -251,7 +252,7 @@ ns.Listen("ROSTER", function()
     reminded = true
     C_Timer.After(30, function()
         if Perms.CanEditTable() and not Perms.Source() then
-            ns.Print("права по рангам ещё не сохранены, действуют права по умолчанию. Откройте Настройки > Права GuildCrown и нажмите «Сохранить права».")
+            ns.Print(Tr["права по рангам ещё не сохранены, действуют права по умолчанию. Откройте Настройки > Права GuildCrown и нажмите «Сохранить права»."])
         end
     end)
 end)

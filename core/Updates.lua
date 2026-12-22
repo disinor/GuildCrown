@@ -5,6 +5,7 @@
 -- The window appears once per version and again after a day, never in combat.
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local U = {}
 ns.Updates = U
@@ -36,11 +37,11 @@ function U.Check()
     GuildCrownDB.updateTold = { ver = ver, at = ns.Now() }
     local cfg = ns.AddonUsers.Config()
     local link = cfg.url ~= ""
-    ns.Notice.Banner("Вышла новая версия GuildCrown",
-        ("У игрока %s версия %s, у вас %s. Обновите аддон.%s"):format(who, ver, ns.VERSION,
-            link and "" or " Архив спросите у согильдийцев."), true,
-        link and { label = "Ссылка", func = function()
-            ns.UI.CopyWindow("Обновление GuildCrown", cfg.url .. "\n\n" .. cfg.text)
+    ns.Notice.Banner(Tr["Вышла новая версия GuildCrown"],
+        (Tr["У игрока %s версия %s, у вас %s. Обновите аддон.%s"]):format(who, ver, ns.VERSION,
+            link and "" or Tr[" Архив спросите у согильдийцев."]), true,
+        link and { label = Tr["Ссылка"], func = function()
+            ns.UI.CopyWindow(Tr["Обновление GuildCrown"], cfg.url .. "\n\n" .. cfg.text)
         end } or nil)
 end
 

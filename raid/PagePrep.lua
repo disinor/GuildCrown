@@ -1,6 +1,7 @@
 -- GuildCrown: the "Подготовка" tab of the Рейды page — who is ready for the raid.
 
 local _, ns = ...
+local Tr = ns.Tr
 local UI = ns.UI
 local C = UI.C
 local Text = UI.Text
@@ -20,14 +21,14 @@ local function Status(text, good)
 end
 
 local STATE = {
-    ok = Colored("есть", C.green), missing = Colored("нет", C.red), unknown = Colored("?", C.faint),
+    ok = Colored(Tr["есть"], C.green), missing = Colored(Tr["нет"], C.red), unknown = Colored("?", C.faint),
 }
 
 -- A requirement cell; when not required, just what is seen.
 local function Cell(state, have)
     if state then return STATE[state] end
     if have == nil then return Colored("-", C.faint) end
-    return have and Colored("есть", C.dim) or Colored("-", C.faint)
+    return have and Colored(Tr["есть"], C.dim) or Colored("-", C.faint)
 end
 
 local function CanStart()
@@ -40,14 +41,14 @@ end
 ---------------------------------------------------------------------------
 
 local COLS = {
-    { key = "name", text = "Игрок", x = 8, w = 170 },
-    { key = "ench", text = "Чары", x = 180, w = 60, help = "ENCH" },
-    { key = "flask", text = "Фласка", x = 244, w = 60, help = "FLASK" },
-    { key = "elixirs", text = "Эликсиры", x = 306, w = 70, help = "ELIXIR" },
-    { key = "food", text = "Еда", x = 380, w = 46, help = "FOOD" },
-    { key = "world", text = "Мир. бафы", x = 430, w = 70, help = "WORLD" },
-    { key = "bags", text = "В сумках", x = 504, w = 160, help = "BAGS" },
-    { key = "from", text = "Данные", x = 668, w = 96, help = "SOURCE" },
+    { key = "name", text = Tr["Игрок"], x = 8, w = 170 },
+    { key = "ench", text = Tr["Чары"], x = 180, w = 60, help = "ENCH" },
+    { key = "flask", text = Tr["Фласка"], x = 244, w = 60, help = "FLASK" },
+    { key = "elixirs", text = Tr["Эликсиры"], x = 306, w = 70, help = "ELIXIR" },
+    { key = "food", text = Tr["Еда"], x = 380, w = 46, help = "FOOD" },
+    { key = "world", text = Tr["Мир. бафы"], x = 430, w = 70, help = "WORLD" },
+    { key = "bags", text = Tr["В сумках"], x = 504, w = 160, help = "BAGS" },
+    { key = "from", text = Tr["Данные"], x = 668, w = 96, help = "SOURCE" },
 }
 
 local function FillRow(row, item)
@@ -78,10 +79,10 @@ local function FillRow(row, item)
         local function Add(n, word)
             parts[#parts + 1] = n > 0 and (word .. " " .. n) or Colored(word .. " 0", C.faint)
         end
-        Add(b.flask, "фл")
-        Add(b.elixir, "эл")
-        Add(b.potion, "зел")
-        Add(b.food, "еда")
+        Add(b.flask, Tr["фл"])
+        Add(b.elixir, Tr["эл"])
+        Add(b.potion, Tr["зел"])
+        Add(b.food, Tr["еда"])
         c.bags:SetText(table.concat(parts, "  "))
     else
         c.bags:SetText(Colored("?", C.faint))
@@ -91,23 +92,23 @@ local function FillRow(row, item)
     if f and f.inspect and f.inspect.err and not f.gear then
         from = Colored(f.inspect.err, C.red)
     elseif r.from == "inspect" then
-        from = "осмотр " .. date("%H:%M", f.gearAt)
+        from = Tr["осмотр "] .. date("%H:%M", f.gearAt)
     elseif r.from == "self" then
-        from = Colored("аддон ", C.dim) .. date("%H:%M", f.gearAt)
+        from = Colored(Tr["аддон "], C.dim) .. date("%H:%M", f.gearAt)
     elseif item.queued then
-        from = Colored("в очереди", C.dim)
+        from = Colored(Tr["в очереди"], C.dim)
     else
-        from = Colored("нет данных", C.faint)
+        from = Colored(Tr["нет данных"], C.faint)
     end
     c.from:SetText(from)
 end
 
 local ENCH_STATE = {
-    ok = function(e) return Colored(e.name or "есть", C.green) end,
-    missing = function() return Colored("нет чары", C.red) end,
-    unknown = function() return Colored("не известно", C.faint) end,
-    empty = function() return Colored("слот пуст", C.dim) end,
-    na = function() return Colored("не зачаровывается", C.dim) end,
+    ok = function(e) return Colored(e.name or Tr["есть"], C.green) end,
+    missing = function() return Colored(Tr["нет чары"], C.red) end,
+    unknown = function() return Colored(Tr["не известно"], C.faint) end,
+    empty = function() return Colored(Tr["слот пуст"], C.dim) end,
+    na = function() return Colored(Tr["не зачаровывается"], C.dim) end,
 }
 
 local function RowTip(self)
@@ -121,20 +122,20 @@ local function RowTip(self)
     local k = r.kinds
     if k then
         lines[#lines + 1] = " "
-        lines[#lines + 1] = "Фласка: " .. (k.flask or "нет")
-        lines[#lines + 1] = "Эликсиры: " .. (#k.elixirs > 0 and table.concat(k.elixirs, ", ") or "нет")
-        lines[#lines + 1] = "Еда: " .. (k.food or "нет")
-        if #k.scrolls > 0 then lines[#lines + 1] = "Свитки: " .. table.concat(k.scrolls, ", ") end
-        if #k.world > 0 then lines[#lines + 1] = "Мировые бафы: " .. table.concat(k.world, ", ") end
+        lines[#lines + 1] = Tr["Фласка: "] .. (k.flask or Tr["нет"])
+        lines[#lines + 1] = Tr["Эликсиры: "] .. (#k.elixirs > 0 and table.concat(k.elixirs, ", ") or Tr["нет"])
+        lines[#lines + 1] = Tr["Еда: "] .. (k.food or Tr["нет"])
+        if #k.scrolls > 0 then lines[#lines + 1] = Tr["Свитки: "] .. table.concat(k.scrolls, ", ") end
+        if #k.world > 0 then lines[#lines + 1] = Tr["Мировые бафы: "] .. table.concat(k.world, ", ") end
     else
-        lines[#lines + 1] = "Бафы не видно: игрок далеко или не в сети."
+        lines[#lines + 1] = Tr["Бафы не видно: игрок далеко или не в сети."]
     end
     local b = r.bags
     if b then
-        lines[#lines + 1] = ("В сумках: фласок %d, эликсиров %d, зелий %d, еды %d, свитков %d"):format(
+        lines[#lines + 1] = (Tr["В сумках: фласок %d, эликсиров %d, зелий %d, еды %d, свитков %d"]):format(
             b.flask, b.elixir, b.potion, b.food, b.scroll)
     end
-    if r.from == "self" then lines[#lines + 1] = Colored("Чары со слов аддона игрока. Правый клик: осмотреть самому.", C.dim) end
+    if r.from == "self" then lines[#lines + 1] = Colored(Tr["Чары со слов аддона игрока. Правый клик: осмотреть самому."], C.dim) end
     return table.concat(lines, "\n")
 end
 
@@ -159,22 +160,22 @@ function v.Refresh()
     v.empty:SetShown(#items <= 1 and not IsInGroup())
     local queueText = ""
     if q.paused and (q.queued > 0 or q.pending) then
-        queueText = ("  Осмотр на паузе: %s."):format(q.paused)
+        queueText = (Tr["  Осмотр на паузе: %s."]):format(q.paused)
     elseif q.pending or q.queued > 0 then
-        queueText = ("  Осматриваю: %s, в очереди %d."):format(q.pending or "-", q.queued)
+        queueText = (Tr["  Осматриваю: %s, в очереди %d."]):format(q.pending or "-", q.queued)
     end
-    v.summary:SetText(("Готовы %d из %d. Есть неизвестное: %d.%s"):format(ready, #items, unknown, queueText))
+    v.summary:SetText((Tr["Готовы %d из %d. Есть неизвестное: %d.%s"]):format(ready, #items, unknown, queueText))
     v.start:SetShown(CanStart())
     v.report:SetShown(CanStart() and IsInGroup())
     v.reqBtn:SetShown(true)
     local c = Prep.Config()
     local slots = {}
     for _, s in ipairs(c.slots) do slots[#slots + 1] = ns.Lower(Prep.SLOT_NAME[s]) end
-    local req = { "чары: " .. (#slots > 0 and table.concat(slots, ", ") or "не нужны") }
-    if c.flask then req[#req + 1] = "фласка" end
-    if c.elixirs > 0 then req[#req + 1] = "эликсиров " .. c.elixirs end
-    if c.food then req[#req + 1] = "еда" end
-    v.req:SetText("Требования: " .. table.concat(req, "; ") .. ".")
+    local req = { Tr["чары: "] .. (#slots > 0 and table.concat(slots, ", ") or Tr["не нужны"]) }
+    if c.flask then req[#req + 1] = Tr["фласка"] end
+    if c.elixirs > 0 then req[#req + 1] = Tr["эликсиров "] .. c.elixirs end
+    if c.food then req[#req + 1] = Tr["еда"] end
+    v.req:SetText(Tr["Требования: "] .. table.concat(req, "; ") .. ".")
 end
 
 ---------------------------------------------------------------------------
@@ -186,12 +187,12 @@ local function BuildReq(parent)
     f:SetPoint("TOP", 0, -50)
     f:SetFrameLevel(parent:GetFrameLevel() + 40)
     f:EnableMouse(true)
-    UI.PanelHeader(f, "gear", "Требования к рейду")
+    UI.PanelHeader(f, "gear", Tr["Требования к рейду"])
     local c = {}
     local checks = {}
     local hint = Text(f, 12, C.dim)
     hint:SetPoint("TOPLEFT", 16, -46)
-    hint:SetText("Какие вещи должны быть зачарованы:")
+    hint:SetText(Tr["Какие вещи должны быть зачарованы:"])
     for i, s in ipairs(Prep.SLOTS) do
         local col, rowN = (i - 1) % 3, math.floor((i - 1) / 3)
         local ch = UI.Check(f, 20)
@@ -206,15 +207,15 @@ local function BuildReq(parent)
     flask:SetPoint("TOPLEFT", 16, y)
     local ft = Text(f, 13, C.text)
     ft:SetPoint("LEFT", flask, "RIGHT", 6, 0)
-    ft:SetText("Фласка")
+    ft:SetText(Tr["Фласка"])
     local food = UI.Check(f, 20, function(on) c.food = on end)
     food:SetPoint("TOPLEFT", 161, y)
     local fdt = Text(f, 13, C.text)
     fdt:SetPoint("LEFT", food, "RIGHT", 6, 0)
-    fdt:SetText("Еда (сытость)")
+    fdt:SetText(Tr["Еда (сытость)"])
     local et = Text(f, 13, C.text)
     et:SetPoint("TOPLEFT", 16, y - 38)
-    et:SetText("Эликсиров не меньше")
+    et:SetText(Tr["Эликсиров не меньше"])
     local elix = UI.EditBox(f, 60, 24, "0")
     elix:SetPoint("LEFT", et, "RIGHT", 10, 0)
     elix:SetMaxLetters(2)
@@ -225,16 +226,16 @@ local function BuildReq(parent)
     note:SetPoint("RIGHT", -16, 0)
     note:SetJustifyH("LEFT")
     note:SetWordWrap(true)
-    note:SetText("Фласка засчитывается вместо эликсиров. Мировые бафы показываются, но не требуются.")
+    note:SetText(Tr["Фласка засчитывается вместо эликсиров. Мировые бафы показываются, но не требуются."])
     f.status = Text(f, 12, C.red)
     f.status:SetPoint("BOTTOMLEFT", 16, 50)
-    local save = UI.Button(f, 150, 28, "Сохранить", "green", "check")
+    local save = UI.Button(f, 150, 28, Tr["Сохранить"], "green", "check")
     save:SetPoint("BOTTOMLEFT", 16, 14)
     f.save = save
     save:SetScript("OnClick", function()
         local n = tonumber(elix:GetText() ~= "" and elix:GetText() or "0")
         if not n or n < 0 or n > 10 then
-            f.status:SetText("Эликсиров - число от 0 до 10.")
+            f.status:SetText(Tr["Эликсиров - число от 0 до 10."])
             return
         end
         c.elixirs = n
@@ -243,12 +244,12 @@ local function BuildReq(parent)
             if checks[s.id].checked then c.slots[#c.slots + 1] = s.id end
         end
         local ok, err = Prep.SaveConfig(c)
-        if not ok then f.status:SetText(err or "Не получилось.") return end
+        if not ok then f.status:SetText(err or Tr["Не получилось."]) return end
         f:Hide()
-        Status("Требования сохранены и разосланы гильдии.", true)
+        Status(Tr["Требования сохранены и разосланы гильдии."], true)
         v.Refresh()
     end)
-    local close = UI.Button(f, 120, 28, "Закрыть", "dark", "close")
+    local close = UI.Button(f, 120, 28, Tr["Закрыть"], "dark", "close")
     close:SetPoint("BOTTOMRIGHT", -16, 14)
     close:SetScript("OnClick", function() f:Hide() end)
     function f:Open()
@@ -267,7 +268,7 @@ local function BuildReq(parent)
         elix:SetText(tostring(c.elixirs))
         elix:EnableMouse(can)
         save:SetShown(can)
-        f.status:SetText(can and "" or "Менять требования могут глава и те, кто проводит рейды.")
+        f.status:SetText(can and "" or Tr["Менять требования могут глава и те, кто проводит рейды."])
         f:Show()
     end
     f:Hide()
@@ -283,38 +284,38 @@ ns.RaidTabs.prep = {
         local w, h = page:GetWidth(), page:GetHeight()
         local panel = UI.Panel(page, w, h - 38)
         panel:SetPoint("TOPLEFT", 0, -38)
-        v.start = UI.Button(panel, 170, 26, "Проверить рейд", "gold", "search", C.gold)
+        v.start = UI.Button(panel, 170, 26, Tr["Проверить рейд"], "gold", "search", C.gold)
         v.start:SetPoint("TOPLEFT", 10, -8)
         v.start:SetScript("OnClick", function()
             if not IsInGroup() then
                 Prep.ReadSelf()
                 Prep.UpdateBuffs()
-                Status("Вы не в группе: проверены только вы.", true)
+                Status(Tr["Вы не в группе: проверены только вы."], true)
             else
                 Prep.Start()
-                Status("Спросил аддоны игроков, остальных осмотрю по очереди. Держитесь рядом с рейдом.", true)
+                Status(Tr["Спросил аддоны игроков, остальных осмотрю по очереди. Держитесь рядом с рейдом."], true)
             end
             v.Refresh()
         end)
-        UI.Tooltip(v.start, "Проверить рейд", "Игроки с аддоном сами пришлют свои чары и запасы. "
-            .. "Остальных аддон осмотрит по одному (нужно быть рядом, не в бою). Бафы видно у всех, кто рядом.")
-        v.reqBtn = UI.Button(panel, 130, 26, "Требования", "dark", "gear")
+        UI.Tooltip(v.start, Tr["Проверить рейд"], Tr["Игроки с аддоном сами пришлют свои чары и запасы. "]
+            .. Tr["Остальных аддон осмотрит по одному (нужно быть рядом, не в бою). Бафы видно у всех, кто рядом."])
+        v.reqBtn = UI.Button(panel, 130, 26, Tr["Требования"], "dark", "gear")
         v.reqBtn:SetPoint("LEFT", v.start, "RIGHT", 6, 0)
         v.reqBtn:SetScript("OnClick", function() v.reqFrame:Open() end)
-        v.report = UI.Button(panel, 140, 26, "В чат рейда", "dark", "megaphone")
+        v.report = UI.Button(panel, 140, 26, Tr["В чат рейда"], "dark", "megaphone")
         v.report:SetPoint("TOPRIGHT", -10, -8)
         v.report:SetScript("OnClick", function()
             local lines = Prep.ReportLines()
             if #lines == 0 then
-                Status("Писать нечего: у всех всё есть (или не известно).", true)
+                Status(Tr["Писать нечего: у всех всё есть (или не известно)."], true)
                 return
             end
-            UI.Confirm(("Написать в чат рейда, чего не хватает (%d строк)?"):format(#lines), "Написать", function()
+            UI.Confirm((Tr["Написать в чат рейда, чего не хватает (%d строк)?"]):format(#lines), Tr["Написать"], function()
                 local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
                 local chan = IsInRaid() and "RAID" or "PARTY"
-                pcall(send, "[GuildCrown] Подготовка к рейду, чего не хватает:", chan)
+                pcall(send, Tr["[GuildCrown] Подготовка к рейду, чего не хватает:"], chan)
                 for i = 1, math.min(#lines, 15) do pcall(send, ns.FitChat(lines[i]), chan) end
-                Status("Написал в чат.", true)
+                Status(Tr["Написал в чат."], true)
             end)
         end)
         v.summary = Text(panel, 12, C.text)
@@ -348,9 +349,9 @@ ns.RaidTabs.prep = {
             row:SetScript("OnClick", function(self, button)
                 if button ~= "RightButton" or not self.item then return end
                 local name = self.item.name
-                UI.ContextMenu(name, { { text = "Осмотреть снова", func = function()
+                UI.ContextMenu(name, { { text = Tr["Осмотреть снова"], func = function()
                     Prep.Enqueue(name, true)
-                    Status("Поставил в очередь на осмотр: " .. name .. ".", true)
+                    Status(Tr["Поставил в очередь на осмотр: "] .. name .. ".", true)
                     v.Refresh()
                 end } })
             end)
@@ -358,7 +359,7 @@ ns.RaidTabs.prep = {
         end, FillRow)
         v.list:SetPoint("TOPLEFT", 4, -102)
         v.list:SetPoint("RIGHT", -4, 0)
-        v.empty = UI.EmptyText(panel, "Соберите группу или рейд и нажмите «Проверить рейд».", -140)
+        v.empty = UI.EmptyText(panel, Tr["Соберите группу или рейд и нажмите «Проверить рейд»."], -140)
         v.status = Text(panel, 12, C.green)
         v.status:SetPoint("BOTTOMLEFT", 12, 10)
         v.status:SetPoint("RIGHT", -12, 0)

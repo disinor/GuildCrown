@@ -8,6 +8,7 @@
 -- The report after the raid adds bosses, loot and EP/GP.
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local Rep = {}
 ns.RaidReport = Rep
@@ -56,7 +57,7 @@ function Rep.HasPlan(d)
     return next(Rep.Plan(d)) ~= nil
 end
 
-Rep.PLAN_TEXT = { S = "в составе", Y = "записался", L = "обещал опоздать", N = "отказался" }
+Rep.PLAN_TEXT = { S = Tr["в составе"], Y = Tr["записался"], L = Tr["обещал опоздать"], N = Tr["отказался"] }
 
 -- Plan against fact.
 -- rows: { name, plan, came, cat } where cat is
@@ -110,7 +111,7 @@ Rep.Names = Names
 function Rep.PlanLine(d)
     local rows, n = Rep.PlanFact(d)
     if #rows == 0 then return nil end
-    return ("План %d: пришли %d, предупредили %d, без предупреждения %d, вне плана %d"):format(
+    return (Tr["План %d: пришли %d, предупредили %d, без предупреждения %d, вне плана %d"]):format(
         n.expected, n.ok, n.warned, n.silent, n.extra)
 end
 
@@ -176,21 +177,21 @@ function Rep.Text(id)
     local lines = { ns.RaidHistory.RaidText(d), "" }
     local rows, n = Rep.PlanFact(d)
     if #rows > 0 then
-        lines[#lines + 1] = ("План и факт: ждали %d, пришли %d, предупредили %d, без предупреждения %d, вне плана %d.")
+        lines[#lines + 1] = (Tr["План и факт: ждали %d, пришли %d, предупредили %d, без предупреждения %d, вне плана %d."])
             :format(n.expected, n.ok, n.warned, n.silent, n.extra)
         local function List(title, cat)
             local names = Names(rows, cat)
             if #names > 0 then lines[#lines + 1] = title .. ": " .. table.concat(names, ", ") end
         end
-        List("Не пришли без предупреждения", "silent")
-        List("Предупредили", "warned")
-        List("Резерв или уважительно", "excused")
-        List("Пришли вне плана", "extra")
+        List(Tr["Не пришли без предупреждения"], "silent")
+        List(Tr["Предупредили"], "warned")
+        List(Tr["Резерв или уважительно"], "excused")
+        List(Tr["Пришли вне плана"], "extra")
         lines[#lines + 1] = ""
     end
     local loot = Rep.Loot(id)
     if #loot > 0 then
-        lines[#lines + 1] = "Лут:"
+        lines[#lines + 1] = Tr["Лут:"]
         for _, l in ipairs(loot) do
             lines[#lines + 1] = ("  %s - %s%s%s"):format(l.item, l.name, l.gp > 0 and (", " .. ns.EPGP.Num(l.gp) .. " GP") or "",
                 l.boss and (" (" .. l.boss .. ")") or "")
@@ -199,7 +200,7 @@ function Rep.Text(id)
     end
     local ep, epN, gp = Rep.Points(id)
     if ep > 0 or gp > 0 then
-        lines[#lines + 1] = ("Очки: EP %s (%d игрокам), GP %s."):format(ns.EPGP.Num(ep), epN, ns.EPGP.Num(gp))
+        lines[#lines + 1] = (Tr["Очки: EP %s (%d игрокам), GP %s."]):format(ns.EPGP.Num(ep), epN, ns.EPGP.Num(gp))
     end
     return table.concat(lines, "\n")
 end
@@ -210,27 +211,27 @@ function Rep.ChatLines(id)
     if not d then return {} end
     local out = {}
     local kills, wipes = Kills(d)
-    out[1] = ("[GuildCrown] Рейд «%s»: %s - %s, %s. Боссов убито: %d%s."):format(d.n,
+    out[1] = (Tr["[GuildCrown] Рейд «%s»: %s - %s, %s. Боссов убито: %d%s."]):format(d.n,
         date("%H:%M", d.t0 or d.ps), date("%H:%M", d.t1 or ns.Now()), Dur(ns.Raids.Duration(d)), kills,
-        wipes > 0 and (", вайпов: " .. wipes) or "")
+        wipes > 0 and (Tr[", вайпов: "] .. wipes) or "")
     local rows, n = Rep.PlanFact(d)
     if #rows > 0 then
-        local line = ("По плану пришли %d из %d"):format(n.ok, n.expected)
-        if n.warned > 0 then line = line .. (", предупредили %d"):format(n.warned) end
+        local line = (Tr["По плану пришли %d из %d"]):format(n.ok, n.expected)
+        if n.warned > 0 then line = line .. (Tr[", предупредили %d"]):format(n.warned) end
         local silent = Names(rows, "silent")
-        if #silent > 0 then line = line .. ". Не пришли без предупреждения: " .. table.concat(silent, ", ") end
+        if #silent > 0 then line = line .. Tr[". Не пришли без предупреждения: "] .. table.concat(silent, ", ") end
         out[#out + 1] = line .. "."
     else
         local came = 0
         for name in pairs(d.p) do if ns.Raids.Presence(d, name) > 0 then came = came + 1 end end
-        out[#out + 1] = ("Участников: %d."):format(came)
+        out[#out + 1] = (Tr["Участников: %d."]):format(came)
     end
     local loot = Rep.Loot(id)
     local ep, epN = Rep.Points(id)
     if #loot > 0 or ep > 0 then
         local parts = {}
-        if #loot > 0 then parts[#parts + 1] = ("Роздано предметов: %d"):format(#loot) end
-        if ep > 0 then parts[#parts + 1] = ("EP начислены %d игрокам"):format(epN) end
+        if #loot > 0 then parts[#parts + 1] = (Tr["Роздано предметов: %d"]):format(#loot) end
+        if ep > 0 then parts[#parts + 1] = (Tr["EP начислены %d игрокам"]):format(epN) end
         out[#out + 1] = table.concat(parts, ", ") .. "."
     end
     for i, l in ipairs(out) do out[i] = ns.FitChat(l) end
@@ -243,9 +244,9 @@ end
 
 function Rep.CreateEvent(id)
     local d = ns.Raids.Get(id)
-    if not d then return false, "Рейд не найден." end
-    if not ns.Raids.CanRun(d) then return false, "Это может только лидер рейда." end
-    if d.ev and ns.Events.Get(d.ev) then return false, "У рейда уже есть событие." end
+    if not d then return false, Tr["Рейд не найден."] end
+    if not ns.Raids.CanRun(d) then return false, Tr["Это может только лидер рейда."] end
+    if d.ev and ns.Events.Get(d.ev) then return false, Tr["У рейда уже есть событие."] end
     local aud = d.s and ns.Statics.Get(d.s) and { k = "static", s = d.s } or { k = "all" }
     local ok, err, ev = ns.Events.Save(nil, { title = d.n, kind = "raid", at = d.ps, note = d.note or "", aud = aud })
     if not ok then return false, err end

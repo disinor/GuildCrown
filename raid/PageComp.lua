@@ -2,6 +2,7 @@
 -- roles, classes, what is missing against a static, the eight raid groups.
 
 local _, ns = ...
+local Tr = ns.Tr
 local UI = ns.UI
 local C = UI.C
 local Text = UI.Text
@@ -20,7 +21,7 @@ local function Status(text, good)
     v.status:SetTextColor(UI.Unpack(good and C.green or C.red))
 end
 
-local ROLE_SHORT = { T = "Т", H = "Л", D = "Б" }
+local ROLE_SHORT = { T = Tr["Т"], H = Tr["Л"], D = Tr["Б"] }
 local ROLE_COLOR = { T = { 0.45, 0.65, 1 }, H = { 0.4, 0.9, 0.4 }, D = { 0.95, 0.55, 0.45 } }
 
 ---------------------------------------------------------------------------
@@ -50,7 +51,7 @@ local function ClickMember(m, button)
                 v.Refresh()
             end }
         end
-        items[#items + 1] = { text = "Роль как в статике / игре", func = function()
+        items[#items + 1] = { text = Tr["Роль как в статике / игре"], func = function()
             Comp.SetRole(m.name, nil)
             v.Refresh()
         end }
@@ -91,10 +92,10 @@ local function BuildGroup(parent, g)
     head:SetHeight(22)
     head.text = Text(head, 12, C.gold)
     head.text:SetPoint("LEFT", 8, 0)
-    head.text:SetText("Группа " .. g)
+    head.text:SetText(Tr["Группа "] .. g)
     head:SetScript("OnClick", function() ClickGroup(g) end)
     box.head = head
-    UI.Tooltip(head, "Группа " .. g, "Выберите игрока, потом нажмите сюда: он перейдёт в эту группу.")
+    UI.Tooltip(head, Tr["Группа "] .. g, Tr["Выберите игрока, потом нажмите сюда: он перейдёт в эту группу."])
     box.slots = {}
     for k = 1, 5 do
         local s = CreateFrame("Button", nil, box)
@@ -115,9 +116,9 @@ local function BuildGroup(parent, g)
         s:SetScript("OnClick", function(self, button) ClickMember(self.m, button) end)
         UI.Tooltip(s, function(self) return self.m and self.m.name end, function(self)
             local m = self.m
-            if not m then return "Свободное место. Выберите игрока, потом нажмите на заголовок группы." end
-            return ("%s, %s (роль: %s)%s\nКлик: выбрать, потом клик по игроку в другой группе - поменять местами.\nПравый клик: роль.")
-                :format(Comp.ROLE_TEXT[m.role], Comp.ClassName(m.class or ""), m.roleFrom, m.online and "" or ", не в сети")
+            if not m then return Tr["Свободное место. Выберите игрока, потом нажмите на заголовок группы."] end
+            return (Tr["%s, %s (роль: %s)%s\nКлик: выбрать, потом клик по игроку в другой группе - поменять местами.\nПравый клик: роль."])
+                :format(Comp.ROLE_TEXT[m.role], Comp.ClassName(m.class or ""), m.roleFrom, m.online and "" or Tr[", не в сети"])
         end)
         box.slots[k] = s
     end
@@ -162,16 +163,16 @@ function v.Refresh()
         v.static = Comp.ActiveStatic()
         v.picked = false
     end
-    local items = { { value = "", text = "Без статика" } }
+    local items = { { value = "", text = Tr["Без статика"] } }
     for _, it in ipairs(ns.Statics.List()) do items[#items + 1] = { value = it.id, text = it.d.name } end
     v.staticDrop:SetItems(items)
     v.staticDrop:SetValue(v.static or "")
     local st = v.static and ns.Statics.Get(v.static)
     v.members = Comp.Members(st)
     local c = Comp.Counts(v.members)
-    v.roles:SetText(("%s %d   %s %d   %s %d   Всего %d"):format(
-        Colored("Танки", ROLE_COLOR.T), c.roles.T, Colored("Лекари", ROLE_COLOR.H), c.roles.H,
-        Colored("Бойцы", ROLE_COLOR.D), c.roles.D, c.total))
+    v.roles:SetText((Tr["%s %d   %s %d   %s %d   Всего %d"]):format(
+        Colored(Tr["Танки"], ROLE_COLOR.T), c.roles.T, Colored(Tr["Лекари"], ROLE_COLOR.H), c.roles.H,
+        Colored(Tr["Бойцы"], ROLE_COLOR.D), c.roles.D, c.total))
     local cls = {}
     for _, file in ipairs(Comp.CLASSES) do
         if c.classes[file] then
@@ -181,19 +182,19 @@ function v.Refresh()
     v.classes:SetText(#cls > 0 and table.concat(cls, "   ") or "")
     local warn, extra, absent = Comp.Warnings(v.members, st)
     if not st then
-        v.warn:SetText(Colored("Выберите статик, чтобы сравнить рейд с его составом.", C.dim))
+        v.warn:SetText(Colored(Tr["Выберите статик, чтобы сравнить рейд с его составом."], C.dim))
     elseif #warn == 0 then
-        v.warn:SetText(Colored("Состав статика «" .. st.name .. "» собран.", C.green))
+        v.warn:SetText(Colored(Tr["Состав статика «"] .. st.name .. Tr["» собран."], C.green))
     else
-        v.warn:SetText(Colored("Не хватает: " .. table.concat(warn, " "), C.red))
+        v.warn:SetText(Colored(Tr["Не хватает: "] .. table.concat(warn, " "), C.red))
     end
     local lines = {}
-    if #absent > 0 then lines[#lines + 1] = "Из статика нет в рейде: " .. table.concat(absent, ", ") .. "." end
-    if #extra > 0 then lines[#lines + 1] = "В рейде, но не в статике: " .. table.concat(extra, ", ") .. "." end
+    if #absent > 0 then lines[#lines + 1] = Tr["Из статика нет в рейде: "] .. table.concat(absent, ", ") .. "." end
+    if #extra > 0 then lines[#lines + 1] = Tr["В рейде, но не в статике: "] .. table.concat(extra, ", ") .. "." end
     v.note:SetText(table.concat(lines, "  "))
     v.arrange:SetShown(IsInRaid() and st ~= nil)
-    v.hint:SetText(v.selected and ("Выбран: " .. v.selected.name .. ". Нажмите на игрока в другой группе или на заголовок группы.")
-        or (IsInRaid() and "Клик по игроку - выбрать, затем клик по другой группе. Правый клик - роль." or "Группы появятся, когда вы в рейде."))
+    v.hint:SetText(v.selected and (Tr["Выбран: "] .. v.selected.name .. Tr[". Нажмите на игрока в другой группе или на заголовок группы."])
+        or (IsInRaid() and Tr["Клик по игроку - выбрать, затем клик по другой группе. Правый клик - роль."] or Tr["Группы появятся, когда вы в рейде."]))
     FillGroups()
 end
 
@@ -208,22 +209,22 @@ ns.RaidTabs.comp = {
         panel:SetPoint("TOPLEFT", 0, -38)
         local sl = Text(panel, 12, C.dim)
         sl:SetPoint("TOPLEFT", 12, -14)
-        sl:SetText("Сравнить со статиком")
+        sl:SetText(Tr["Сравнить со статиком"])
         v.staticDrop = UI.Dropdown(panel, 220, 26, function(val)
             v.static = val ~= "" and val or nil
             v.picked = true
             v.Refresh()
         end)
         v.staticDrop:SetPoint("LEFT", sl, "RIGHT", 10, 0)
-        UI.Tooltip(v.staticDrop, "Статик", "Сколько нужно игроков, танков и лекарей и кто в составе - берётся из статика. "
-            .. "По умолчанию - статик идущего рейда.")
-        v.arrange = UI.Button(panel, 200, 26, "Расставить по статику", "gold", "swords", C.gold)
+        UI.Tooltip(v.staticDrop, Tr["Статик"], Tr["Сколько нужно игроков, танков и лекарей и кто в составе - берётся из статика. "]
+            .. Tr["По умолчанию - статик идущего рейда."])
+        v.arrange = UI.Button(panel, 200, 26, Tr["Расставить по статику"], "gold", "swords", C.gold)
         v.arrange:SetPoint("TOPRIGHT", -10, -8)
         v.arrange:SetScript("OnClick", function()
             local ok, err = ns.Statics.ArrangeRaid(v.static)
-            if ok then Status("Расставляю игроков по группам статика.", true) else Status(err) end
+            if ok then Status(Tr["Расставляю игроков по группам статика."], true) else Status(err) end
         end)
-        UI.Tooltip(v.arrange, "Расставить по статику", "Переносит игроков по группам так, как они стоят в выбранном статике.")
+        UI.Tooltip(v.arrange, Tr["Расставить по статику"], Tr["Переносит игроков по группам так, как они стоят в выбранном статике."])
         v.roles = Text(panel, 13, C.text)
         v.roles:SetPoint("TOPLEFT", 12, -44)
         v.classes = Text(panel, 12, C.text)

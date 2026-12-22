@@ -13,6 +13,7 @@
 -- guild master or a player with the right «Проводить рейды».
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local A = {}
 ns.Attendance = A
@@ -26,8 +27,8 @@ A.DEFAULTS = {
     excused = true, -- an excused absence leaves the raid out of the player's count
 }
 A.PERIODS = {
-    { days = 7, text = "7 дней" }, { days = 30, text = "30 дней" }, { days = 60, text = "60 дней" },
-    { days = 90, text = "90 дней" }, { days = 0, text = "Всё время" },
+    { days = 7, text = Tr["7 дней"] }, { days = 30, text = Tr["30 дней"] }, { days = 60, text = Tr["60 дней"] },
+    { days = 90, text = Tr["90 дней"] }, { days = 0, text = Tr["Всё время"] },
 }
 
 ns.Sync.Register(A.CFG, {
@@ -71,7 +72,7 @@ function A.CanEditRules()
 end
 
 function A.SaveRules(r)
-    if not A.CanEditRules() then return false, "Правила меняют глава гильдии и те, кто проводит рейды." end
+    if not A.CanEditRules() then return false, Tr["Правила меняют глава гильдии и те, кто проводит рейды."] end
     return ns.Sync.Put(A.CFG, "att", {
         share = math.floor(r.share), late = math.floor(r.late), early = math.floor(r.early),
         bench = r.bench and true or false, excused = r.excused and true or false,

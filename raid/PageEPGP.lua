@@ -2,6 +2,7 @@
 -- awards, decay, alts and settings.
 
 local _, ns = ...
+local Tr = ns.Tr
 local UI = ns.UI
 local C = UI.C
 local Text = UI.Text
@@ -21,7 +22,7 @@ local function Status(text, good)
 end
 
 local function Result(ok, err, okText)
-    if ok then Status(okText or "", true) else Status(err or "Не получилось.") end
+    if ok then Status(okText or "", true) else Status(err or Tr["Не получилось."]) end
     v.Refresh()
 end
 
@@ -86,7 +87,7 @@ local function FillRow(row, r)
     row.pick:SetShown(E.ICan())
     row.pick:SetChecked(v.picked[r.name] and true or false)
     row.rank:SetText(r.below and "-" or r.pos)
-    row.name:SetText(r.name .. (#r.alts > 0 and Colored("  +" .. #r.alts .. " альт.", C.faint) or ""))
+    row.name:SetText(r.name .. (#r.alts > 0 and Colored("  +" .. #r.alts .. Tr[" альт."], C.faint) or ""))
     row.name:SetTextColor(UI.Unpack(m and UI.ClassColor(m.classFile) or C.dim))
     row.ep:SetText(E.Num(r.ep))
     row.gp:SetText(E.Num(r.gp))
@@ -124,10 +125,10 @@ local function MakeRow(row)
         local r = self.r
         if not r then return nil end
         local c = E.Config()
-        local lines = { ("EP %s, GP %s (с базой %s), PR %.3f"):format(E.Num(r.ep), E.Num(r.gp), E.Num(r.gp + c.base), r.pr) }
-        if r.below then lines[#lines + 1] = ("EP ниже минимума (%d): в очереди на лут после остальных."):format(c.minEP) end
-        if #r.alts > 0 then lines[#lines + 1] = "Альты: " .. table.concat(r.alts, ", ") end
-        lines[#lines + 1] = "Клик: история очков игрока."
+        local lines = { (Tr["EP %s, GP %s (с базой %s), PR %.3f"]):format(E.Num(r.ep), E.Num(r.gp), E.Num(r.gp + c.base), r.pr) }
+        if r.below then lines[#lines + 1] = (Tr["EP ниже минимума (%d): в очереди на лут после остальных."]):format(c.minEP) end
+        if #r.alts > 0 then lines[#lines + 1] = Tr["Альты: "] .. table.concat(r.alts, ", ") end
+        lines[#lines + 1] = Tr["Клик: история очков игрока."]
         return table.concat(lines, "\n")
     end)
 end
@@ -142,7 +143,7 @@ local function FillOp(row, op)
     local undone = E.Undone(op.id)
     row.when:SetText(date("%d.%m %H:%M", d.t))
     local text = E.OpText(d, v.focus)
-    if undone then text = Colored(text, C.faint) .. Colored("  отменено", C.red) end
+    if undone then text = Colored(text, C.faint) .. Colored(Tr["  отменено"], C.red) end
     row.text:SetText(text)
     row.text:SetTextColor(UI.Unpack(d.ty == "undo" and C.dim or C.text))
 end
@@ -151,10 +152,10 @@ local function OpMenu(row)
     local op = row.op
     if not op or not E.ICan() then return end
     if op.d.ty == "undo" or E.Undone(op.id) then return end
-    UI.ContextMenu("Операция", {
-        { text = "Отменить операцию", color = C.red, func = function()
-            UI.Confirm(("Отменить: %s? В журнале появится обратная запись."):format(E.OpText(op.d)), "Отменить",
-                function() Done("Операция отменена.", E.Undo(op.id, "отменил " .. ns.PlayerName())) end)
+    UI.ContextMenu(Tr["Операция"], {
+        { text = Tr["Отменить операцию"], color = C.red, func = function()
+            UI.Confirm((Tr["Отменить: %s? В журнале появится обратная запись."]):format(E.OpText(op.d)), ns.TrC("Отменить", "undo"),
+                function() Done(Tr["Операция отменена."], E.Undo(op.id, Tr["отменил "] .. ns.PlayerName())) end)
         end },
     })
 end
@@ -173,7 +174,7 @@ local function Overlay(parent, w, h, glyph, title)
     f.status:SetPoint("BOTTOMLEFT", 16, 50)
     f.status:SetPoint("RIGHT", -16, 0)
     f.status:SetJustifyH("LEFT")
-    f.cancel = UI.Button(f, 120, 28, "Закрыть", "dark", "close")
+    f.cancel = UI.Button(f, 120, 28, Tr["Закрыть"], "dark", "close")
     f.cancel:SetPoint("BOTTOMRIGHT", -16, 14)
     f.cancel:SetScript("OnClick", function() f:Hide() end)
     f:Hide()
@@ -188,42 +189,42 @@ local function Label(f, x, y, text)
 end
 
 local function BuildAward(parent)
-    local f = Overlay(parent, 460, 290, "plus", "Начислить очки")
+    local f = Overlay(parent, 460, 290, "plus", Tr["Начислить очки"])
     local a = { ty = "ep" }
-    Label(f, 16, -50, "Что")
+    Label(f, 16, -50, Tr["Что"])
     f.ty = UI.Dropdown(f, 150, 26, function(val) a.ty = val end)
     f.ty:SetPoint("TOPLEFT", 120, -50)
     f.ty:SetItems({ { value = "ep", text = "EP" }, { value = "gp", text = "GP" } })
-    Label(f, 16, -84, "Сколько")
-    f.amount = UI.EditBox(f, 150, 26, "10 или -10")
+    Label(f, 16, -84, Tr["Сколько"])
+    f.amount = UI.EditBox(f, 150, 26, Tr["10 или -10"])
     f.amount:SetPoint("TOPLEFT", 120, -84)
-    Label(f, 16, -118, "Причина")
-    f.reason = UI.EditBox(f, 320, 26, "видна всем в журнале")
+    Label(f, 16, -118, Tr["Причина"])
+    f.reason = UI.EditBox(f, 320, 26, Tr["видна всем в журнале"])
     f.reason:SetPoint("TOPLEFT", 120, -118)
     f.reason:SetMaxLetters(120)
-    Label(f, 16, -152, "Кому")
+    Label(f, 16, -152, Tr["Кому"])
     f.who = Text(f, 12, C.text)
     f.who:SetPoint("TOPLEFT", 120, -157)
     f.who:SetPoint("RIGHT", -16, 0)
     f.who:SetJustifyH("LEFT")
     f.who:SetWordWrap(true)
-    f.group = UI.Button(f, 170, 24, "Взять из группы", "dark", "person")
+    f.group = UI.Button(f, 170, 24, Tr["Взять из группы"], "dark", "person")
     f.group:SetPoint("TOPLEFT", 120, -190)
     f.group:SetScript("OnClick", function()
         local list = GroupMembers()
-        if #list == 0 then f.status:SetText("Вы не в группе.") return end
+        if #list == 0 then f.status:SetText(Tr["Вы не в группе."]) return end
         for _, name in ipairs(list) do v.picked[name] = true end
         v.UpdatePicked()
         v.Refresh()
     end)
-    f.save = UI.Button(f, 160, 28, "Начислить", "green", "check")
+    f.save = UI.Button(f, 160, 28, Tr["Начислить"], "green", "check")
     f.save:SetPoint("BOTTOMLEFT", 16, 14)
     f.save:SetScript("OnClick", function()
         local ok, err = E.Award(a.ty, PickedList(), f.amount:GetText(), f.reason:GetText(), v.pool)
-        if not ok then f.status:SetText(err or "Не получилось.") return end
+        if not ok then f.status:SetText(err or Tr["Не получилось."]) return end
         f:Hide()
         v.picked = {}
-        Result(true, nil, "Начислено.")
+        Result(true, nil, Tr["Начислено."])
     end)
     function f:Open()
         f.status:SetText("")
@@ -235,7 +236,7 @@ local function BuildAward(parent)
     end
     function f:Update()
         local list = PickedList()
-        f.who:SetText(#list == 0 and Colored("никто: отметьте игроков в таблице или возьмите из группы", C.faint)
+        f.who:SetText(#list == 0 and Colored(Tr["никто: отметьте игроков в таблице или возьмите из группы"], C.faint)
             or table.concat(list, ", "))
     end
     return f
@@ -252,21 +253,21 @@ local function BuildDecay(parent)
     f.list:SetPoint("TOPLEFT", 16, -96)
     f.list:SetPoint("RIGHT", -16, 0)
     f.list:SetJustifyH("LEFT")
-    f.save = UI.Button(f, 200, 28, "Применить decay", "gold", "check")
+    f.save = UI.Button(f, 200, 28, Tr["Применить decay"], "gold", "check")
     f.save:SetPoint("BOTTOMLEFT", 16, 14)
     f.save:SetScript("OnClick", function()
         local ok, err = E.Decay(v.pool)
-        if not ok then f.status:SetText(err or "Не получилось.") return end
+        if not ok then f.status:SetText(err or Tr["Не получилось."]) return end
         f:Hide()
-        Result(true, nil, "Decay применён.")
+        Result(true, nil, Tr["Decay применён."])
     end)
     function f:Open()
         local pct = E.Config().decay
         local done = E.DecayDone(v.pool, E.Week())
-        f.status:SetText(done and "Decay за эту неделю в этом пуле уже был." or "")
+        f.status:SetText(done and Tr["Decay за эту неделю в этом пуле уже был."] or "")
         f.save:SetShown(not done and pct > 0)
-        f.info:SetText(("EP и GP всех в пуле уменьшатся на %d%%. Один раз в неделю на пул, отменяется "
-            .. "из журнала. Как изменятся очки:"):format(pct))
+        f.info:SetText((Tr["EP и GP всех в пуле уменьшатся на %d%%. Один раз в неделю на пул, отменяется "]
+            .. Tr["из журнала. Как изменятся очки:"]):format(pct))
         local lines = {}
         for i, r in ipairs(E.DecayPreview(v.pool, pct)) do
             if i > 10 then
@@ -275,33 +276,33 @@ local function BuildDecay(parent)
             end
             lines[#lines + 1] = ("%s: EP %s -> %s, GP %s -> %s"):format(r.name, E.Num(r.ep), E.Num(r.ep2), E.Num(r.gp), E.Num(r.gp2))
         end
-        f.list:SetText(#lines > 0 and table.concat(lines, "\n") or "В пуле ещё нет очков.")
+        f.list:SetText(#lines > 0 and table.concat(lines, "\n") or Tr["В пуле ещё нет очков."])
         f:Show()
     end
     return f
 end
 
 local function BuildAlts(parent)
-    local f = Overlay(parent, 460, 360, "person", "Альты")
+    local f = Overlay(parent, 460, 360, "person", Tr["Альты"])
     local hint = Text(f, 12, C.dim)
     hint:SetPoint("TOPLEFT", 16, -46)
     hint:SetPoint("RIGHT", -16, 0)
     hint:SetJustifyH("LEFT")
     hint:SetWordWrap(true)
-    hint:SetText("Очки альта считаются очками мейна. Можно писать только имя, если оно в гильдии одно.")
-    Label(f, 16, -80, "Альт")
-    f.alt = UI.EditBox(f, 140, 26, "имя")
+    hint:SetText(Tr["Очки альта считаются очками мейна. Можно писать только имя, если оно в гильдии одно."])
+    Label(f, 16, -80, Tr["Альт"])
+    f.alt = UI.EditBox(f, 140, 26, Tr["имя"])
     f.alt:SetPoint("TOPLEFT", 70, -80)
-    Label(f, 220, -80, "Мейн")
-    f.main = UI.EditBox(f, 140, 26, "имя")
+    Label(f, 220, -80, Tr["Мейн"])
+    f.main = UI.EditBox(f, 140, 26, Tr["имя"])
     f.main:SetPoint("TOPLEFT", 270, -80)
-    f.link = UI.Button(f, 160, 24, "Привязать", "green", "check")
+    f.link = UI.Button(f, 160, 24, Tr["Привязать"], "green", "check")
     f.link:SetPoint("TOPLEFT", 70, -114)
     f.link:SetScript("OnClick", function()
         local alt, main = Resolve(f.alt:GetText()), Resolve(f.main:GetText())
-        if not alt or not main then f.status:SetText("Не нашёл в гильдии одного из игроков: напишите имя полностью.") return end
+        if not alt or not main then f.status:SetText(Tr["Не нашёл в гильдии одного из игроков: напишите имя полностью."]) return end
         local ok, err = E.SetMain(alt, main)
-        if not ok then f.status:SetText(err or "Не получилось.") return end
+        if not ok then f.status:SetText(err or Tr["Не получилось."]) return end
         f.status:SetText("")
         f.alt:SetText("")
         f:Update()
@@ -313,16 +314,16 @@ local function BuildAlts(parent)
         row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         row:SetScript("OnClick", function(self, button)
             if button ~= "RightButton" or not self.alt then return end
-            UI.ContextMenu(self.alt, { { text = "Отвязать от мейна", func = function()
+            UI.ContextMenu(self.alt, { { text = Tr["Отвязать от мейна"], func = function()
                 E.SetMain(self.alt, nil)
                 f:Update()
                 v.Refresh()
             end } })
         end)
-        UI.Tooltip(row, function(self) return self.alt end, "Правый клик: отвязать.")
+        UI.Tooltip(row, function(self) return self.alt end, Tr["Правый клик: отвязать."])
     end, function(row, item)
         row.alt = item.alt
-        row.text:SetText(item.alt .. Colored("  альт игрока  ", C.dim) .. item.main)
+        row.text:SetText(item.alt .. Colored(Tr["  альт игрока  "], C.dim) .. item.main)
     end)
     f.list:SetPoint("TOPLEFT", 12, -148)
     f.list:SetPoint("RIGHT", -12, 0)
@@ -345,17 +346,17 @@ local function BuildAlts(parent)
 end
 
 local SETTINGS = {
-    { key = "base", text = "Base GP", tip = "Прибавляется к GP при расчёте PR, чтобы у новичков PR не был огромным." },
-    { key = "minEP", text = "Минимальный EP", tip = "У кого EP меньше - стоит в очереди на лут после остальных." },
-    { key = "decay", text = "Decay, %", tip = "На сколько процентов уменьшаются EP и GP при decay (0 - выключен)." },
-    { key = "epRaid", text = "EP за рейд", tip = "За рейд, засчитанный по правилам посещаемости (резерв тоже, если засчитывается)." },
-    { key = "epBoss", text = "EP за босса", tip = "За каждого убитого босса, при котором игрок был в рейде." },
-    { key = "late", text = "Штраф за опоздание", tip = "EP. 0 - штрафа нет (по умолчанию)." },
-    { key = "early", text = "Штраф за ранний уход", tip = "EP. 0 - штрафа нет (по умолчанию)." },
+    { key = "base", text = "Base GP", tip = Tr["Прибавляется к GP при расчёте PR, чтобы у новичков PR не был огромным."] },
+    { key = "minEP", text = Tr["Минимальный EP"], tip = Tr["У кого EP меньше - стоит в очереди на лут после остальных."] },
+    { key = "decay", text = "Decay, %", tip = Tr["На сколько процентов уменьшаются EP и GP при decay (0 - выключен)."] },
+    { key = "epRaid", text = Tr["EP за рейд"], tip = Tr["За рейд, засчитанный по правилам посещаемости (резерв тоже, если засчитывается)."] },
+    { key = "epBoss", text = Tr["EP за босса"], tip = Tr["За каждого убитого босса, при котором игрок был в рейде."] },
+    { key = "late", text = Tr["Штраф за опоздание"], tip = Tr["EP. 0 - штрафа нет (по умолчанию)."] },
+    { key = "early", text = Tr["Штраф за ранний уход"], tip = Tr["EP. 0 - штрафа нет (по умолчанию)."] },
 }
 
 local function BuildSettings(parent)
-    local f = Overlay(parent, 460, 400, "gear", "Настройки EPGP")
+    local f = Overlay(parent, 460, 400, "gear", Tr["Настройки EPGP"])
     local c = {}
     f.boxes = {}
     for i, s in ipairs(SETTINGS) do
@@ -370,18 +371,18 @@ local function BuildSettings(parent)
         f.boxes[s.key] = box
     end
     local y = -48 - #SETTINGS * 32
-    Label(f, 16, y, "Пулы очков")
+    Label(f, 16, y, Tr["Пулы очков"])
     f.pools = UI.Dropdown(f, 190, 26, function(val) c.pools = val end)
     f.pools:SetPoint("TOPLEFT", 240, y)
-    f.pools:SetItems({ { value = "guild", text = "Один на гильдию" }, { value = "static", text = "Свой у каждого статика" } })
-    f.save = UI.Button(f, 160, 28, "Сохранить", "green", "check")
+    f.pools:SetItems({ { value = "guild", text = Tr["Один на гильдию"] }, { value = "static", text = Tr["Свой у каждого статика"] } })
+    f.save = UI.Button(f, 160, 28, Tr["Сохранить"], "green", "check")
     f.save:SetPoint("BOTTOMLEFT", 16, 14)
     f.save:SetScript("OnClick", function()
         for _, s in ipairs(SETTINGS) do c[s.key] = tonumber(f.boxes[s.key]:GetText()) end
         local ok, err = E.SaveConfig(c)
-        if not ok then f.status:SetText(err or "Не получилось.") return end
+        if not ok then f.status:SetText(err or Tr["Не получилось."]) return end
         f:Hide()
-        Result(true, nil, "Настройки EPGP сохранены и разосланы гильдии.")
+        Result(true, nil, Tr["Настройки EPGP сохранены и разосланы гильдии."])
     end)
     function f:Open()
         c = E.Config()
@@ -404,7 +405,7 @@ end
 function v.UpdatePicked()
     local n = 0
     for _ in pairs(v.picked) do n = n + 1 end
-    v.pickedText:SetText(n > 0 and ("Отмечено: " .. n) or "")
+    v.pickedText:SetText(n > 0 and (Tr["Отмечено: "] .. n) or "")
     v.clear:SetShown(n > 0)
     if v.award:IsShown() then v.award:Update() end
 end
@@ -438,15 +439,15 @@ function v.Refresh()
     v.decayBtn:SetShown(can)
     v.UpdatePicked()
     if v.focus then
-        v.ledgerTitle:SetText("История: " .. v.focus)
+        v.ledgerTitle:SetText(Tr["История: "] .. v.focus)
         v.ops:SetItems(E.History({ pool = v.pool, name = v.focus }))
     else
-        v.ledgerTitle:SetText("Журнал операций")
+        v.ledgerTitle:SetText(Tr["Журнал операций"])
         v.ops:SetItems(E.History({ pool = v.pool }))
     end
     v.opsEmpty:SetShown(#v.ops.items == 0)
     local c = E.Config()
-    v.formula:SetText(("PR = EP / (GP + %d)%s"):format(c.base, c.minEP > 0 and (", мин. EP " .. c.minEP) or ""))
+    v.formula:SetText(("PR = EP / (GP + %d)%s"):format(c.base, c.minEP > 0 and (Tr[", мин. EP "] .. c.minEP) or ""))
 end
 
 ns.RaidTabs.epgp = {
@@ -464,27 +465,27 @@ ns.RaidTabs.epgp = {
         v.formula = Text(left, 11, C.dim)
         v.formula:SetPoint("TOPRIGHT", -10, -15)
 
-        v.awardBtn = UI.Button(left, 120, 24, "Начислить", "gold", "plus", C.gold)
+        v.awardBtn = UI.Button(left, 120, 24, Tr["Начислить"], "gold", "plus", C.gold)
         v.awardBtn:SetPoint("TOPLEFT", 10, -40)
         v.awardBtn:SetScript("OnClick", function() v.award:Open() end)
         v.decayBtn = UI.Button(left, 90, 24, "Decay", "dark", "refresh")
         v.decayBtn:SetPoint("LEFT", v.awardBtn, "RIGHT", 6, 0)
         v.decayBtn:SetScript("OnClick", function() v.decay:Open() end)
-        local alts = UI.Button(left, 80, 24, "Альты", "dark")
+        local alts = UI.Button(left, 80, 24, Tr["Альты"], "dark")
         alts:SetPoint("LEFT", v.decayBtn, "RIGHT", 6, 0)
         alts:SetScript("OnClick", function() v.alts:Open() end)
         local settings = UI.Button(left, 32, 24, "", "dark", "gear")
         settings:SetPoint("LEFT", alts, "RIGHT", 6, 0)
         settings:SetScript("OnClick", function() v.settings:Open() end)
-        UI.Tooltip(settings, "Настройки EPGP", "Base GP, минимум EP, decay, EP за рейд и боссов, штрафы, пулы.")
+        UI.Tooltip(settings, Tr["Настройки EPGP"], Tr["Base GP, минимум EP, decay, EP за рейд и боссов, штрафы, пулы."])
         local export = UI.Button(left, 32, 24, "", "dark", "mail")
         export:SetPoint("LEFT", settings, "RIGHT", 6, 0)
         export:SetScript("OnClick", function()
             UI.CopyWindow("EPGP", E.StandingsText(v.pool, "EPGP, " .. date("%d.%m.%Y")))
         end)
-        UI.Tooltip(export, "Экспорт", "Таблица очков текстом.")
+        UI.Tooltip(export, Tr["Экспорт"], Tr["Таблица очков текстом."])
 
-        local cols = { { "#", 26 }, { "Игрок", 50 }, { "EP", 226, "EP" }, { "GP", 286, "GP" }, { "PR", 340, "PR" } }
+        local cols = { { "#", 26 }, { Tr["Игрок"], 50 }, { "EP", 226, "EP" }, { "GP", 286, "GP" }, { "PR", 340, "PR" } }
         for _, col in ipairs(cols) do
             local t = Text(left, 11, C.gold)
             t:SetPoint("TOPLEFT", 4 + col[2], -74)
@@ -499,10 +500,10 @@ ns.RaidTabs.epgp = {
         v.list = UI.ScrollList(left, rows, 22, MakeRow, FillRow)
         v.list:SetPoint("TOPLEFT", 4, -92)
         v.list:SetPoint("RIGHT", -4, 0)
-        v.empty = UI.EmptyText(left, "Очков пока ни у кого нет.", -120)
+        v.empty = UI.EmptyText(left, Tr["Очков пока ни у кого нет."], -120)
         v.pickedText = Text(left, 12, C.text)
         v.pickedText:SetPoint("BOTTOMLEFT", 12, 12)
-        v.clear = UI.Button(left, 100, 22, "Снять все", "dark")
+        v.clear = UI.Button(left, 100, 22, Tr["Снять все"], "dark")
         v.clear:SetPoint("LEFT", v.pickedText, "RIGHT", 10, 0)
         v.clear:SetScript("OnClick", function()
             v.picked = {}
@@ -511,7 +512,7 @@ ns.RaidTabs.epgp = {
 
         local right = UI.Panel(page, w - lw - 8, h - 38)
         right:SetPoint("TOPLEFT", lw + 8, -38)
-        v.ledgerTitle = UI.PanelHeader(right, "chart", "Журнал операций")
+        v.ledgerTitle = UI.PanelHeader(right, "chart", Tr["Журнал операций"])
         local orows = math.max(5, math.floor((h - 38 - 80) / 22))
         v.ops = UI.ScrollList(right, orows, 22, function(row)
             row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -526,7 +527,7 @@ ns.RaidTabs.epgp = {
             UI.Tooltip(row, function(self) return self.op and date("%d.%m.%Y %H:%M", self.op.d.t) end, function(self)
                 local d = self.op and self.op.d
                 if not d then return nil end
-                local lines = { E.OpText(d), "Автор: " .. d.by }
+                local lines = { E.OpText(d), Tr["Автор: "] .. d.by }
                 if d.pts then
                     local names = {}
                     for name, val in pairs(d.pts) do names[#names + 1] = name .. " " .. E.Num(val) end
@@ -534,18 +535,18 @@ ns.RaidTabs.epgp = {
                     if #names > 12 then
                         local n = #names
                         for i = n, 13, -1 do names[i] = nil end
-                        names[13] = ("и ещё %d"):format(n - 12)
+                        names[13] = (Tr["и ещё %d"]):format(n - 12)
                     end
                     lines[#lines + 1] = table.concat(names, ", ")
                 end
-                if E.Undone(self.op.id) then lines[#lines + 1] = Colored("Отменено", C.red) end
-                if E.ICan() and d.ty ~= "undo" and not E.Undone(self.op.id) then lines[#lines + 1] = "Правый клик: отменить." end
+                if E.Undone(self.op.id) then lines[#lines + 1] = Colored(Tr["Отменено"], C.red) end
+                if E.ICan() and d.ty ~= "undo" and not E.Undone(self.op.id) then lines[#lines + 1] = Tr["Правый клик: отменить."] end
                 return table.concat(lines, "\n")
             end)
         end, FillOp)
         v.ops:SetPoint("TOPLEFT", 4, -44)
         v.ops:SetPoint("RIGHT", -4, 0)
-        v.opsEmpty = UI.EmptyText(right, "Операций пока нет.", -70)
+        v.opsEmpty = UI.EmptyText(right, Tr["Операций пока нет."], -70)
         v.status = Text(right, 12, C.green)
         v.status:SetPoint("BOTTOMLEFT", 12, 10)
         v.status:SetPoint("RIGHT", -12, 0)

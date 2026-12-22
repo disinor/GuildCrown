@@ -2,6 +2,7 @@
 -- Pages register themselves in ns.Pages[key] = { Build = fn(page), OnShow = fn(page) }.
 
 local _, ns = ...
+local Tr = ns.Tr
 local UI = ns.UI
 local C = UI.C
 local Text, Glyph, Solid, Gradient = UI.Text, UI.Glyph, UI.Solid, UI.Gradient
@@ -24,17 +25,17 @@ local ART_SIZE = 540
 local ART_ALPHA = 0.14
 
 local MENU = {
-    { key = "home", glyph = "home", label = "Главная" },
-    { key = "guild", glyph = "shield", label = "Гильдия" },
-    { key = "messages", glyph = "mail", label = "Сообщения" },
-    { key = "statics", glyph = "swords", label = "Статики" },
-    { key = "raids", glyph = "crown", label = "Рейды" },
-    { key = "groups", glyph = "search", label = "Группы" },
-    { key = "polls", glyph = "poll", label = "Опросы" },
-    { key = "events", glyph = "calendar", label = "События" },
-    { key = "recruit", glyph = "person_add", label = "Набор" },
-    { key = "stats", glyph = "chart", label = "Статистика" },
-    { key = "settings", glyph = "gear", label = "Настройки" },
+    { key = "home", glyph = "home", label = Tr["Главная"] },
+    { key = "guild", glyph = "shield", label = Tr["Гильдия"] },
+    { key = "messages", glyph = "mail", label = Tr["Сообщения"] },
+    { key = "statics", glyph = "swords", label = Tr["Статики"] },
+    { key = "raids", glyph = "crown", label = Tr["Рейды"] },
+    { key = "groups", glyph = "search", label = Tr["Группы"] },
+    { key = "polls", glyph = "poll", label = Tr["Опросы"] },
+    { key = "events", glyph = "calendar", label = Tr["События"] },
+    { key = "recruit", glyph = "person_add", label = Tr["Набор"] },
+    { key = "stats", glyph = "chart", label = Tr["Статистика"] },
+    { key = "settings", glyph = "gear", label = Tr["Настройки"] },
 }
 
 local main
@@ -215,7 +216,7 @@ end
 ---------------------------------------------------------------------------
 
 local function UpdateTitle()
-    if guildTitle then guildTitle:SetText(ns.GuildName() or "Без гильдии") end
+    if guildTitle then guildTitle:SetText(ns.GuildName() or Tr["Без гильдии"]) end
 end
 
 function ns.ScaleWheel(delta)
@@ -325,14 +326,14 @@ local function BuildMain()
     local close = TitleButton(titleBar, "close", "danger")
     close:SetPoint("RIGHT", -10, 0)
     close:SetScript("OnClick", function() main:Hide() end)
-    local refresh = TitleButton(titleBar, "refresh", "dark", "Обновить",
-        "Запросить свежий состав гильдии и сверить данные с другими игроками.")
+    local refresh = TitleButton(titleBar, "refresh", "dark", Tr["Обновить"],
+        Tr["Запросить свежий состав гильдии и сверить данные с другими игроками."])
     refresh:SetPoint("RIGHT", close, "LEFT", -6, 0)
     refresh:SetScript("OnClick", function()
         ns.Roster.Request(true)
         ns.Sync.SendHello()
     end)
-    local mail = TitleButton(titleBar, "mail", "dark", "Объявления", "Появятся на этапе 5.")
+    local mail = TitleButton(titleBar, "mail", "dark", Tr["Объявления"], Tr["Появятся на этапе 5."])
     mail:SetPoint("RIGHT", refresh, "LEFT", -6, 0)
     mail:SetAlpha(0.4)
 
@@ -361,7 +362,7 @@ local function BuildMain()
     local version = Text(sidebar, 10, C.faint)
     version:SetPoint("BOTTOMLEFT", 10, 6)
     local function ShowVersion(newer)
-        version:SetText("v" .. ns.VERSION .. (newer and ("  |cffffcc44есть " .. newer .. "|r") or ""))
+        version:SetText("v" .. ns.VERSION .. (newer and (Tr["  |cffffcc44есть "] .. newer .. "|r") or ""))
     end
     ShowVersion(ns.Updates.Newest())
     ns.Listen("UPDATE_KNOWN", ShowVersion)
@@ -445,9 +446,9 @@ end
 function ns.SlashCommand(input)
     if input and input:lower():match("^%s*blocked") then
         local log = GuildCrownSync and GuildCrownSync.blocked or {}
-        if #log == 0 then ns.Print("заблокированных действий не было.") end
+        if #log == 0 then ns.Print(Tr["заблокированных действий не было."]) end
         for _, e in ipairs(log) do
-            ns.Print(("%s %s: %s%s"):format(e.at, e.kind, e.fn, e.combat and " (в бою)" or ""))
+            ns.Print(("%s %s: %s%s"):format(e.at, e.kind, e.fn, e.combat and Tr[" (в бою)"] or ""))
         end
         return true
     end
@@ -465,30 +466,38 @@ function ns.SlashCommand(input)
         local peers = {}
         for name, p in pairs(ns.Sync.peers) do peers[#peers + 1] = name .. " (" .. p.ver .. ")" end
         table.sort(peers)
-        ns.Print(("версия %s, с аддоном онлайн: %d%s"):format(ns.VERSION, #peers,
+        ns.Print((Tr["версия %s, с аддоном онлайн: %d%s"]):format(ns.VERSION, #peers,
             #peers > 0 and (" — " .. table.concat(peers, ", ")) or ""))
         local last = ns.Sync.lastSync
         if last then
-            ns.Print(("последняя сверка с %s: получено %d, отправлено %d"):format(last.with, last.got or 0, last.sent or 0))
+            ns.Print((Tr["последняя сверка с %s: получено %d, отправлено %d"]):format(last.with, last.got or 0, last.sent or 0))
         end
         local n = 0
         for _, data, rec in ns.Sync.Each("test") do
             n = n + 1
-            ns.Print(("  тест: «%s» от %s"):format(tostring(data.text), rec.a))
+            ns.Print((Tr["  тест: «%s» от %s"]):format(tostring(data.text), rec.a))
         end
-        if n == 0 then ns.Print("  тестовых записей нет") end
+        if n == 0 then ns.Print(Tr["  тестовых записей нет"]) end
         return true
     elseif cmd == "synctest" then
         if rest == "" then
-            ns.Print("напишите текст: /gcrown synctest привет")
+            ns.Print(Tr["напишите текст: /gcrown synctest привет"])
             return true
         end
         local ok, err = ns.Sync.Put("test", "note-" .. (ns.PlayerName() or "?"), { text = rest:sub(1, 120) })
-        ns.Print(ok and "тестовая запись отправлена гильдии" or ("не получилось: " .. tostring(err)))
+        ns.Print(ok and Tr["тестовая запись отправлена гильдии"] or (Tr["не получилось: "] .. tostring(err)))
+        return true
+    elseif cmd == "lang" then
+        if rest ~= "auto" and rest ~= "ru" and rest ~= "en" then
+            ns.Print(Tr["языки: /gcrown lang auto, ru или en"])
+            return true
+        end
+        ns.SetLanguage(rest)
+        ns.Print(Tr["язык сменится после перезагрузки интерфейса: /reload"])
         return true
     elseif cmd == "reset" then
         ns.ResetScale()
-        ns.Print("масштаб окна сброшен")
+        ns.Print(Tr["масштаб окна сброшен"])
         return true
     end
     return false

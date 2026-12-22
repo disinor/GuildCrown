@@ -14,6 +14,7 @@
 -- (data/Consumables.lua): the buff a consumable gives tells what it is.
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local Prep = {}
 ns.Prep = Prep
@@ -23,9 +24,9 @@ local PREFIX = "GuildCrownP"
 Prep.CFG_ID = "prep"
 
 Prep.SLOTS = {
-    { id = 1, name = "Голова" }, { id = 3, name = "Плечи" }, { id = 15, name = "Спина" }, { id = 5, name = "Грудь" },
-    { id = 9, name = "Запястья" }, { id = 10, name = "Кисти рук" }, { id = 7, name = "Ноги" }, { id = 8, name = "Ступни" },
-    { id = 16, name = "Правая рука" }, { id = 17, name = "Левая рука" }, { id = 18, name = "Дальний бой" },
+    { id = 1, name = Tr["Голова"] }, { id = 3, name = Tr["Плечи"] }, { id = 15, name = Tr["Спина"] }, { id = 5, name = Tr["Грудь"] },
+    { id = 9, name = Tr["Запястья"] }, { id = 10, name = Tr["Кисти рук"] }, { id = 7, name = Tr["Ноги"] }, { id = 8, name = Tr["Ступни"] },
+    { id = 16, name = Tr["Правая рука"] }, { id = 17, name = Tr["Левая рука"] }, { id = 18, name = Tr["Дальний бой"] },
 }
 Prep.SLOT_NAME = {}
 for _, s in ipairs(Prep.SLOTS) do Prep.SLOT_NAME[s.id] = s.name end
@@ -63,10 +64,10 @@ function Prep.CanEdit(name)
 end
 
 function Prep.SaveConfig(c)
-    if not Prep.CanEdit() then return false, "Требования меняют глава и те, кто проводит рейды." end
+    if not Prep.CanEdit() then return false, Tr["Требования меняют глава и те, кто проводит рейды."] end
     local d = { slots = {}, flask = c.flask and true or false, food = c.food and true or false, elixirs = tonumber(c.elixirs) or 0 }
     for _, s in ipairs(c.slots or {}) do d.slots[#d.slots + 1] = s end
-    if not Prep.ValidConfig(d) then return false, "Неверные требования." end
+    if not Prep.ValidConfig(d) then return false, Tr["Неверные требования."] end
     return ns.Sync.Put(ns.Attendance.CFG, Prep.CFG_ID, d)
 end
 
@@ -219,7 +220,7 @@ function Prep.Check(name)
                 if id and id > 0 then
                     e.state = "ok"
                     local ench = D.Enchant(id)
-                    e.name = ench and ench.name or ("чара #" .. id)
+                    e.name = ench and ench.name or (Tr["чара #"] .. id)
                 else
                     e.state = "missing"
                 end
@@ -259,8 +260,8 @@ Prep.MAX_TRIES = 3
 Prep.CACHE = 600
 
 local function InspectBusy()
-    if InCombatLockdown and InCombatLockdown() then return "бой" end
-    if InspectFrame and InspectFrame:IsShown() then return "открыто окно осмотра" end
+    if InCombatLockdown and InCombatLockdown() then return Tr["бой"] end
+    if InspectFrame and InspectFrame:IsShown() then return Tr["открыто окно осмотра"] end
     return nil
 end
 
@@ -303,24 +304,24 @@ function Prep.InspectTick()
         f.inspect.tries = f.inspect.tries + 1
         local name = pending.name
         pending = nil
-        if f.inspect.tries < Prep.MAX_TRIES then queue[#queue + 1] = name else Finish(name, "не ответил") end
+        if f.inspect.tries < Prep.MAX_TRIES then queue[#queue + 1] = name else Finish(name, Tr["не ответил"]) end
         return
     end
     if #queue == 0 or InspectBusy() or now - lastNotify < Prep.INSPECT_GAP then return end
     local units = ns.Loot.GroupNames()
     local name = table.remove(queue, 1)
     local unit = units[name]
-    if not unit then return Finish(name, "не в группе") end
+    if not unit then return Finish(name, Tr["не в группе"]) end
     if unit == "player" or UnitIsUnit and UnitIsUnit(unit, "player") then
         Prep.ReadSelf()
         return Finish(name, nil)
     end
-    if not UnitIsConnected(unit) then return Finish(name, "не в сети") end
-    if CanInspect and not CanInspect(unit) then return Finish(name, "далеко или нельзя осмотреть") end
+    if not UnitIsConnected(unit) then return Finish(name, Tr["не в сети"]) end
+    if CanInspect and not CanInspect(unit) then return Finish(name, Tr["далеко или нельзя осмотреть"]) end
     if CheckInteractDistance and not CheckInteractDistance(unit, 1) then
         local f = Facts(name)
         f.inspect.tries = f.inspect.tries + 1
-        if f.inspect.tries < Prep.MAX_TRIES * 2 then queue[#queue + 1] = name else Finish(name, "слишком далеко") end
+        if f.inspect.tries < Prep.MAX_TRIES * 2 then queue[#queue + 1] = name else Finish(name, Tr["слишком далеко"]) end
         Changed()
         return
     end
@@ -452,10 +453,10 @@ function Prep.ReportLines()
             if e.state == "missing" then miss[#miss + 1] = ns.Lower(Prep.SLOT_NAME[e.slot]) end
         end
         local parts = {}
-        if #miss > 0 then parts[#parts + 1] = "нет чар: " .. table.concat(miss, ", ") end
-        if r.flask == "missing" then parts[#parts + 1] = "нет фласки" end
-        if r.elixirs == "missing" then parts[#parts + 1] = "мало эликсиров" end
-        if r.food == "missing" then parts[#parts + 1] = "нет еды" end
+        if #miss > 0 then parts[#parts + 1] = Tr["нет чар: "] .. table.concat(miss, ", ") end
+        if r.flask == "missing" then parts[#parts + 1] = Tr["нет фласки"] end
+        if r.elixirs == "missing" then parts[#parts + 1] = Tr["мало эликсиров"] end
+        if r.food == "missing" then parts[#parts + 1] = Tr["нет еды"] end
         if #parts > 0 then lines[#lines + 1] = name .. ": " .. table.concat(parts, "; ") end
     end
     table.sort(lines)

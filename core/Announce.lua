@@ -15,6 +15,7 @@
 -- time, except those who told the auto-whisper never to write.
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local N = {}
 ns.Announce = N
@@ -93,7 +94,7 @@ function N.Tick()
     if ns.Roster.IsOnline(item.to) then
         if not ns.Whisper.SendWhisper(item.to, item.text) then
             queue = {}
-            ns.Print(("рассылка объявления остановлена: игра не дала отправить ЛС. Успели получить: %d."):format(sentTo))
+            ns.Print((Tr["рассылка объявления остановлена: игра не дала отправить ЛС. Успели получить: %d."]):format(sentTo))
             sentTo = 0
             ns.Fire("ANNOUNCE_QUEUE")
             return
@@ -101,7 +102,7 @@ function N.Tick()
         if item.last then sentTo = sentTo + 1 end
     end
     if #queue == 0 then
-        ns.Print(("объявление разослано в ЛС, игроков: %d."):format(sentTo))
+        ns.Print((Tr["объявление разослано в ЛС, игроков: %d."]):format(sentTo))
         sentTo = 0
     end
     ns.Fire("ANNOUNCE_QUEUE")
@@ -111,15 +112,15 @@ C_Timer.NewTicker(WHISPER_GAP, function() N.Tick() end)
 -- channel: "guild" | "pm" | nil (only the window);  filter: "with" | "without" | nil.
 -- Returns ok, err.
 function N.Send(text, aud, channel, filter)
-    if not N.CanSend() then return false, "Нет права «Объявления и автошёпот»." end
+    if not N.CanSend() then return false, Tr["Нет права «Объявления и автошёпот»."] end
     text = Trim(text)
-    if text == "" then return false, "Напишите текст объявления." end
+    if text == "" then return false, Tr["Напишите текст объявления."] end
     if filter == "without" and not channel then
-        return false, "У игроков без GuildCrown окна нет: выберите чат гильдии или ЛС."
+        return false, Tr["У игроков без GuildCrown окна нет: выберите чат гильдии или ЛС."]
     end
     local names = channel == "pm" and N.Recipients(aud, filter) or {}
     if channel == "pm" and #names == 0 and filter == "without" then
-        return false, "Сейчас в сети нет подходящих игроков без GuildCrown."
+        return false, Tr["Сейчас в сети нет подходящих игроков без GuildCrown."]
     end
     local now = ns.Now()
     local ok, err = ns.Sync.Put(N.COLL, ns.Sync.NewId(),
@@ -127,7 +128,7 @@ function N.Send(text, aud, channel, filter)
             e = filter == "without" and now or now + N.TTL, f = filter, ch = channel })
     if not ok then return false, err end
     if channel == "pm" then
-        local lines = ns.SplitChat(("[%s] %s"):format(ns.GuildName() or "Гильдия", text), 3)
+        local lines = ns.SplitChat(("[%s] %s"):format(ns.GuildName() or Tr["Гильдия"], text), 3)
         for _, name in ipairs(names) do
             for i, line in ipairs(lines) do
                 queue[#queue + 1] = { to = name, text = line, last = i == #lines }
@@ -136,8 +137,8 @@ function N.Send(text, aud, channel, filter)
         ns.Fire("ANNOUNCE_QUEUE")
     elseif channel == "guild" then
         local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
-        for _, line in ipairs(ns.SplitChat("[Объявление] " .. text, 3)) do
-            if not pcall(send, line, "GUILD") then return true, "Объявление отправлено, но в чат гильдии написать не вышло." end
+        for _, line in ipairs(ns.SplitChat(Tr["[Объявление] "] .. text, 3)) do
+            if not pcall(send, line, "GUILD") then return true, Tr["Объявление отправлено, но в чат гильдии написать не вышло."] end
         end
     end
     return true

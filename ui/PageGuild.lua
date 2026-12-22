@@ -1,6 +1,7 @@
 -- GuildCrown: "Гильдия" page — the roster with search, online filter and sorting.
 
 local _, ns = ...
+local Tr = ns.Tr
 local UI = ns.UI
 local C = UI.C
 local Text = UI.Text
@@ -15,15 +16,15 @@ local UpdateCard -- defined with the member card below
 -- x, w: the usual place; sx, sw: with the "Наиграно" and "30 дней" columns, which
 -- only players with the right to see the statistics have.
 local COLUMNS = {
-    { key = "name", label = "Имя", x = 30, w = 142, sx = 30, sw = 126 },
-    { key = "level", label = "Ур.", x = 176, w = 30, sx = 160, sw = 26 },
-    { key = "gs", label = "ГС", x = 210, w = 42, sx = 190, sw = 38 },
-    { key = "class", label = "Класс", x = 256, w = 84, sx = 232, sw = 74 },
-    { key = "rank", label = "Ранг", x = 344, w = 94, sx = 310, sw = 70 },
-    { key = "online", label = "Наиграно", sx = 384, sw = 74 },
-    { key = "month", label = "30 дней", sx = 462, sw = 58 },
-    { key = "zone", label = "Где / когда был", x = 442, w = 188, sx = 524, sw = 104 },
-    { key = "note", label = "Заметка", x = 634, w = 76, sx = 632, sw = 78 },
+    { key = "name", label = Tr["Имя"], x = 30, w = 142, sx = 30, sw = 126 },
+    { key = "level", label = Tr["Ур."], x = 176, w = 30, sx = 160, sw = 26 },
+    { key = "gs", label = Tr["ГС"], x = 210, w = 42, sx = 190, sw = 38 },
+    { key = "class", label = Tr["Класс"], x = 256, w = 84, sx = 232, sw = 74 },
+    { key = "rank", label = Tr["Ранг"], x = 344, w = 94, sx = 310, sw = 70 },
+    { key = "online", label = Tr["Наиграно"], sx = 384, sw = 74 },
+    { key = "month", label = Tr["30 дней"], sx = 462, sw = 58 },
+    { key = "zone", label = Tr["Где / когда был"], x = 442, w = 188, sx = 524, sw = 104 },
+    { key = "note", label = Tr["Заметка"], x = 634, w = 76, sx = 632, sw = 78 },
 }
 
 local function SortValue(m, key)
@@ -67,18 +68,18 @@ local function Update()
     if not view.list then return end
     local items = Filtered()
     view.list:SetItems(items)
-    view.count:SetText(("Показано: %d из %d   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   онлайн: %d"):format(#items, ns.Roster.total, ns.Roster.online))
+    view.count:SetText((Tr["Показано: %d из %d   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   онлайн: %d"]):format(#items, ns.Roster.total, ns.Roster.online))
     for _, h in ipairs(view.headers) do
         local sorted = h.key == state.sortKey
         h.text:SetTextColor(UI.Unpack(sorted and C.text or C.gold))
         h.arrow:SetShown(sorted)
-        if h.key == "online" then h.text:SetText(ns.Playtime.Mode() == "rec" and "Записано" or "Наиграно") end
+        if h.key == "online" then h.text:SetText(ns.Playtime.Mode() == "rec" and Tr["Записано"] or Tr["Наиграно"]) end
         if state.sortDesc then h.arrow:SetTexCoord(0, 1, 0, 1) else h.arrow:SetTexCoord(0, 1, 1, 0) end
     end
     view.empty:SetShown(#items == 0)
     UpdateCard()
-    view.empty:SetText(IsInGuild() and (ns.Roster.loaded and "Никого не найдено." or "Загрузка состава гильдии...")
-        or "Персонаж не состоит в гильдии.")
+    view.empty:SetText(IsInGuild() and (ns.Roster.loaded and Tr["Никого не найдено."] or Tr["Загрузка состава гильдии..."])
+        or Tr["Персонаж не состоит в гильдии."])
 end
 
 ---------------------------------------------------------------------------
@@ -93,7 +94,7 @@ local function Selected()
 end
 
 local function Feedback(ok, err, success)
-    card.status:SetText(ok and (success or "Готово.") or (err or "Не получилось."))
+    card.status:SetText(ok and (success or Tr["Готово."]) or (err or Tr["Не получилось."]))
     card.status:SetTextColor(UI.Unpack(ok and C.green or C.red))
 end
 
@@ -101,7 +102,7 @@ end
 local function NoteBox(parent, y, officer)
     local label = Text(parent, 12, C.dim)
     label:SetPoint("TOPLEFT", 12, y)
-    label:SetText(officer and "Заметка офицера" or "Заметка")
+    label:SetText(officer and Tr["Заметка офицера"] or Tr["Заметка"])
     local box = CreateFrame("Frame", nil, parent)
     box:SetSize(CARD_W - 24, 24)
     box:SetPoint("TOPLEFT", 12, y - 18)
@@ -112,7 +113,7 @@ local function NoteBox(parent, y, officer)
     text:SetPoint("RIGHT", -8, 0)
     text:SetJustifyH("LEFT")
     text:SetWordWrap(false)
-    local empty = officer and "нет заметки офицера" or "нет заметки"
+    local empty = officer and Tr["нет заметки офицера"] or Tr["нет заметки"]
     function box:SetNote(note)
         local has = note and note ~= ""
         text:SetText(has and note or empty)
@@ -132,14 +133,14 @@ function UpdateCard()
     card.name:SetText(m.name)
     card.name:SetTextColor(UI.Unpack(UI.ClassColor(m.classFile)))
     local gs = ns.GS.Get(m.name)
-    card.sub:SetText(("%d ур. %s%s"):format(m.level, m.className, gs and ("  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  ГС " .. ns.GS.Text(m.name)) or ""))
+    card.sub:SetText((Tr["%d ур. %s%s"]):format(m.level, m.className, gs and (Tr["  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  ГС "] .. ns.GS.Text(m.name)) or ""))
     card.rank:SetText(m.rank)
-    card.where:SetText(m.online and ("|cff59eb4dВ сети|r — " .. m.zone) or ("Был в сети " .. (m.lastOnlineText or "?")))
+    card.where:SetText(m.online and (Tr["|cff59eb4dВ сети|r — "] .. m.zone) or (Tr["Был в сети "] .. (m.lastOnlineText or "?")))
     card.visits:SetText(ns.Visits.Describe(m))
     local addon = ns.AddonUsers.State(m.name)
-    card.addon:SetText(addon == "online" and "|cffffcc44GuildCrown включён|r"
-        or addon == "silent" and "|cffff8c33GuildCrown не отвечает|r"
-        or addon and "|cffa39780GuildCrown есть|r" or "")
+    card.addon:SetText(addon == "online" and Tr["|cffffcc44GuildCrown включён|r"]
+        or addon == "silent" and Tr["|cffff8c33GuildCrown не отвечает|r"]
+        or addon and Tr["|cffa39780GuildCrown есть|r"] or "")
 
     card.note:SetNote(m.note)
 
@@ -180,7 +181,7 @@ local function BuildCard(panel)
 
     local rankLabel = Text(card, 12, C.dim)
     rankLabel:SetPoint("TOPLEFT", 12, -64)
-    rankLabel:SetText("Ранг")
+    rankLabel:SetText(Tr["Ранг"])
     card.rank = Text(card, 15, C.gold)
     card.rank:SetPoint("TOPLEFT", 12, -84)
     card.rank:SetWidth(CARD_W - 24)
@@ -207,31 +208,31 @@ local function BuildCard(panel)
     card.status:SetWidth(CARD_W - 24)
 
     local half = (CARD_W - 24 - 6) / 2
-    card.whisper = UI.Button(card, half, 28, "Написать", "dark", "mail", C.gold)
+    card.whisper = UI.Button(card, half, 28, Tr["Написать"], "dark", "mail", C.gold)
     card.whisper:SetPoint("TOPLEFT", 12, -350)
     card.whisper:SetScript("OnClick", function()
         local m = Selected()
         if m then A.Whisper(m) end
     end)
-    card.invite = UI.Button(card, half, 28, "В группу", "dark", "person_add", C.gold)
+    card.invite = UI.Button(card, half, 28, Tr["В группу"], "dark", "person_add", C.gold)
     card.invite:SetPoint("LEFT", card.whisper, "RIGHT", 6, 0)
     card.invite:SetScript("OnClick", function()
         local m = Selected()
         if m then Feedback(A.InviteToGroup(m)) end
     end)
-    card.message = UI.Button(card, half, 28, "Сообщение", "dark", "mail", C.gold)
+    card.message = UI.Button(card, half, 28, Tr["Сообщение"], "dark", "mail", C.gold)
     card.message:SetPoint("TOPLEFT", 12, -386)
     card.message:SetScript("OnClick", function()
         local m = Selected()
         if m then ns.OpenMessages(m.name) end
     end)
-    UI.Tooltip(card.message, "Сообщение",
-        "Дойдёт, даже если игрок не в сети: он прочитает его, когда зайдёт, и сможет ответить.")
-    card.remove = UI.Button(card, half, 28, "Окно гильдии", "dark", "shield", C.gold)
+    UI.Tooltip(card.message, Tr["Сообщение"],
+        Tr["Дойдёт, даже если игрок не в сети: он прочитает его, когда зайдёт, и сможет ответить."])
+    card.remove = UI.Button(card, half, 28, Tr["Окно гильдии"], "dark", "shield", C.gold)
     card.remove:SetPoint("LEFT", card.message, "RIGHT", 6, 0)
     card.remove:SetScript("OnClick", function() ns.GuildControl.OpenGameWindow() end)
-    UI.Tooltip(card.remove, "Окно гильдии игры",
-        "Сменить ранг, заметки или исключить из гильдии можно только там.")
+    UI.Tooltip(card.remove, Tr["Окно гильдии игры"],
+        Tr["Сменить ранг, заметки или исключить из гильдии можно только там."])
 end
 
 local function Select(m)
@@ -271,21 +272,21 @@ local function MakeRow(row)
     UI.Tooltip(row, function(self) return self.item and self.item.name end, function(self)
         local m = self.item
         if not m then return end
-        local lines = { ("%d ур. %s, %s"):format(m.level, m.className, m.rank) }
-        lines[#lines + 1] = m.online and ("Сейчас: " .. m.zone) or ("Был в сети: " .. (m.lastOnlineText or "?"))
+        local lines = { (Tr["%d ур. %s, %s"]):format(m.level, m.className, m.rank) }
+        lines[#lines + 1] = m.online and (Tr["Сейчас: "] .. m.zone) or (Tr["Был в сети: "] .. (m.lastOnlineText or "?"))
         lines[#lines + 1] = ns.Visits.Describe(m)
-        if m.note ~= "" then lines[#lines + 1] = "Заметка: " .. m.note end
+        if m.note ~= "" then lines[#lines + 1] = Tr["Заметка: "] .. m.note end
         if m.officerNote ~= "" and ns.GuildActions.CanViewOfficerNote() then
-            lines[#lines + 1] = "Заметка офицера: " .. m.officerNote
+            lines[#lines + 1] = Tr["Заметка офицера: "] .. m.officerNote
         end
         lines[#lines + 1] = ns.GS.Describe(m.name)
         if ns.Stats.CanSee() then lines[#lines + 1] = ns.Playtime.Describe(m) end
         local addon = ns.AddonUsers.State(m.name)
         if addon then
-            lines[#lines + 1] = addon == "online" and "GuildCrown включён" or addon == "silent" and "|cffff8c33GuildCrown не отвечает|r"
-                or "GuildCrown есть"
+            lines[#lines + 1] = addon == "online" and Tr["GuildCrown включён"] or addon == "silent" and Tr["|cffff8c33GuildCrown не отвечает|r"]
+                or Tr["GuildCrown есть"]
         end
-        lines[#lines + 1] = "|cff999999Клик — карточка игрока, правый клик — написать|r"
+        lines[#lines + 1] = Tr["|cff999999Клик — карточка игрока, правый клик — написать|r"]
         return table.concat(lines, "\n")
     end)
 end
@@ -347,9 +348,9 @@ end
 
 ns.Pages.guild = {
     Build = function(page)
-        UI.PageTitle(page, "Гильдия")
+        UI.PageTitle(page, Tr["Гильдия"])
 
-        local search = UI.EditBox(page, 190, 26, "Поиск: имя, ранг, заметка")
+        local search = UI.EditBox(page, 190, 26, Tr["Поиск: имя, ранг, заметка"])
         search:SetPoint("TOPLEFT", 0, -38)
         search:HookScript("OnTextChanged", function(self)
             state.search = self:GetText() or ""
@@ -362,13 +363,13 @@ ns.Pages.guild = {
         toggle:SetPoint("LEFT", search, "RIGHT", 16, 0)
         local toggleLabel = Text(page, 13, C.text)
         toggleLabel:SetPoint("LEFT", toggle, "RIGHT", 8, 0)
-        toggleLabel:SetText("Только онлайн")
+        toggleLabel:SetText(Tr["Только онлайн"])
         view.timeMode = UI.Dropdown(page, 124, 26, function(v)
             ns.Playtime.SetMode(v)
             Update()
         end)
         view.timeMode:SetPoint("LEFT", toggleLabel, "RIGHT", 14, 0)
-        view.timeMode:SetItems({ { value = "played", text = "По /played" }, { value = "rec", text = "Записанное" } })
+        view.timeMode:SetItems({ { value = "played", text = Tr["По /played"] }, { value = "rec", text = Tr["Записанное"] } })
         view.timeMode:SetValue(ns.Playtime.Mode())
         view.count = Text(page, 12, C.dim)
         view.count:SetPoint("TOPRIGHT", -4, -45)
@@ -399,12 +400,12 @@ ns.Pages.guild = {
             if col.key == "online" then
                 UI.Tooltip(h, function() return h.text:GetText() end, function()
                     return (ns.Playtime.Mode() == "rec" and ns.Playtime.RECORDED_NOTE or ns.Playtime.PLAYED_NOTE)
-                        .. " Что показывать, выбирают в списке над таблицей. Подробности — при наведении на игрока."
+                        .. Tr[" Что показывать, выбирают в списке над таблицей. Подробности — при наведении на игрока."]
                 end)
             end
             if col.key == "month" then
-                UI.Tooltip(h, "30 дней", "Время в игре, записанное за последние 30 дней, как в «Статистика» > «Время». "
-                    .. "Последние входы и выходы — в карточке игрока и при наведении на него.")
+                UI.Tooltip(h, Tr["30 дней"], Tr["Время в игре, записанное за последние 30 дней, как в «Статистика» > «Время». "]
+                    .. Tr["Последние входы и выходы — в карточке игрока и при наведении на него."])
             end
             view.headers[#view.headers + 1] = h
         end
@@ -420,7 +421,7 @@ ns.Pages.guild = {
         local hint = Text(page, 11, C.faint)
         hint:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -12, 8)
         hint:SetJustifyH("RIGHT")
-        hint:SetText("Клик по игроку — ранг, заметки и действия. Значок справа — стоит GuildCrown.")
+        hint:SetText(Tr["Клик по игроку — ранг, заметки и действия. Значок справа — стоит GuildCrown."])
     end,
     OnShow = function()
         ns.Roster.Request()

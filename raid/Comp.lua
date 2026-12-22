@@ -6,11 +6,12 @@
 -- else the role chosen in the game (group roles), else by class.
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local Comp = {}
 ns.Comp = Comp
 
-Comp.ROLE_TEXT = { T = "Танк", H = "Лекарь", D = "Боец" }
+Comp.ROLE_TEXT = { T = Tr["Танк"], H = Tr["Лекарь"], D = Tr["Боец"] }
 
 -- Classes of the game client (class file -> localized name).
 function Comp.ClassName(file)
@@ -51,12 +52,12 @@ end
 -- role, source ("лидер" | "статик" | "игра" | "класс"). `st` is the static data or nil.
 function Comp.RoleOf(name, unit, st)
     local own = GuildCrownDB.roles and GuildCrownDB.roles[name]
-    if own then return own, "лидер" end
+    if own then return own, Tr["лидер"] end
     local e = StaticEntry(st, name)
-    if e then return e.r, "статик" end
+    if e then return e.r, Tr["статик"] end
     local game = unit and UnitGroupRolesAssigned and GAME_ROLE[UnitGroupRolesAssigned(unit)]
-    if game then return game, "игра" end
-    return ns.Statics.DefaultRole(name), "класс"
+    if game then return game, Tr["игра"] end
+    return ns.Statics.DefaultRole(name), Tr["класс"]
 end
 
 ---------------------------------------------------------------------------
@@ -109,10 +110,10 @@ function Comp.Warnings(members, st)
     local out, extra, absent = {}, {}, {}
     if not st then return out, extra, absent end
     local c = Comp.Counts(members)
-    if c.total < st.size then out[#out + 1] = ("Игроков %d из %d."):format(c.total, st.size) end
+    if c.total < st.size then out[#out + 1] = (Tr["Игроков %d из %d."]):format(c.total, st.size) end
     if st.need then
-        if c.roles.T < (st.need.T or 0) then out[#out + 1] = ("Танков %d из %d."):format(c.roles.T, st.need.T) end
-        if c.roles.H < (st.need.H or 0) then out[#out + 1] = ("Лекарей %d из %d."):format(c.roles.H, st.need.H) end
+        if c.roles.T < (st.need.T or 0) then out[#out + 1] = (Tr["Танков %d из %d."]):format(c.roles.T, st.need.T) end
+        if c.roles.H < (st.need.H or 0) then out[#out + 1] = (Tr["Лекарей %d из %d."]):format(c.roles.H, st.need.H) end
     end
     for _, m in ipairs(members) do
         if not StaticEntry(st, m.name) then extra[#extra + 1] = m.name end
@@ -135,11 +136,11 @@ end
 ---------------------------------------------------------------------------
 
 function Comp.CanMove()
-    if not IsInRaid() then return false, "Группы есть только в рейде." end
+    if not IsInRaid() then return false, Tr["Группы есть только в рейде."] end
     if not (UnitIsGroupLeader("player") or UnitIsGroupAssistant("player")) then
-        return false, "Двигать игроков может лидер или помощник рейда."
+        return false, Tr["Двигать игроков может лидер или помощник рейда."]
     end
-    if InCombatLockdown() then return false, "В бою группы менять нельзя." end
+    if InCombatLockdown() then return false, Tr["В бою группы менять нельзя."] end
     return true
 end
 

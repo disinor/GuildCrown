@@ -2,6 +2,7 @@
 -- with the addon) next to the time recorded by watching who comes and goes.
 
 local _, ns = ...
+local Tr = ns.Tr
 local UI = ns.UI
 local C = UI.C
 local Text = UI.Text
@@ -13,14 +14,14 @@ ns.StatsTime = V
 local ROW_H = 22
 local NONE = "|cff6a6255—|r"
 local COLS = {
-    { key = "name", text = "Игрок", x = 6, w = 160 },
-    { key = "level", text = "Ур.", x = 172, w = 28 },
-    { key = "played", text = "Всего (/played)", x = 206, w = 110, tip = P.PLAYED_NOTE },
-    { key = "rec", text = "Записано", x = 322, w = 90, tip = P.RECORDED_NOTE },
-    { key = "today", text = "Сегодня", x = 418, w = 72, tip = "Записано за сегодня (сутки считаются по UTC)." },
-    { key = "week", text = "7 дней", x = 496, w = 66, tip = "Записано за последние 7 дней." },
-    { key = "month", text = "30 дней", x = 568, w = 66, tip = "Записано за последние 30 дней." },
-    { key = "seen", text = "Был в игре", x = 640, w = 100 },
+    { key = "name", text = Tr["Игрок"], x = 6, w = 160 },
+    { key = "level", text = Tr["Ур."], x = 172, w = 28 },
+    { key = "played", text = Tr["Всего (/played)"], x = 206, w = 110, tip = P.PLAYED_NOTE },
+    { key = "rec", text = Tr["Записано"], x = 322, w = 90, tip = P.RECORDED_NOTE },
+    { key = "today", text = Tr["Сегодня"], x = 418, w = 72, tip = Tr["Записано за сегодня (сутки считаются по UTC)."] },
+    { key = "week", text = Tr["7 дней"], x = 496, w = 66, tip = Tr["Записано за последние 7 дней."] },
+    { key = "month", text = Tr["30 дней"], x = 568, w = 66, tip = Tr["Записано за последние 30 дней."] },
+    { key = "seen", text = Tr["Был в игре"], x = 640, w = 100 },
 }
 
 function V.Update()
@@ -45,10 +46,10 @@ function V.Update()
     V.list:SetItems(items)
     V.empty:SetShown(#items == 0)
     for _, h in ipairs(V.headers) do h.text:SetTextColor(UI.Unpack(h.key == key and C.text or C.gold)) end
-    V.shown:SetText(("Показано: %d"):format(#items))
+    V.shown:SetText((Tr["Показано: %d"]):format(#items))
     local since = P.Since()
-    V.note:SetText(since and ("Запись идёт с %s. Время идёт в счёт, пока в игре есть хоть один человек с GuildCrown."):format(since)
-        or "Записей пока нет: они появятся, пока кто-то с GuildCrown в игре.")
+    V.note:SetText(since and (Tr["Запись идёт с %s. Время идёт в счёт, пока в игре есть хоть один человек с GuildCrown."]):format(since)
+        or Tr["Записей пока нет: они появятся, пока кто-то с GuildCrown в игре."])
 end
 
 function V.Build(parent, w, h)
@@ -57,14 +58,14 @@ function V.Build(parent, w, h)
     f:SetSize(w, h - 38)
     V.frame = f
 
-    V.search = UI.EditBox(f, 200, 26, "Поиск по имени")
+    V.search = UI.EditBox(f, 200, 26, Tr["Поиск по имени"])
     V.search:SetPoint("TOPLEFT")
     V.search:HookScript("OnTextChanged", function() V.Update() end)
     V.online = UI.Check(f, 18, function() V.Update() end)
     V.online:SetPoint("LEFT", V.search, "RIGHT", 16, 0)
     local label = Text(f, 13, C.text)
     label:SetPoint("LEFT", V.online, "RIGHT", 8, 0)
-    label:SetText("Только в сети")
+    label:SetText(Tr["Только в сети"])
     V.shown = Text(f, 11, C.dim)
     V.shown:SetPoint("TOPRIGHT", -4, -8)
 
@@ -85,7 +86,7 @@ function V.Build(parent, w, h)
             V.list.offset = 0
             V.Update()
         end)
-        UI.Tooltip(b, col.text, (col.tip and (col.tip .. "\n") or "") .. "Нажмите, чтобы отсортировать.")
+        UI.Tooltip(b, col.text, (col.tip and (col.tip .. "\n") or "") .. Tr["Нажмите, чтобы отсортировать."])
         V.headers[#V.headers + 1] = b
     end
     V.list = UI.ScrollList(p, math.max(3, math.floor((lh - 34) / ROW_H)), ROW_H, function(row)
@@ -109,11 +110,11 @@ function V.Build(parent, w, h)
         for _, k in ipairs({ "today", "week", "month" }) do
             c[k]:SetText(item[k] > 0 and P.Format(item[k]) or NONE)
         end
-        c.seen:SetText(m.online and "|cff59eb4dв сети|r" or m.lastOnlineText or "")
+        c.seen:SetText(m.online and Tr["|cff59eb4dв сети|r"] or m.lastOnlineText or "")
     end)
     V.list:SetPoint("TOPLEFT", 6, -28)
     V.list:SetPoint("RIGHT", -6, 0)
-    V.empty = UI.EmptyText(p, "Таких игроков нет.", -34)
+    V.empty = UI.EmptyText(p, Tr["Таких игроков нет."], -34)
     V.note = Text(f, 11, C.dim)
     V.note:SetPoint("BOTTOMLEFT", 4, 2)
     f:Hide()

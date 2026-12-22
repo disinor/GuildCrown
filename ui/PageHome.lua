@@ -2,6 +2,7 @@
 -- sections: events, statics, polls, announcements, the roster.
 
 local _, ns = ...
+local Tr = ns.Tr
 local UI = ns.UI
 local C = UI.C
 local Text, Glyph = UI.Text, UI.Glyph
@@ -96,8 +97,8 @@ local STATIC_ROWS = 3
 
 local function BuildStaticsPanel(parent, w, h)
     local p = UI.Panel(parent, w, h)
-    UI.PanelHeader(p, "swords", "Статики / Рейд-составы")
-    home.staticCreate = UI.Button(p, 150, 22, "Создать статик", "gold", "plus", C.gold)
+    UI.PanelHeader(p, "swords", Tr["Статики / Рейд-составы"])
+    home.staticCreate = UI.Button(p, 150, 22, Tr["Создать статик"], "gold", "plus", C.gold)
     home.staticCreate:SetPoint("TOPRIGHT", -10, -8)
     home.staticCreate:SetScript("OnClick", function() ns.OpenStatic(nil) end)
     home.staticRows = {}
@@ -140,25 +141,25 @@ local function UpdateStatics()
             row.id = item.id
             row.mine:SetShown(item.mine)
             row.name:SetText(d.name)
-            row.info:SetText(("%s%d/%d |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t в сети %d"):format(d.raid ~= "" and (d.raid .. " |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t ") or "",
+            row.info:SetText((Tr["%s%d/%d |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t в сети %d"]):format(d.raid ~= "" and (ns.Data.PlaceName(d.raid) .. " |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t ") or "",
                 St.Filled(d), d.size, #St.OnlineMembers(d) + (St.Find(d, ns.PlayerName()) and 1 or 0)))
         end
     end
     home.staticEmpty:SetShown(#list == 0)
-    home.staticEmpty:SetText(St.CanCreate() and "Статиков пока нет. Создайте первый: состав на 10, 20 или 40 человек."
-        or "Статиков пока нет.")
+    home.staticEmpty:SetText(St.CanCreate() and Tr["Статиков пока нет. Создайте первый: состав на 10, 20 или 40 человек."]
+        or Tr["Статиков пока нет."])
 end
 
 local STAT_ROWS = {
-    { "dot", "Онлайн сейчас", "online" },
-    { "crown", "Персонажей 60 уровня", "maxLevel" },
-    { "person", "Заходили за неделю", "week" },
-    { "person_add", "Не заходили больше 30 дней", "away30" },
+    { "dot", Tr["Онлайн сейчас"], "online" },
+    { "crown", Tr["Персонажей 60 уровня"], "maxLevel" },
+    { "person", Tr["Заходили за неделю"], "week" },
+    { "person_add", Tr["Не заходили больше 30 дней"], "away30" },
 }
 
 local function BuildRosterPanel(parent, w, h)
     local p = UI.Panel(parent, w, h)
-    UI.PanelHeader(p, "chart", "Состав гильдии")
+    UI.PanelHeader(p, "chart", Tr["Состав гильдии"])
     home.statValues = {}
     for i, s in ipairs(STAT_ROWS) do
         local y = -44 - (i - 1) * 26
@@ -200,19 +201,19 @@ local function UpdateEvents()
     local E, me = ns.Events, ns.PlayerName()
     local p = home.events
     p.button:SetShown(E.CanCreate())
-    p:Fill(UpcomingEvents(), E.CanCreate() and "Ближайших событий нет. Создайте рейд, поход или сбор."
-        or "Ближайших событий нет.", function(row, item)
+    p:Fill(UpcomingEvents(), E.CanCreate() and Tr["Ближайших событий нет. Создайте рейд, поход или сбор."]
+        or Tr["Ближайших событий нет."], function(row, item)
         local d = item.d
         row.icon:SetTexture(UI.MEDIA .. (KIND_GLYPH[d.kind] or "calendar"))
         row.icon:Show()
         row.name:SetText(d.title)
         row.name:SetTextColor(UI.Unpack(C.gold))
         local a = E.AnswerOf(item.id, me)
-        local answer = a and (ANSWER_COLOR[a] .. E.ANSWER_NAMES[a] .. "|r") or "|cffa39780нет ответа|r"
+        local answer = a and (ANSWER_COLOR[a] .. E.ANSWER_NAMES[a] .. "|r") or Tr["|cffa39780нет ответа|r"]
         row.info:SetText(("%s |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t %s"):format(E.WhenText(d.at), answer))
         local n = E.Signups(item.id, d)
         row.tipTitle = d.title
-        row.tip = ("%s (%s)\nБудут: %d |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t опоздают: %d |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t не смогут: %d%s\n\nНажмите, чтобы открыть."):format(
+        row.tip = (Tr["%s (%s)\nБудут: %d |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t опоздают: %d |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t не смогут: %d%s\n\nНажмите, чтобы открыть."]):format(
             E.DateText(d.at), E.LeftText(d.at), n.Y, n.L, n.N, (d.note or "") ~= "" and ("\n" .. d.note) or "")
     end)
 end
@@ -225,24 +226,24 @@ local function UpdatePolls()
     for _, item in ipairs(P.List()) do
         if item.open and ns.Audience.Includes(item.d.aud, me) then list[#list + 1] = item end
     end
-    p:Fill(list, "Открытых опросов нет.", function(row, item)
+    p:Fill(list, Tr["Открытых опросов нет."], function(row, item)
         local d = item.d
         local _, _, total, size = P.Results(item.id, d)
         local voted = P.VoteOf(item.id, me)
         row.name:SetText(d.q)
         row.name:SetTextColor(UI.Unpack(voted and C.text or C.gold))
-        row.info:SetText((voted and "|cff59eb4dвы ответили|r" or "|cffffcc2eждёт ответа|r")
+        row.info:SetText((voted and Tr["|cff59eb4dвы ответили|r"] or Tr["|cffffcc2eждёт ответа|r"])
             .. (" |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t %d/%d"):format(total, size))
         row.tipTitle = d.q
-        row.tip = ("Проголосовали %d из %d.\n\nНажмите, чтобы открыть."):format(total, size)
+        row.tip = (Tr["Проголосовали %d из %d.\n\nНажмите, чтобы открыть."]):format(total, size)
     end)
 end
 
 local function Ago(t)
     local m = math.floor((ns.Now() - t) / 60)
-    if m < 60 then return math.max(1, m) .. " мин." end
-    if m < 1440 then return math.floor(m / 60) .. " ч." end
-    return math.floor(m / 1440) .. " дн."
+    if m < 60 then return math.max(1, m) .. Tr[" мин."] end
+    if m < 1440 then return math.floor(m / 60) .. Tr[" ч."] end
+    return math.floor(m / 1440) .. Tr[" дн."]
 end
 
 local function UpdateAnnouncements()
@@ -253,11 +254,11 @@ local function UpdateAnnouncements()
     for _, item in ipairs(N.List()) do
         if item.d.f ~= "without" and ns.Audience.Includes(item.d.aud, me) then list[#list + 1] = item end
     end
-    p:Fill(list, "Объявлений нет.", function(row, item)
+    p:Fill(list, Tr["Объявлений нет."], function(row, item)
         local d = item.d
         row.name:SetText(d.text)
         row.info:SetText(("%s |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t %s"):format(ns.ShortName(d.by) or "", Ago(d.t)))
-        row.tipTitle = "Объявление |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t " .. (d.by or "")
+        row.tipTitle = Tr["Объявление |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t "] .. (d.by or "")
         row.tip = d.text
     end)
 end
@@ -282,8 +283,8 @@ function home.Update()
     if not home.built then return end
     local R = ns.Roster
     local inGuild = IsInGuild()
-    home.guild:SetText(ns.GuildName() or "Без гильдии")
-    home.online:SetText(inGuild and ("Онлайн: %d / %d"):format(R.online, R.total) or "")
+    home.guild:SetText(ns.GuildName() or Tr["Без гильдии"])
+    home.online:SetText(inGuild and (Tr["Онлайн: %d / %d"]):format(R.online, R.total) or "")
     home.onlineDot:SetShown(inGuild)
     home.cards.total:SetText(inGuild and R.total or "—")
     home.cards.online:SetText(inGuild and R.online or "—")
@@ -309,7 +310,7 @@ end
 ns.Pages.home = {
     Build = function(page)
         local w = page:GetWidth()
-        UI.PageTitle(page, "Главная панель")
+        UI.PageTitle(page, Tr["Главная панель"])
 
         home.online = Text(page, 14, C.green)
         home.online:SetPoint("TOPRIGHT", -4, -8)
@@ -321,10 +322,10 @@ ns.Pages.home = {
 
         local cardW = (w - 3 * GAP) / 4
         local cards = {
-            { "total", "person", C.gold, "Участников" },
-            { "online", "dot", C.green, "Онлайн" },
-            { "statics", "swords", C.gold, "Статиков", "Рейдовые составы гильдии." },
-            { "events", "calendar", C.gold, "Событий впереди", "Предстоящие события, на которые вы приглашены." },
+            { "total", "person", C.gold, Tr["Участников"] },
+            { "online", "dot", C.green, Tr["Онлайн"] },
+            { "statics", "swords", C.gold, Tr["Статиков"], Tr["Рейдовые составы гильдии."] },
+            { "events", "calendar", C.gold, Tr["Событий впереди"], Tr["Предстоящие события, на которые вы приглашены."] },
         }
         home.cards = {}
         for i, c in ipairs(cards) do
@@ -340,17 +341,17 @@ ns.Pages.home = {
         local rightH = (midH - GAP) / 2
         local bottomH = page:GetHeight() + top - midH - GAP
 
-        home.events = ListPanel(page, leftW, midH, "calendar", "Ближайшие события", "Создать событие",
+        home.events = ListPanel(page, leftW, midH, "calendar", Tr["Ближайшие события"], Tr["Создать событие"],
             function() OpenSection("events", "EventsView", nil, true) end)
         home.events:SetPoint("TOPLEFT", 0, top)
         home.events.onClick = function(item) OpenSection("events", "EventsView", item.id) end
         BuildStaticsPanel(page, rightW, rightH):SetPoint("TOPLEFT", leftW + GAP, top)
-        home.polls = ListPanel(page, rightW, rightH, "poll", "Опросы", "Создать опрос",
+        home.polls = ListPanel(page, rightW, rightH, "poll", Tr["Опросы"], Tr["Создать опрос"],
             function() OpenSection("polls", "PollsView", nil, true) end)
         home.polls:SetPoint("TOPLEFT", leftW + GAP, top - rightH - GAP)
         home.polls.onClick = function(item) OpenSection("polls", "PollsView", item.id) end
         BuildRosterPanel(page, leftW, bottomH):SetPoint("TOPLEFT", 0, top - midH - GAP)
-        home.ann = ListPanel(page, rightW, bottomH, "megaphone", "Объявления", "Объявить",
+        home.ann = ListPanel(page, rightW, bottomH, "megaphone", Tr["Объявления"], Tr["Объявить"],
             function() ns.OpenMain("events") end)
         home.ann:SetPoint("TOPLEFT", leftW + GAP, top - midH - GAP)
 

@@ -8,6 +8,7 @@
 -- newest first. 0: nobody was watching then; no "o": still in the game.
 
 local _, ns = ...
+local Tr = ns.Tr
 
 local V = {}
 ns.Visits = V
@@ -188,8 +189,8 @@ end
 
 function V.Text(m)
     local login, logout = V.Login(m), V.Logout(m)
-    if login then return "|cff59eb4dс " .. Short(login) .. "|r" end
-    if logout then return "до " .. Short(logout) end
+    if login then return Tr["|cff59eb4dс "] .. Short(login) .. "|r" end
+    if logout then return Tr["до "] .. Short(logout) end
     return "|cff6a6255—|r"
 end
 
@@ -204,24 +205,24 @@ function V.Describe(m)
     local list, lines, first = List(m), {}, 1
     local login, logout = V.Login(m), V.Logout(m)
     if login then
-        lines[1] = ("Вошёл: %s, в игре %s"):format(Full(login), ns.Playtime.FormatLong(math.max(0, ns.Now() - login)))
+        lines[1] = (Tr["Вошёл: %s, в игре %s"]):format(Full(login), ns.Playtime.FormatLong(math.max(0, ns.Now() - login)))
         first = 2
     elseif logout then
         local from = list[1].i
-        lines[1] = "Вышел: " .. Full(logout) .. (from > 0 and (", был с " .. Full(from)) or "")
+        lines[1] = Tr["Вышел: "] .. Full(logout) .. (from > 0 and (Tr[", был с "] .. Full(from)) or "")
         first = 2
     elseif m.online then
-        lines[1] = "Вошёл: неизвестно, никто с аддоном этого не видел"
+        lines[1] = Tr["Вошёл: неизвестно, никто с аддоном этого не видел"]
         if list[1] and not list[1].o then first = 2 end
     else
-        lines[1] = "Вышел: точное время не записано"
+        lines[1] = Tr["Вышел: точное время не записано"]
     end
     for i = first, #list do
         local visit = list[i]
         local from, to = visit.i, visit.o or 0
         if from > 0 or to > 0 then
             local out = to > 0 and (from > 0 and SameDay(from, to) and date("%H:%M", to) or Full(to)) or "?"
-            lines[#lines + 1] = "|cffa39780Раньше: " .. (from > 0 and Full(from) or "?") .. " — " .. out .. "|r"
+            lines[#lines + 1] = Tr["|cffa39780Раньше: "] .. (from > 0 and Full(from) or "?") .. " — " .. out .. "|r"
         end
     end
     return table.concat(lines, "\n")
