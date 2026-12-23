@@ -58,7 +58,7 @@ function L.Valid(d)
         and (d.r == nil or P.RESPONSE[d.r] ~= nil or d.r == "roll" or d.r == "none")
         and (d.gp == nil or (type(d.gp) == "number" and d.gp >= 0 and d.gp <= 100000))
         and Str(d.why, 120, true) and Str(d.s, 64, true) and (d.e == nil or type(d.e) == "number")
-        and Str(d.en, 60, true) and Str(d.pool, 64, true)
+        and (d.rv == nil or type(d.rv) == "number") and Str(d.en, 60, true) and Str(d.pool, 64, true)
 end
 
 ns.Sync.Register(L.COLL, {
@@ -222,6 +222,8 @@ local function RecentBoss()
     end
     return nil, nil, id
 end
+
+L.RecentBoss = RecentBoss
 
 -- Puts an item up. `slot` is its loot-window slot (nil: no window, given by hand).
 function L.Start(link, slot, gp)
@@ -501,6 +503,7 @@ end
 ---------------------------------------------------------------------------
 
 local handlers = {}
+L.handlers = handlers -- raid/Roll.lua adds its own
 
 function handlers.S(msg, sender)
     local ml = L.MasterLooter()
@@ -591,6 +594,7 @@ end
 L.RollPattern = RollPattern
 
 function L.OnSystem(text)
+    if ns.Roll.Open() then return end -- a plain roll is on: raid/Roll.lua counts it
     local roll = NewestOpen()
     if not roll or type(text) ~= "string" then return end
     local who, value, lo, hi = text:match(RollPattern())

@@ -10,7 +10,7 @@ local N = ns.Announce
 
 local LIST_W = 290
 local LIST_ROW_H = 50
-local ANSWER_COLORS = { Y = { 0.35, 0.92, 0.30 }, L = { 1, 0.80, 0.18 }, N = { 0.95, 0.25, 0.18 } }
+local ANSWER_COLORS = E.ANSWER_COLORS
 
 local view = {}
 local form = {}
@@ -89,7 +89,7 @@ local function SignupMenu(item)
     end
     if E.CanManage(d) and not E.IsPast(d) then
         if #items > 0 then items[#items + 1] = { separator = true } end
-        for _, r in ipairs({ "Y", "L", "N" }) do
+        for _, r in ipairs(E.ANSWERS) do
             items[#items + 1] = {
                 text = Tr["Ответ: "] .. E.ANSWER_NAMES[r], checked = item.r == r, color = ANSWER_COLORS[r],
                 func = function() Result(E.Answer(id, item.name, r)) end,
@@ -121,8 +121,8 @@ function view.UpdateDetail()
         b.sel:SetShown(mine == r)
     end
     local n, list = E.Signups(id, d)
-    view.counts:SetText((Tr["Буду |cff59eb4d%d|r   Опоздаю |cffffcc2e%d|r   Не смогу |cfff24030%d|r   Молчат %d"])
-        :format(n.Y, n.L, n.N, n.none))
+    view.counts:SetText((Tr["Буду |cff59eb4d%d|r   Опоздаю |cffffcc2e%d|r   Не уверены |cff73bfff%d|r   Не смогу |cfff24030%d|r   Молчат %d"])
+        :format(n.Y, n.L, n.M, n.N, n.none))
     local wait = ns.Whisper.Waiting("event|" .. id)
     view.countsNote:SetText(wait > 0 and (Tr["спрошены шёпотом: "] .. wait) or "")
     local found = view.search:Filter(list)
@@ -236,7 +236,7 @@ local function BuildForm(parent)
     about:SetPoint("RIGHT", -16, 0)
     about:SetWordWrap(true)
     about:SetJustifyH("LEFT")
-    about:SetText(Tr["У игроков с GuildCrown появится окно «Буду / Опоздаю / Не смогу», за час и за 15 минут "]
+    about:SetText(Tr["У игроков с GuildCrown появится окно «Буду / Опоздаю / Не уверен / Не смогу», за час и за 15 минут "]
         .. Tr["до начала — напоминание в центре экрана. Остальных спросит автошёпот (Настройки > Автошёпот)."])
 
     form.status = Text(f, 12, C.red)
@@ -392,7 +392,7 @@ ns.Pages.events = {
 
         view.answerButtons = {}
         local x = 12
-        for _, r in ipairs({ "Y", "L", "N" }) do
+        for _, r in ipairs(E.ANSWERS) do
             local b = UI.Button(d, 110, 28, E.ANSWER_NAMES[r], "dark")
             b:SetPoint("TOPLEFT", x, -110)
             b.text:SetTextColor(UI.Unpack(ANSWER_COLORS[r]))

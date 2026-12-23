@@ -6,7 +6,7 @@ local self = arg[0]
 local H = (self:match("^(.*/)") or "./")
 local CYR = "[\208\209][\128-\191]"
 
-local ALLOWED = { "local REFUSALS", "local refused =", "local classPrefix", '["бис"]', '["ос"]', "local ALIASES", '"Русский"' }
+local ALLOWED = { "local REFUSALS", "Words(", "local LOOKALIKE", "LOOKALIKE):gsub", "local refused =", "local classPrefix", '["бис"]', '["ос"]', "local ALIASES", '"Русский"' }
 
 if not mode then
   local bad = 0

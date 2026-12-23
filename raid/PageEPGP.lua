@@ -127,7 +127,13 @@ local function MakeRow(row)
         local c = E.Config()
         local lines = { (Tr["EP %s, GP %s (с базой %s), PR %.3f"]):format(E.Num(r.ep), E.Num(r.gp), E.Num(r.gp + c.base), r.pr) }
         if r.below then lines[#lines + 1] = (Tr["EP ниже минимума (%d): в очереди на лут после остальных."]):format(c.minEP) end
-        if #r.alts > 0 then lines[#lines + 1] = Tr["Альты: "] .. table.concat(r.alts, ", ") end
+        if #r.alts > 0 then
+            local alts = {}
+            for i, name in ipairs(r.alts) do alts[i] = name end
+            table.sort(alts)
+            for i, name in ipairs(alts) do alts[i] = UI.ColorName(name) end
+            lines[#lines + 1] = Tr["Альты: "] .. table.concat(alts, ", ")
+        end
         lines[#lines + 1] = Tr["Клик: история очков игрока."]
         return table.concat(lines, "\n")
     end)
@@ -544,14 +550,8 @@ ns.RaidTabs.epgp = {
                 local lines = { E.OpText(d), Tr["Автор: "] .. d.by }
                 if d.pts then
                     local names = {}
-                    for name, val in pairs(d.pts) do names[#names + 1] = name .. " " .. E.Num(val) end
-                    table.sort(names)
-                    if #names > 12 then
-                        local n = #names
-                        for i = n, 13, -1 do names[i] = nil end
-                        names[13] = (Tr["и ещё %d"]):format(n - 12)
-                    end
-                    lines[#lines + 1] = table.concat(names, ", ")
+                    for name, val in pairs(d.pts) do names[#names + 1] = { name = name, note = " " .. E.Num(val) } end
+                    lines[#lines + 1] = UI.PlayerList(names, 40)
                 end
                 if E.Undone(self.op.id) then lines[#lines + 1] = Colored(Tr["Отменено"], C.red) end
                 if E.ICan() and d.ty ~= "undo" and not E.Undone(self.op.id) then lines[#lines + 1] = Tr["Правый клик: отменить."] end

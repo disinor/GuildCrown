@@ -20,6 +20,8 @@ GS.FRESH = 3 * 3600            -- an inspected score this old is taken again
 local SHARE_GAP = 60           -- at most one new score of the same player a minute
 local PUBLISH_DELAY = 5        -- seconds after a gear change
 local PUBLISH_MIN_GAP = 60     -- at most one broadcast a minute
+local LOOK_AGAIN = 60          -- some items were not loaded: count again
+local RESEND = 75              -- after login the score goes out twice
 local floor = math.floor
 
 ---------------------------------------------------------------------------
@@ -212,7 +214,8 @@ end
 -- "1234" coloured, or a grey dash.
 function GS.Text(name)
     local s = GS.Get(name)
-    if not s or s <= 0 then return "|cff666666—|r" end
+    if not s then return "|cff666666—|r" end
+    if s <= 0 then return "|cff6666660|r" end -- known: grey and white items give nothing
     return "|c" .. ns.UI.Hex(GS.Color(s)) .. s .. "|r"
 end
 
@@ -241,6 +244,9 @@ local function Publish(attempt)
         C_Timer.After(2, function() Publish((attempt or 0) + 1) end)
         return
     end
+    if not complete and (attempt or 0) < 15 then
+        C_Timer.After(LOOK_AGAIN, function() Publish((attempt or 0) + 1) end)
+    end
     local me = ns.PlayerName()
     local d = ns.Sync.Get(GS.COLL, me)
     if d and d.s == score and d.i == ilvl then return end
@@ -250,8 +256,7 @@ local function Publish(attempt)
         C_Timer.After(PUBLISH_MIN_GAP - (now - lastPublishAt) + 1, Publish)
         return
     end
-    lastPublishAt, lastPublished = now, score
-    ns.Sync.Put(GS.COLL, me, { s = score, i = ilvl })
+    if ns.Sync.Put(GS.COLL, me, { s = score, i = ilvl }) then lastPublishAt, lastPublished = now, score end
 end
 
 local function Schedule()
@@ -263,6 +268,15 @@ end
 ns.On("PLAYER_EQUIPMENT_CHANGED", Schedule)
 ns.Listen("ROSTER", function()
     if ns.Roster.loaded and not lastPublished and not pendingTimer then Schedule() end
+end)
+
+-- The first broadcast leaves seconds after login. A copy that missed it would show
+-- no score until the next exchange of data, up to 20 minutes later.
+local resent = false
+ns.Listen("ROSTER", function()
+    if resent or not ns.Roster.loaded then return end
+    resent = true
+    C_Timer.After(RESEND, function() ns.Sync.Resend(GS.COLL, ns.PlayerName()) end)
 end)
 
 ---------------------------------------------------------------------------

@@ -192,6 +192,7 @@ function view.UpdateDetail()
     local meta = { Tr["для: "] .. ns.Audience.Text(d.aud) }
     if d.multi then meta[#meta + 1] = Tr["можно несколько ответов"] end
     if d.anon then meta[#meta + 1] = Tr["анонимный"] end
+    if d.priv then meta[#meta + 1] = Tr["скрыт от остальных"] end
     view.meta:SetText(Tr["автор "] .. d.by .. dot .. (P.IsOpen(d) and (Tr["до "] .. ns.Events.WhenText(d.e)) or Tr["завершён"])
         .. "\n" .. table.concat(meta, dot))
     -- Two lines fit above the options; longer details push the options down.
@@ -292,6 +293,11 @@ end
 -- Create form
 ---------------------------------------------------------------------------
 
+local function UpdateClassText()
+    local c = ns.Audience.ClassField(form.classSet)
+    form.classes.text:SetText(c and ns.Audience.ClassText(c) or Tr["Все классы"])
+end
+
 local function BuildForm(parent)
     local f = UI.Panel(parent, parent:GetWidth(), parent:GetHeight())
     f:SetPoint("TOPLEFT")
@@ -330,26 +336,44 @@ local function BuildForm(parent)
     form.aud:SetPoint("TOPLEFT", x, -190)
 
     Label(-226, Tr["Уровень"])
-    form.level = UI.LevelLimit(f, x, -226, function() return ns.Audience.FromValue(form.audValue) end)
+    form.level = UI.LevelLimit(f, x, -226, function()
+        local aud = ns.Audience.FromValue(form.audValue)
+        aud.c = ns.Audience.ClassField(form.classSet)
+        return aud
+    end)
 
-    Label(-262, Tr["Срок"])
+    Label(-262, Tr["Класс"])
+    form.classSet = {}
+    form.classes = UI.Dropdown(f, w, 26, function(v, on)
+        form.classSet[v] = on or nil
+        UpdateClassText()
+        form.level:Update()
+    end)
+    form.classes:SetPoint("TOPLEFT", x, -262)
+
+    Label(-298, Tr["Срок"])
     form.dur = UI.Dropdown(f, 160, 26, function(v) form.durValue = v end)
-    form.dur:SetPoint("TOPLEFT", x, -262)
+    form.dur:SetPoint("TOPLEFT", x, -298)
     form.dur:SetItems(P.DURATIONS)
 
     form.multi = UI.Check(f, 18)
-    form.multi:SetPoint("TOPLEFT", x, -302)
+    form.multi:SetPoint("TOPLEFT", x, -338)
     local t1 = Text(f, 13, C.text)
     t1:SetPoint("LEFT", form.multi, "RIGHT", 8, 0)
     t1:SetText(Tr["Можно выбрать несколько вариантов"])
     form.anon = UI.Check(f, 18)
-    form.anon:SetPoint("TOPLEFT", x, -328)
+    form.anon:SetPoint("TOPLEFT", x, -364)
     local t2 = Text(f, 13, C.text)
     t2:SetPoint("LEFT", form.anon, "RIGHT", 8, 0)
     t2:SetText(Tr["Анонимный: показывать только числа"])
+    form.priv = UI.Check(f, 18)
+    form.priv:SetPoint("TOPLEFT", x, -390)
+    local t3 = Text(f, 13, C.text)
+    t3:SetPoint("LEFT", form.priv, "RIGHT", 8, 0)
+    t3:SetText(Tr["Скрыть от тех, кому опрос не адресован"])
 
     local note = Text(f, 11, C.dim)
-    note:SetPoint("TOPLEFT", 16, -358)
+    note:SetPoint("TOPLEFT", 16, -420)
     note:SetPoint("RIGHT", -16, 0)
     note:SetWordWrap(true)
     note:SetJustifyH("LEFT")
@@ -358,11 +382,11 @@ local function BuildForm(parent)
         .. Tr["Кто не в сети, того спросим, когда зайдёт, пока опрос открыт."])
 
     form.status = Text(f, 12, C.red)
-    form.status:SetPoint("TOPLEFT", 16, -398)
+    form.status:SetPoint("TOPLEFT", 16, -464)
     form.status:SetPoint("RIGHT", -16, 0)
 
     form.save = UI.Button(f, 180, 30, Tr["Создать опрос"], "green", "check")
-    form.save:SetPoint("TOPLEFT", 16, -422)
+    form.save:SetPoint("TOPLEFT", 16, -488)
     form.cancel = UI.Button(f, 140, 30, Tr["Отмена"], "dark", "close")
     form.cancel:SetPoint("LEFT", form.save, "RIGHT", 8, 0)
     form.cancel:SetScript("OnClick", function() f:Hide() end)
@@ -376,6 +400,7 @@ local function BuildForm(parent)
         for i, box in ipairs(form.o) do options[i] = box:GetText() end
         local ok, err, id = P.Create({
             q = form.q:GetText(), o = options, multi = form.multi.checked, anon = form.anon.checked,
+            priv = form.priv.checked,
             aud = aud, dur = form.durValue,
         })
         if not ok then
@@ -395,11 +420,19 @@ function view.OpenForm()
     form.audValue = "all"
     form.aud:SetItems(ns.Audience.Items())
     form.aud:SetValue("all")
+    form.classSet = {}
+    local classes = {}
+    for i, cf in ipairs(ns.Audience.CLASSES) do
+        classes[i] = { value = cf, text = ns.Audience.ClassName(cf), checked = false }
+    end
+    form.classes:SetItems(classes)
+    UpdateClassText()
     form.level:Set(nil)
     form.durValue = 86400
     form.dur:SetValue(86400)
     form.multi:SetChecked(false)
     form.anon:SetChecked(false)
+    form.priv:SetChecked(true) -- changes nothing in a poll for the whole guild
     form.status:SetText("")
     form.frame:Show()
     form.q:SetFocus()
@@ -412,7 +445,7 @@ end
 function view.Refresh()
     if not view.list then return end
     local items = P.List()
-    if view.selected and not P.Get(view.selected) then view.selected = nil end
+    if view.selected and not P.CanSee(P.Get(view.selected)) then view.selected = nil end
     if not view.selected and items[1] then view.selected = items[1].id end
     view.list:SetItems(items)
     view.listEmpty:SetShown(#items == 0)
@@ -533,7 +566,7 @@ ns.Pages.polls = {
                         if c == i then names[#names + 1] = v.name end
                     end
                 end
-                return #names > 0 and table.concat(names, ", ") or Tr["Никто не выбрал."]
+                return UI.PlayerList(names) or Tr["Никто не выбрал."]
             end)
             view.options[i] = row
         end

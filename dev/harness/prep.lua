@@ -111,3 +111,43 @@ f:Open(); check(f.elix:GetText() == "3", "shown back")
 f.elix:SetText("11"); f.save:GetScript("OnClick")(f.save)
 check(ns.Prep.Config().elixirs == 3 and f.status:GetText():find("от 0 до 10"), "11 refused")
 print("ERRORS3", bad + (ERRORS or 0))
+-- durability: the own one, GuildCrown's report, LibDurability of other addons
+do
+  local WEAR = { [5] = { 100, 100 }, [7] = { 0, 80 }, [6] = { 10, 40 } }
+  _G.GetInventoryItemDurability = function(s) if WEAR[s] then return WEAR[s][1], WEAR[s][2] end end
+  local d = Prep.ReadDurability()
+  check(d.p == 50 and d.b == 1 and d.s[7] == 0 and d.s[6] == 25 and not d.s[5], "own durability")
+  Prep.ReadSelf(); check(Prep.Check(GM).dur == "missing", "a broken item is a problem")
+  WEAR = { [5] = { 90, 100 } }; Prep.ReadSelf(); check(Prep.Check(GM).dur == "ok", "90% is fine")
+  check(Prep.Check(OF).dur == nil and Prep.Check(OF).wear == nil, "unknown is not a problem")
+  SENT = {}; Prep.Receive({ t = "Q" }, OF); check(SENT[1].msg.u.p == 90, "reported to the leader")
+  local function lib(text, who) FireEvent("CHAT_MSG_ADDON", "LibDRBLT", text, "RAID", who) end
+  lib("R", OF); lib("0,0", OF); lib("500,1", OF); lib("x", OF); check(not Prep.Check(OF).wear, "requests, empty and bad answers ignored")
+  lib("20,0", "Рядовой"); check(not Prep.facts["Рядовой"], "only the group")
+  lib("20,0", OF); check(Prep.Check(OF).dur == "missing" and Prep.Check(OF).wear.p == 20, "DBM's answer")
+  Prep.Start()
+  Prep.Receive({ t = "A", g = {}, u = { p = 70, b = 1, s = { [7] = 0 } } }, OF); lib("71,1", OF)
+  check(Prep.Check(OF).wear.s and Prep.Check(OF).wear.p == 70, "GuildCrown's answer says more")
+  Prep.Receive({ t = "A", g = {}, u = { p = 70, b = 1, s = { [99] = "x" } } }, OF); check(Prep.Check(OF).wear.s[7] == 0, "a bad one ignored")
+  local said for _, l in ipairs(Prep.ReportLines()) do if l:find(OF, 1, true) and l:find("прочность 70%%, сломано 1") then said = true end end
+  check(said, "in the raid chat")
+  local tip; GameTooltip.AddLine = function(_, t) tip = t end
+  v.Refresh(); for _, row in ipairs(v.list.rows) do if row.item and row.item.name == OF then row:GetScript("OnEnter")(row) check(row.cells.dur:GetText():find("70%% %(1%)"), "cell") end end
+  check(tip:find("Ноги 0%", 1, true) and tip:find("сломано: 1", 1, true), "tooltip")
+  f:Open(); check(f.dur:GetText() == "30", "30 by default"); f.elix:SetText("0"); f.dur:SetText("101"); f.save:GetScript("OnClick")(f.save); check(Prep.Config().dur == 30, "101 refused")
+  f.dur:SetText("0"); f.save:GetScript("OnClick")(f.save); check(Prep.Config().dur == 0 and Prep.Check(OF).dur == nil, "0: not checked")
+end
+-- players in a tooltip: by class, coloured, counted
+do
+  local UI, real = ns.UI, ns.Roster.Get
+  _G.RAID_CLASS_COLORS = { MAGE = { r = 0, g = 0, b = 1 }, WARRIOR = { r = 1, g = 0, b = 0 } }
+  local who = { ["Боб"] = "MAGE", ["Аня"] = "MAGE", ["Вик"] = "WARRIOR" }
+  ns.Roster.Get = function(n) if n:find("^m%d") then return { classFile = "MAGE" } end return who[n] and { classFile = who[n] } end
+  local t = UI.PlayerList({ "Вик", { name = "Боб", note = " 5" }, "Аня", "Чужой" }); print(t)
+  check(t:find("^Всего игроков: 4\n") and t:find("MAGE|r 2: |cff0000ffАня|r, |cff0000ffБоб|r 5\n", 1, true) and t:find("|cffff0000Вик|r", 1, true) and t:find("не известен 1: Чужой", 1, true), "player list")
+  check(t:find("Аня", 1, true) < t:find("Вик", 1, true), "the largest class first")
+  local many = { "Вик" }; for i = 1, 200 do many[#many + 1] = "m" .. i end
+  t = UI.PlayerList(many); check(t:find("MAGE|r 200: ", 1, true) and t:find("и ещё 141", 1, true) and t:find("Вик", 1, true), "a long list is cut, the counts are not")
+  check(UI.PlayerList({}) == nil and UI.ColorName("Рейды") == "Рейды", "nobody; a plain title"); ns.Roster.Get = real
+end
+print("ERRORS4", bad + (ERRORS or 0))

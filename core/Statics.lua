@@ -15,6 +15,13 @@
 -- written by the player themself, by someone who may edit the static, or by
 -- the auto-whisper sender (the "announce" right) for players without the addon.
 --
+--   lo, gs  — optional: lowest level and gear score to apply (see "Applications")
+--
+-- Applications to join are records of the "stapp" collection, id "<static>|<name>":
+--   { r = role, m = comment, at = time }  written by the player, deleted by the
+--   player (taken back) or by an editor of the static (accepted);
+--   { ..., st = "N" }  written by an editor: declined, the player may apply again.
+--
 -- Rights:
 --   create         — statics_manage
 --   edit           — statics_any, the owner (with statics_manage), or the leader
@@ -82,6 +89,10 @@ function St.Valid(d)
             local n = d.need[r]
             if n ~= nil and (type(n) ~= "number" or n < 0 or n > d.size) then return false end
         end
+    end
+    for key, most in pairs({ lo = 100, gs = 99999 }) do
+        local n = d[key]
+        if n ~= nil and (type(n) ~= "number" or n % 1 ~= 0 or n < 1 or n > most) then return false end
     end
     if d.call ~= nil and (type(d.call) ~= "table" or type(d.call.k) ~= "number"
         or type(d.call.w) ~= "string" or #d.call.w > 120
@@ -265,6 +276,8 @@ function St.Create(fields)
         owner = ns.PlayerName(),
         leader = fields.leader ~= "" and fields.leader or nil,
         need = fields.need,
+        lo = fields.lo,
+        gs = fields.gs,
         slots = {},
         bench = {},
     }
@@ -287,6 +300,7 @@ function St.Update(id, fields)
     d.note = Trim(fields.note, LIMITS.note)
     d.leader = fields.leader ~= "" and fields.leader or nil
     d.need = fields.need
+    d.lo, d.gs = fields.lo, fields.gs
     if d.name == "" then return false, Tr["Укажите название статика."] end
     if not ValidSize(fields.size) then return false, Tr["Размер статика: 10, 20 или 40."] end
     if fields.size < d.size then
@@ -684,3 +698,183 @@ ns.Whisper.AddSource("call", {
         return true, St.ANSWER_NAMES[a]
     end,
 })
+
+---------------------------------------------------------------------------
+-- Applications: a player asks to join, the leader or an editor decides
+---------------------------------------------------------------------------
+
+St.APPS = "stapp"
+St.APP_TEXT = 100
+local APP_DAYS = 30
+
+local function AppFresh(at)
+    return type(at) == "number" and at > ns.Now() - APP_DAYS * 86400
+end
+
+local function AppKey(id)
+    if type(id) == "string" then return id:match("^(.+)|([^|]+)$") end
+end
+
+ns.Sync.Register(St.APPS, {
+    retry = true,
+    openRelay = true, -- the leader may come online after the player has left
+    canWrite = function(author, data, _, id)
+        local sid, name = AppKey(id)
+        if not sid or not ns.Roster.IsMember(author) then return false end
+        if data ~= nil and (not St.ROLE_NAMES[data.r] or type(data.m) ~= "string" or #data.m > St.APP_TEXT * 2
+            or not AppFresh(data.at) or (data.st ~= nil and data.st ~= "N")) then return false end
+        if author == name and (data == nil or data.st == nil) then return true end
+        if data ~= nil and data.st ~= "N" then return false end
+        local d = St.Get(sid)
+        return d ~= nil and IsEditor(author, d)
+    end,
+})
+
+-- Who must have what to apply, as an audience.
+function St.Limits(d)
+    return { k = "all", lo = d.lo, gs = d.gs }
+end
+
+-- The leader and the owner are told about applications; other editors only see them.
+function St.IsMine(d)
+    local me = ns.PlayerName()
+    return d ~= nil and (d.leader == me or d.owner == me)
+end
+
+-- The application of `name`: its record and who wrote it (who declined), or nil.
+function St.AppOf(id, name)
+    local a, rec = ns.Sync.Get(St.APPS, id .. "|" .. name)
+    if a and AppFresh(a.at) then return a, rec.a end
+end
+
+-- Waiting applications to the static, the first come first: { name, m, r, text, at }.
+function St.Apps(id)
+    local list = {}
+    local d = St.Get(id)
+    if not d then return list end
+    for key, a in ns.Sync.Each(St.APPS) do
+        local sid, name = AppKey(key)
+        local m = ns.Roster.Get(name)
+        if sid == id and m and not a.st and AppFresh(a.at) and not St.Find(d, name) then
+            list[#list + 1] = { name = name, m = m, r = a.r, text = a.m, at = a.at }
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.at ~= b.at then return a.at < b.at end
+        return a.name < b.name
+    end)
+    return list
+end
+
+-- Applications waiting in the statics the player leads or owns.
+function St.WaitingApps()
+    local n = 0
+    for id, d in ns.Sync.Each(St.COLL) do
+        if St.IsMine(d) then n = n + #St.Apps(id) end
+    end
+    return n
+end
+
+function St.Apply(id, role, text)
+    local d, me = St.Get(id), ns.PlayerName()
+    if not d then return false, Tr["Статик не найден."] end
+    if St.Find(d, me) then return false, Tr["Вы уже в этом статике."] end
+    local why = ns.Audience.WhyNot(St.Limits(d), me)
+    if why then return false, (Tr["Вы не подходите: %s."]):format(why) end
+    if not St.ROLE_NAMES[role] then return false, Tr["Выберите роль."] end
+    return ns.Sync.Put(St.APPS, id .. "|" .. me, { r = role, m = Trim(text, St.APP_TEXT), at = ns.Now() })
+end
+
+function St.Withdraw(id)
+    return ns.Sync.Delete(St.APPS, id .. "|" .. ns.PlayerName())
+end
+
+-- Puts the player into the first free slot, else into the reserve.
+-- Returns ok, err, "slot" or "bench".
+function St.AcceptApp(id, name)
+    local old, a = St.Get(id), St.AppOf(id, name)
+    if not old then return false, Tr["Статик не найден."] end
+    if not a or a.st then return false, Tr["Заявки уже нет."] end
+    local where = St.Find(old, name)
+    if not where then
+        local d = Copy(old)
+        for i = 1, d.size do
+            if not d.slots[i] then
+                d.slots[i], where = { n = name, r = a.r }, "slot"
+                break
+            end
+        end
+        if not where then
+            if #d.bench >= St.BENCH_MAX then return false, Tr["Мест нет ни в составе, ни в запасе."] end
+            d.bench[#d.bench + 1], where = { n = name, r = a.r }, "bench"
+        end
+        local ok, err = Save(id, d)
+        if not ok then return false, err end
+    end
+    ns.Sync.Delete(St.APPS, id .. "|" .. name)
+    return true, nil, where
+end
+
+function St.DeclineApp(id, name)
+    local a = St.AppOf(id, name)
+    if not a or a.st then return false, Tr["Заявки уже нет."] end
+    return ns.Sync.Put(St.APPS, id .. "|" .. name, { r = a.r, m = a.m, at = ns.Now(), st = "N" })
+end
+
+local appsTold = {} -- [key .. time] = true: the leader has been told this session
+
+local function TellApps()
+    if not ns.Roster.loaded then return end
+    local fresh, text = 0, nil
+    for id, d in ns.Sync.Each(St.COLL) do
+        if St.IsMine(d) then
+            for _, a in ipairs(St.Apps(id)) do
+                local key = id .. "|" .. a.name .. a.at
+                if not appsTold[key] then
+                    appsTold[key] = true
+                    fresh = fresh + 1
+                    text = (Tr["%s просится в статик «%s» (%s)."]):format(a.name, d.name, St.ROLE_NAMES[a.r])
+                end
+            end
+        end
+    end
+    if fresh > 0 then
+        ns.Print((fresh == 1 and text or (Tr["новых заявок в ваши статики: %d."]):format(fresh))
+            .. Tr[" Ответить: страница «Статики», кнопка «Заявки»."])
+    end
+    -- The player's own applications: declined ones are told once, also after a relog.
+    GuildCrownDB = type(GuildCrownDB) == "table" and GuildCrownDB or {}
+    local seen = GuildCrownDB.appSeen or {}
+    GuildCrownDB.appSeen = seen
+    for id, d in ns.Sync.Each(St.COLL) do
+        local a = St.AppOf(id, ns.PlayerName())
+        local key = id .. "|" .. ns.PlayerName()
+        if a and a.st and seen[key] ~= a.at and not St.Find(d, ns.PlayerName()) then
+            seen[key] = a.at
+            ns.Print((Tr["ваша заявка в статик «%s» отклонена."]):format(d.name))
+        end
+    end
+    for key, at in pairs(seen) do if not AppFresh(at) then seen[key] = nil end end
+end
+
+local appsSoon, appsCleaned = false, false
+local function TellAppsSoon()
+    if appsSoon then return end
+    appsSoon = true
+    C_Timer.After(1, function()
+        appsSoon = false
+        TellApps()
+    end)
+end
+ns.Listen("SYNC_CHANGED", function(coll)
+    if coll == St.APPS or coll == St.COLL then TellAppsSoon() end
+end)
+ns.Listen("ROSTER", function()
+    if appsCleaned or not ns.Roster.loaded then return end
+    appsCleaned = true
+    ns.Sync.Forget(St.APPS, function(id)
+        local a = ns.Sync.Get(St.APPS, id)
+        return a ~= nil and not AppFresh(a.at)
+    end)
+    TellAppsSoon()
+end)

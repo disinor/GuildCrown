@@ -474,7 +474,7 @@ ns.RaidTabs.history = {
             UI.Tooltip(row, function(self) return self.item and self.item.d.n end, function(self)
                 if not self.item then return nil end
                 local d = self.item.d
-                return (Tr["Лидер: %s\n%s - %s\nКлик: открыть карточку рейда."]):format(d.lead,
+                return (Tr["Лидер: %s\n%s - %s\nКлик: открыть карточку рейда."]):format(UI.ColorName(d.lead),
                     date("%d.%m.%Y %H:%M", d.t0), date("%H:%M", d.t1))
             end)
         end, FillHist)

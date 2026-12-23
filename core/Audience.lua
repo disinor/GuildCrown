@@ -79,6 +79,31 @@ function A.Includes(a, name)
     return false
 end
 
+-- Why guild member `name` is not in the audience, for that player to read; nil
+-- when they are.
+function A.WhyNot(a, name)
+    if A.Includes(a, name) then return nil end
+    local m = ns.Roster.Get(name)
+    if not m then return Tr["вы не в гильдии"] end
+    local why = {}
+    if a.lo and m.level < a.lo then why[#why + 1] = (Tr["ваш уровень %d, нужен от %d"]):format(m.level, a.lo) end
+    if a.hi and m.level > a.hi then why[#why + 1] = (Tr["ваш уровень %d, нужен до %d"]):format(m.level, a.hi) end
+    if a.gs then
+        local score = ns.GS.Get(name)
+        if score and score > 0 and score < a.gs then why[#why + 1] = (Tr["ваш ГС %d, нужен от %d"]):format(score, a.gs) end
+    end
+    if a.c and not HasClass(a.c, m.classFile) then why[#why + 1] = (Tr["нужны классы: %s"]):format(A.ClassText(a.c)) end
+    if a.k == "rank" and (ns.Roster.RankIndex(name) or 99) > a.r then
+        why[#why + 1] = (Tr["нужен ранг «%s» или выше"]):format(ns.Roster.RankName(a.r))
+    end
+    if a.k == "static" then
+        local d = ns.Statics.Get(a.s)
+        if not d then why[#why + 1] = Tr["только для удалённого статика"]
+        elseif not ns.Statics.Find(d, name) then why[#why + 1] = (Tr["только для состава статика «%s»"]):format(d.name) end
+    end
+    return table.concat(why, "; ")
+end
+
 local function BaseText(a)
     if not a or a.k == "all" then return Tr["вся гильдия"] end
     if a.k == "rank" then

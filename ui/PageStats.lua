@@ -11,10 +11,11 @@ local S = ns.Stats
 local view = { sort = "raid" }
 
 ---------------------------------------------------------------------------
--- Small bar chart: chart:SetData({ { v = number|nil, tip = "...", label = "..." } ... })
+-- Small bar chart: chart:SetData({ { v = number|nil, tip = "...", label = "...", sel = bool } ... })
+-- onClick(item): the bars can be clicked.
 ---------------------------------------------------------------------------
 
-local function Chart(parent, w, h, count)
+local function Chart(parent, w, h, count, onClick)
     local c = CreateFrame("Frame", nil, parent)
     c:SetSize(w, h)
     local gap = 2
@@ -31,6 +32,12 @@ local function Chart(parent, w, h, count)
         slot:EnableMouse(true)
         local hl = UI.Solid(slot, "HIGHLIGHT", 1, 0.9, 0.7, 0.08)
         hl:SetAllPoints()
+        slot.sel = UI.Solid(slot, "BACKGROUND", 1, 0.8, 0.3, 0.25)
+        slot.sel:SetAllPoints()
+        slot.sel:Hide()
+        if onClick then
+            slot:SetScript("OnMouseUp", function(self) if self.item then onClick(self.item) end end)
+        end
         slot.fill = slot:CreateTexture(nil, "ARTWORK")
         slot.fill:SetPoint("BOTTOMLEFT")
         slot.fill:SetPoint("BOTTOMRIGHT")
@@ -55,6 +62,7 @@ local function Chart(parent, w, h, count)
                 slot.fill:Hide()
             end
             slot.label:SetText(it and it.label or "")
+            slot.sel:SetShown(it ~= nil and it.sel == true)
         end
     end
     return c
@@ -100,6 +108,7 @@ function view.Update()
     if view.comp then view.comp:SetShown(allowed and tab == "comp") end
     ns.StatsAddon.frame:SetShown(allowed and tab == "addon")
     ns.StatsTime.frame:SetShown(allowed and tab == "time")
+    ns.StatsSchedule.frame:SetShown(allowed and tab == "sched")
     view.locked:SetShown(not allowed)
     if not allowed then return end
     if tab == "comp" then
@@ -110,6 +119,9 @@ function view.Update()
         return
     elseif tab == "time" then
         ns.StatsTime.Update()
+        return
+    elseif tab == "sched" then
+        ns.StatsSchedule.Update()
         return
     end
 
@@ -128,30 +140,45 @@ function view.Update()
     view.cards.left:SetText(#left)
     view.cards.raids:SetText(("%d |cffa39780/ %d / %d|r"):format(runs.raid, runs.party, runs.pvp))
 
-    local items = {}
+    local items, picked = {}, nil
     for i, d in ipairs(days) do
+        if d.key == view.day then picked = d end
         items[i] = {
-            v = d.avg, label = (i % 5 == 0) and Short(d.t) or "",
+            key = d.key, sel = d.key == view.day, v = d.avg, label = (i % 5 == 0) and Short(d.t) or "",
             title = date("%d.%m.%Y", d.t),
-            tip = d.avg and (Tr["В среднем %.1f, пик %d (по %d ч наблюдений)"]):format(d.avg, d.peak, d.hours)
-                or Tr["Нет данных: никто с аддоном не был в игре."],
+            tip = (d.avg and (Tr["В среднем %.1f, пик %d (по %d ч наблюдений)"]):format(d.avg, d.peak, d.hours)
+                or Tr["Нет данных: никто с аддоном не был в игре."])
+                .. Tr["\n|cff999999Клик — этот день по часам, ещё клик — снова за 30 дней|r"],
         }
     end
     view.dayChart:SetData(items)
     local hours = {}
     for h = 0, 23 do
+        local v = byHour[h]
+        if picked then v = picked.h[h] end
         hours[h + 1] = {
-            v = byHour[h], label = (h % 3 == 0) and tostring(h) or "",
+            v = v, label = (h % 3 == 0) and tostring(h) or "",
             title = ("%02d:00-%02d:59"):format(h, h),
-            tip = byHour[h] and (Tr["В среднем в сети %.1f"]):format(byHour[h]) or Tr["Нет данных."],
+            tip = v and (picked and (Tr["В сети: %d"]):format(v) or (Tr["В среднем в сети %.1f"]):format(v)) or Tr["Нет данных."],
         }
     end
     view.hourChart:SetData(hours)
+    view.hourTitle:SetText(picked and (Tr["Онлайн по часам за %s"]):format(date("%d.%m.%Y", picked.t))
+        or Tr["Когда гильдия в игре (по вашим часам)"])
+    view.dayReset:SetShown(picked ~= nil)
     view.chartNote:SetText(totals.hours > 0
         and (Tr["Наблюдений: %d ч за %d дней. Данные копят все, у кого запущен GuildCrown."]):format(totals.hours, S.DAYS)
         or Tr["Данных пока нет: они появятся, пока кто-то с GuildCrown в игре."])
 
-    for _, r in ipairs(rows) do r.online = ns.Playtime.Played(r.m) or -1 end
+    view.filter:Refresh()
+    local all = rows
+    rows = {}
+    for _, r in ipairs(all) do
+        if view.filter:Match(r.m) then
+            r.online = ns.Playtime.Played(r.m) or -1
+            rows[#rows + 1] = r
+        end
+    end
     SortRows(rows)
     view.table:SetItems(rows)
     view.tableNote:SetText((Tr["За %d дней: рейдов %d, подземелий %d, полей боя %d, событий %d."])
@@ -213,14 +240,7 @@ local function FillBar(row, list, total)
     local share = total > 0 and n / total or 0
     row.value:SetText(("%d  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  %s%%"):format(n, (("%.1f"):format(share * 100)):gsub("%.", ",")))
     row.bar:SetValue(share, row.color)
-    if n == 0 then
-        row.names = nil
-    else
-        table.sort(list)
-        local shown = {}
-        for i = 1, math.min(n, 30) do shown[i] = list[i] end
-        row.names = table.concat(shown, ", ") .. (n > 30 and (Tr[" ... и ещё "] .. (n - 30)) or "")
-    end
+    row.names = UI.PlayerList(list)
 end
 
 local function BuildComposition(parent, w, h)
@@ -283,13 +303,17 @@ local function BuildComposition(parent, w, h)
     view.levelAll:SetPoint("LEFT", view.levelTop, "RIGHT", 6, 0)
     view.levelAll:SetScript("OnClick", function() SetLevels("", "") end)
 
+    -- Class, role, time in the game, favourites (the level has its own row above)
+    view.compFilter = UI.MemberFilter(comp, function() view.UpdateComposition() end, true)
+    view.compFilter:SetPoint("TOPLEFT", 0, -72)
+
     local pw = math.floor((w - 8) / 2)
-    local ph = h - 38 - 74
+    local ph = h - 38 - 104
     local lp = UI.Panel(comp, pw, ph)
-    lp:SetPoint("TOPLEFT", 0, -74)
+    lp:SetPoint("TOPLEFT", 0, -104)
     UI.PanelHeader(lp, "chart", Tr["Уровни"])
     local rp = UI.Panel(comp, w - pw - 8, ph)
-    rp:SetPoint("TOPLEFT", pw + 8, -74)
+    rp:SetPoint("TOPLEFT", pw + 8, -104)
     UI.PanelHeader(rp, "person", Tr["Классы"])
     view.classSort = "most"
     view.classSortPick = UI.Dropdown(rp, 160, 22, function(v)
@@ -352,11 +376,13 @@ function view.UpdateComposition()
     if not view.comp or not view.classStep then return end
     local from, to = LevelRange()
     local R = ns.Roster
+    view.compFilter:Refresh()
     local byLevel, byClass, total = {}, {}, 0
     for i = 1, #LEVELS do byLevel[i] = {} end
     for _, cf in ipairs(CLASSES) do byClass[cf] = {} end
     for _, m in ipairs(R.list or {}) do
-        if (m.online or not view.compOnline) and m.level >= from and m.level <= to then
+        if (m.online or not view.compOnline) and m.level >= from and m.level <= to
+            and view.compFilter:Match(m) then
             total = total + 1
             for i, r in ipairs(LEVELS) do
                 if m.level >= r[1] and m.level <= r[2] then
@@ -402,7 +428,7 @@ ns.Pages.stats = {
 
         view.tabButtons = {}
         local x = 0
-        for _, t in ipairs({ { "addon", Tr["Аддон"] }, { "time", Tr["Время"] }, { "comp", Tr["Состав"] }, { "activity", Tr["Активность"] } }) do
+        for _, t in ipairs({ { "addon", Tr["Аддон"] }, { "sched", Tr["Расписание"] }, { "time", Tr["Время"] }, { "comp", Tr["Состав"] }, { "activity", Tr["Активность"] } }) do
             local b = UI.Button(page, 130, 26, t[2], "dark")
             b:SetPoint("TOPRIGHT", -x, -2)
             b.sel = UI.Solid(b, "BORDER", 1, 0.75, 0.3, 0.22)
@@ -415,6 +441,7 @@ ns.Pages.stats = {
         BuildComposition(page, w, h)
         ns.StatsAddon.Build(page, w, h)
         ns.StatsTime.Build(page, w, h)
+        ns.StatsSchedule.Build(page, w, h)
 
         -- Cards
         local cw = math.floor((w - 4 * 8) / 5)
@@ -454,13 +481,12 @@ ns.Pages.stats = {
             return b
         end
         local function Names(list)
-            if #list == 0 then return Tr["Никого."] end
-            local names = {}
-            for i = 1, math.min(#list, 40) do
-                local m = list[i]
-                names[i] = m.name .. (m.online and "" or (" |cffa39780" .. (m.lastOnlineText or "") .. "|r"))
+            local items = {}
+            for i, m in ipairs(list) do
+                items[i] = { name = m.name, note = not m.online and (m.lastOnlineText or "") ~= ""
+                    and (" |cffa39780" .. m.lastOnlineText .. "|r") or nil }
             end
-            return table.concat(names, "\n") .. (#list > 40 and (Tr["\n... и ещё "] .. (#list - 40)) or "")
+            return UI.PlayerList(items) or Tr["Никого."]
         end
         view.seenPart = Part(280, 200, Tr["Заходили в игру"], function() return Names(view.seenList or {}) end)
         view.awayPart = Part(490, w - 500, Tr["Не заходили"], function() return Names(view.awayList or {}) end)
@@ -473,20 +499,34 @@ ns.Pages.stats = {
         local t1 = Text(left, 13, C.gold)
         t1:SetPoint("TOPLEFT", 10, -8)
         t1:SetText(Tr["Средний онлайн по дням"])
-        view.dayChart = Chart(left, chw - 20, chartH - 40, S.DAYS)
+        view.dayChart = Chart(left, chw - 20, chartH - 40, S.DAYS, function(item)
+            view.day = view.day ~= item.key and item.key or nil
+            view.Update()
+        end)
         view.dayChart:SetPoint("BOTTOMLEFT", 10, 6)
         local right = UI.Panel(content, w - chw - 8, chartH)
         right:SetPoint("TOPLEFT", chw + 8, -106)
         local t2 = Text(right, 13, C.gold)
         t2:SetPoint("TOPLEFT", 10, -8)
-        t2:SetText(Tr["Когда гильдия в игре (по вашим часам)"])
+        view.hourTitle = t2
+        view.dayReset = UI.Button(right, 90, 20, Tr["За 30 дней"], "dark")
+        view.dayReset:SetPoint("TOPRIGHT", -8, -5)
+        view.dayReset:SetScript("OnClick", function()
+            view.day = nil
+            view.Update()
+        end)
         view.hourChart = Chart(right, w - chw - 28, chartH - 40, 24)
         view.hourChart:SetPoint("BOTTOMLEFT", 10, 6)
         view.chartNote = Text(content, 11, C.dim)
         view.chartNote:SetPoint("TOPLEFT", 4, -106 - chartH - 6)
 
         -- Attendance table
-        local top = -106 - chartH - 24
+        view.filter = UI.MemberFilter(content, function()
+            view.table.offset = 0
+            view.Update()
+        end)
+        view.filter:SetPoint("TOPLEFT", 0, -106 - chartH - 24)
+        local top = -106 - chartH - 24 - 30
         local bh = h - 38 + top
         local tw = math.floor(w * 0.68)
         local tp = UI.Panel(content, tw, bh)
@@ -528,9 +568,8 @@ ns.Pages.stats = {
         end, function(row, r)
             local m = r.m
             local color = UI.ClassColor(m.classFile)
-            row.cells.name:SetText(r.name)
-            if m.online then row.cells.name:SetTextColor(UI.Unpack(color))
-            else row.cells.name:SetTextColor(color[1] * 0.6, color[2] * 0.6, color[3] * 0.6) end
+            row.cells.name:SetText(r.name .. ns.Officer.Mark(r.name))
+            row.cells.name:SetTextColor(UI.Unpack(color))
             row.cells.level:SetText(m.level)
             row.cells.online:SetText(ns.Playtime.PlayedText(m))
             for _, k in ipairs({ "raid", "party", "pvp" }) do
@@ -573,7 +612,8 @@ ns.Pages.stats = {
 
 local function Changed(coll)
     if coll and coll ~= S.ONLINE and coll ~= S.MEMBERS and coll ~= S.RAIDS and coll ~= ns.Playtime.COLL and coll ~= ns.Playtime.ALL and coll ~= ns.Playtime.PLAYED
-        and coll ~= ns.Events.SIGNUP and coll ~= ns.Events.COLL then
+        and coll ~= ns.Events.SIGNUP and coll ~= ns.Events.COLL and coll ~= ns.Roles.COLL and coll ~= ns.Schedule.COLL
+        and coll ~= ns.Officer.FAV and coll ~= ns.Officer.NOTE then
         return
     end
     if ns.IsPageShown("stats") then view.Update() end

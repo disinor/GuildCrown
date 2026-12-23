@@ -27,7 +27,10 @@ E.KINDS = {
 }
 E.KIND_NAMES = {}
 for _, k in ipairs(E.KINDS) do E.KIND_NAMES[k.key] = k.text end
-E.ANSWER_NAMES = { Y = Tr["Буду"], L = Tr["Опоздаю"], N = Tr["Не смогу"] }
+-- "M" (not sure) is refused by copies older than 1.46.0: there the player is silent.
+E.ANSWERS = { "Y", "L", "M", "N" } -- in the order of the buttons
+E.ANSWER_NAMES = { Y = Tr["Буду"], L = Tr["Опоздаю"], M = Tr["Не уверен"], N = Tr["Не смогу"] }
+E.ANSWER_COLORS = { Y = { 0.35, 0.92, 0.30 }, L = { 1, 0.80, 0.18 }, M = { 0.45, 0.75, 1 }, N = { 0.95, 0.25, 0.18 } }
 E.REMINDERS = { 3600, 900 }
 local KEEP_DAYS = 7
 local ANNOUNCE_GAP = 5 * 60 -- at least this long between two repeated questions about an event
@@ -93,7 +96,6 @@ ns.Sync.Register(E.COLL, {
     end,
 })
 
-local ANSWERS = { Y = true, L = true, N = true }
 
 ns.Sync.Register(E.SIGNUP, {
     retry = true,
@@ -102,7 +104,7 @@ ns.Sync.Register(E.SIGNUP, {
         if type(id) ~= "string" or not ns.Roster.IsMember(author) then return false end
         local eid, name = id:match("^(.+)|([^|]+)$")
         if not eid then return false end
-        if data ~= nil and (not ANSWERS[data.r] or type(data.at) ~= "number") then return false end
+        if data ~= nil and (not E.ANSWER_NAMES[data.r] or type(data.at) ~= "number") then return false end
         if author == name or ns.Perms.Can(author, "announce") then return true end
         local d = ns.Sync.Get(E.COLL, eid)
         return d ~= nil and d.by == author
@@ -150,11 +152,11 @@ function E.AnswerOf(id, name)
     return s and s.r
 end
 
--- counts { Y, L, N, none }, and the members of the audience with their answers.
+-- counts { Y, L, M, N, none }, and the members of the audience with their answers.
 -- Whoever has answered stays in the list, also when the limits (level, gear
 -- score) no longer fit them.
 function E.Signups(id, d)
-    local n = { Y = 0, L = 0, N = 0, none = 0 }
+    local n = { Y = 0, L = 0, M = 0, N = 0, none = 0 }
     local list = {}
     for _, m in ipairs(ns.Roster.list) do
         local a = E.AnswerOf(id, m.name)
@@ -163,9 +165,9 @@ function E.Signups(id, d)
             list[#list + 1] = { name = m.name, m = m, r = a }
         end
     end
-    local order = { Y = 1, L = 2, N = 3 }
+    local order = { Y = 1, L = 2, M = 3, N = 4 }
     table.sort(list, function(a, b)
-        local oa, ob = order[a.r or ""] or 4, order[b.r or ""] or 4
+        local oa, ob = order[a.r or ""] or 5, order[b.r or ""] or 5
         if oa ~= ob then return oa < ob end
         return a.name < b.name
     end)
@@ -213,6 +215,16 @@ function E.Delete(id)
     return ns.Sync.Delete(E.COLL, id)
 end
 
+-- Why the player cannot sign up; nil when they can. Whoever has answered may
+-- change the answer even if the limits no longer fit.
+function E.WhyNot(id, name)
+    local d = E.Get(id)
+    if not d then return Tr["событие удалено"] end
+    if E.IsPast(d) then return Tr["событие уже прошло"] end
+    if E.AnswerOf(id, name) then return nil end
+    return ns.Audience.WhyNot(d.aud, name)
+end
+
 function E.Answer(id, name, r)
     local d = E.Get(id)
     if not d then return false, Tr["Событие не найдено."] end
@@ -227,12 +239,18 @@ end
 
 local prompted = {} -- [id] = the event's `c` when the question was shown (0: none)
 
+-- No answer yet, or "not sure" given before the event was announced again.
+local function Unsettled(id, d, name)
+    local s = ns.Sync.Get(E.SIGNUP, id .. "|" .. name)
+    return not s or (s.r == "M" and s.at < (d.c or 0))
+end
+
 -- Coming events for the player that they have not answered.
 function E.Unanswered()
     local me = ns.PlayerName()
     local list = {}
     for _, item in ipairs(E.List()) do
-        if item.d.at > ns.Now() and ns.Audience.Includes(item.d.aud, me) and not E.AnswerOf(item.id, me) then
+        if item.d.at > ns.Now() and ns.Audience.Includes(item.d.aud, me) and Unsettled(item.id, item.d, me) then
             list[#list + 1] = item
         end
     end
@@ -328,7 +346,8 @@ ns.Whisper.AddSource("event", {
                             key = "event|" .. id, to = m.name, by = d.by,
                             label = ("%s «%s»"):format(E.KIND_NAMES[d.kind], d.title),
                             text = ("%s «%s»: %s%s."):format(E.KIND_NAMES[d.kind], d.title, E.WhenText(d.at), need),
-                            options = { Tr["буду"], Tr["опоздаю"], Tr["не смогу"] },
+                            -- "not sure" is last: digits of questions already sent keep their meaning
+                            options = { Tr["буду"], Tr["опоздаю"], Tr["не смогу"], Tr["не уверен"] },
                         }
                     end
                 end
@@ -342,7 +361,7 @@ ns.Whisper.AddSource("event", {
     end,
     Answer = function(key, name, index)
         local id = key:match("^event|(.+)$")
-        local r = ({ "Y", "L", "N" })[index]
+        local r = ({ "Y", "L", "N", "M" })[index]
         if not id or not r or not E.Answer(id, name, r) then return false end
         return true, E.ANSWER_NAMES[r]
     end,

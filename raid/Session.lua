@@ -75,6 +75,10 @@ function R.Valid(d)
     for _, k in ipairs(d.k) do
         if type(k) ~= "table" or type(k[1]) ~= "number" or type(k[2]) ~= "number" then return false end
     end
+    if d.pm ~= nil then
+        if type(d.pm) ~= "table" or #d.pm > 80 then return false end
+        for _, name in ipairs(d.pm) do if type(name) ~= "string" or #name > 60 then return false end end
+    end
     if d.ev ~= nil and (type(d.ev) ~= "string" or #d.ev > 64) then return false end
     if d.pl ~= nil then
         if type(d.pl) ~= "table" then return false end
@@ -311,6 +315,10 @@ local function Copy(d)
     if d.pl then
         c.pl = {}
         for name, code in pairs(d.pl) do c.pl[name] = code end
+    end
+    if d.pm then
+        c.pm = {}
+        for i, name in ipairs(d.pm) do c.pm[i] = name end
     end
     return c
 end
@@ -567,7 +575,7 @@ function R.Start(id)
     return Change(id, function(d)
         if d.st ~= "plan" then return Tr["Рейд уже начат."] end
         d.st, d.t0 = "live", ns.Now()
-        d.pl = ns.RaidReport.Snapshot(d)
+        ns.RaidReport.KeepPlan(d)
     end)
 end
 
@@ -596,7 +604,7 @@ function R.Finish(id)
         for name, spans in pairs(d.p) do d.p[name] = CloseSpan(spans, at) end
         d.pz = CloseSpan(d.pz, at)
         d.st, d.t1 = "done", ns.Now()
-        d.pl = ns.RaidReport.Snapshot(d)
+        ns.RaidReport.KeepPlan(d)
     end)
 end
 

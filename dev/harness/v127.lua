@@ -81,6 +81,7 @@ print(A.Text(P.Get(pid).aud))
 
 -- announcements: the officer and Спящий have the addon, Рядовой has not
 recv({ t = "HI", ver = ns.VERSION }, OF, "WHISPER")
+S.peers[RY] = nil; GuildCrownDB.peerSeen[RY] = nil
 local shown = 0
 ns.Listen("ANNOUNCE", function() shown = shown + 1 end)
 local function drain() WHISPERS = {} for _ = 1, 20 do N.Tick() end end

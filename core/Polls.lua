@@ -2,6 +2,8 @@
 --
 -- A poll is a record of the "polls" collection (id = Sync.NewId()):
 --   q    — question,  o — options (2..6),  multi — several answers allowed,
+--   priv — seen only by its audience, its author and the guild master; others do not
+--          find it in the window (copies older than 1.46.0 show it to everyone),
 --   anon — show only the numbers, not who answered what,
 --   aud  — audience (core/Audience.lua),  by — author,  t — created,
 --   e    — ends at,  closed — ended early by its author,
@@ -10,7 +12,7 @@
 -- written by the player; by the auto-whisper sender for a player without the addon (who
 -- answers with one digit); or by the poll's author or the guild master (P.VoteFor).
 -- Create: the "polls" right. Close / delete: the author or the guild master.
--- "Anonymous" only hides names in the window: every copy keeps the votes,
+-- "Anonymous" and `priv` only hide things in the window: every copy keeps the votes,
 -- since each copy has to count them.
 
 local _, ns = ...
@@ -41,6 +43,7 @@ function P.Valid(d)
     for _, o in ipairs(d.o) do if not Str(o, 40) then return false end end
     if d.multi ~= nil and type(d.multi) ~= "boolean" then return false end
     if d.anon ~= nil and type(d.anon) ~= "boolean" then return false end
+    if d.priv ~= nil and type(d.priv) ~= "boolean" then return false end
     if d.closed ~= nil and type(d.closed) ~= "boolean" then return false end
     if not ns.Audience.Valid(d.aud) or type(d.by) ~= "string" then return false end
     if d.r ~= nil and type(d.r) ~= "number" then return false end
@@ -114,12 +117,18 @@ function P.CanManage(d)
     return d ~= nil and (d.by == me or IsMaster(me))
 end
 
--- Open polls first (ending soonest first), then ended ones, newest first.
+-- May the player look at the poll?
+function P.CanSee(d)
+    return d ~= nil and (not d.priv or P.CanManage(d) or ns.Audience.Includes(d.aud, ns.PlayerName()))
+end
+
+-- The polls the player may see: open ones first (ending soonest first), then ended
+-- ones, newest first.
 function P.List()
     local list = {}
     local limit = ns.Now() - KEEP_DAYS * 86400
     for id, d in ns.Sync.Each(P.COLL) do
-        if d.e > limit then list[#list + 1] = { id = id, d = d, open = P.IsOpen(d) } end
+        if d.e > limit and P.CanSee(d) then list[#list + 1] = { id = id, d = d, open = P.IsOpen(d) } end
     end
     table.sort(list, function(a, b)
         if a.open ~= b.open then return a.open end
@@ -170,7 +179,7 @@ local function Trim(text, limit)
     return text:sub(1, cut)
 end
 
--- fields: q, o (list of strings, blanks skipped), multi, anon, aud, dur. Returns ok, err, id.
+-- fields: q, o (list of strings, blanks skipped), multi, anon, priv, aud, dur. Returns ok, err, id.
 function P.Create(fields)
     if not P.CanCreate() then return false, Tr["Нет права «Создавать опросы»."] end
     local q = Trim(fields.q, 150)
@@ -184,6 +193,7 @@ function P.Create(fields)
     local now = ns.Now()
     local d = {
         q = q, o = o, multi = fields.multi and true or nil, anon = fields.anon and true or nil,
+        priv = fields.priv and true or nil,
         aud = ns.Audience.Copy(fields.aud), by = ns.PlayerName(), t = now, e = now + (fields.dur or 86400),
     }
     local id = ns.Sync.NewId()

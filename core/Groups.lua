@@ -36,7 +36,8 @@ G.ROLE_LOWER = { T = Tr["танк"], H = Tr["лекарь"], D = Tr["боец"] 
 
 -- Places, by kind. WoW Forever keeps the original dungeons and adds nine new
 -- ones; its raids so far are the three below. Russian names as the game
--- client gives them (taken from NeedRoll / Questie translations).
+-- client gives them (taken from NeedRoll / Questie translations). `size`: how
+-- many players go in when it is not five.
 G.DUNGEONS = {
     { key = "rfc", name = Tr["Огненная пропасть"], lo = 13, hi = 18 },
     { key = "thanes", name = Tr["Чертоги Танов"], lo = 13, hi = 18 },
@@ -63,7 +64,7 @@ G.DUNGEONS = {
     { key = "lbrs", name = Tr["Нижняя часть Пика Черной горы"], lo = 55, hi = 60 },
     { key = "blackmaw", name = Tr["Крепость Чернобрюхов"], lo = 55, hi = 60 },
     { key = "dme", name = Tr["Забытый Город"], lo = 56, hi = 60 },
-    { key = "ubrs", name = Tr["Верхняя часть Пика Черной горы"], lo = 58, hi = 60 },
+    { key = "ubrs", name = Tr["Верхняя часть Пика Черной горы"], lo = 58, hi = 60, size = 10 },
     { key = "scholo", name = Tr["Некроситет"], lo = 58, hi = 60 },
     { key = "strat", name = Tr["Стратхольм"], lo = 58, hi = 60 },
     { key = "shaper", name = Tr["Терраса Творца"], lo = 58, hi = 60 },
@@ -542,25 +543,57 @@ end)
 
 -- Guild chat line for players without the addon. To "gathering" they answer "+"
 -- in a whisper; who looks for a group is whispered or invited.
-function G.ChatText()
-    local p = G.Mine()
-    if not p then return nil end
+-- The player's post in words, without the "[Группа]" mark. fits(text): is it short
+-- enough? Names as many places as fit.
+local function PostText(p, fits)
     local places = G.PlacesOf(p)
     local text
-    -- Names as many places as fit into one chat line.
     for max = math.max(1, #places), 1, -1 do
         local where = #places > 0 and G.DungeonText(p, max) or ""
         if p.x ~= "" then where = where ~= "" and (where .. ", " .. p.x) or p.x end
         if p.m == "L" then
-            text = (Tr["[Группа] Собираю: %s. Нужны: %s (%d/%d). Хотите — напишите мне «+» в шёпот."])
+            text = (Tr["Собираю: %s. Нужны: %s (%d/%d). Хотите — напишите мне «+» в шёпот."])
                 :format(where, G.RolesText(p.r), p.n or 1, G.Size(p))
         else
-            text = (Tr["[Группа] Ищу группу: %s. Мой уровень %d, могу: %s. Зовите или пишите в ЛС."])
+            text = (Tr["Ищу группу: %s. Мой уровень %d, могу: %s. Зовите или пишите в ЛС."])
                 :format(where, p.lv or G.MyLevel(), G.RolesText(p.r))
         end
-        if ns.FitChat(text) == text then return text end
+        if fits(text) then return text end
     end
-    return ns.FitChat(text)
+    return text
+end
+
+-- One line for guild chat.
+function G.ChatText()
+    local p = G.Mine()
+    if not p then return nil end
+    local mark = Tr["[Группа] "]
+    return ns.FitChat(mark .. PostText(p, function(text)
+        return ns.FitChat(mark .. text) == mark .. text
+    end))
+end
+
+-- What the announcement form is filled with for the player's post:
+-- { text, cat, aud, noGroup }, or nil without a post.
+function G.AnnounceDraft()
+    local p = G.Mine()
+    if not p then return nil end
+    local text = PostText(p, function(t)
+        return select(2, t:gsub("[^\128-\191]", "")) <= ns.Announce.MAX
+    end)
+    local places = G.PlacesOf(p)
+    local kind = places[1] and places[1].kind
+    local aud = { k = "all" }
+    -- Gathering: from the lowest level that suits any of the places, and nobody who
+    -- has a group already. Looking for a group: leaders of any level, also grouped.
+    if p.m == "L" then
+        for _, d in ipairs(places) do
+            local lo = G.PlaceLevels(d, p.lv)
+            aud.lo = math.min(aud.lo or lo, lo)
+        end
+    end
+    return { text = text, cat = kind == "raid" and "raid" or kind == "bg" and "pvp" or "group",
+        aud = aud, noGroup = p.m == "L" }
 end
 
 function G.AnnounceToGuild()
@@ -571,7 +604,7 @@ function G.AnnounceToGuild()
 end
 
 ns.On("CHAT_MSG_WHISPER", function(text, sender, _, _, _, _, _, _, _, _, lineID, guid)
-    if type(text) ~= "string" or not text:match("^%s*%+%s*$") then return end
+    if (issecretvalue and issecretvalue(text)) or type(text) ~= "string" or not text:match("^%s*%+%s*$") then return end
     local p = G.Mine()
     if not p or p.m ~= "L" then return end
     if ns.Whisper.Check(text, sender, lineID, guid) then return end -- the auto-whisper took it

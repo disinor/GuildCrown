@@ -2,8 +2,8 @@
 --
 -- Sync collections:
 --   addonu    id = name: { ver, at }  — written by the player's own copy, so a
---             player is known to have the addon when offline too. (A gear score
---             record, which older versions write, proves the same.)
+--             player is known to have the addon when offline too. (Any other record
+--             written by them proves the same.)
 --   addonlink id = "cfg": { url, text, auto, since } — where the addon is and how
 --             to install it. auto: newcomers who joined after `since` get it by
 --             themselves, sent by the auto-whisper sender. "announce" right.
@@ -107,8 +107,11 @@ function A.State(name)
     local had = online and ns.Now() - (onlineSince[name] or ns.Now()) >= ANSWER and "silent" or "known"
     local d = ns.Sync.Get(A.USERS, name)
     if d then return had, d.ver, d.at end
-    local _, gs = ns.Sync.Get(ns.GS.COLL, name)
-    if gs then return had, nil, math.floor(gs.v / 1000) end
+    -- Their report has not come this far, but something else of theirs has.
+    local at = ns.Sync.WroteAt(name)
+    if at then return had, nil, at end
+    local lately, seen = ns.Sync.SeenLately(name)
+    if lately then return had, nil, seen end
 end
 
 -- Does `name` use the addon, for choosing between its window and a whisper?

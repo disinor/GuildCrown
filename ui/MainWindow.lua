@@ -7,7 +7,7 @@ local UI = ns.UI
 local C = UI.C
 local Text, Glyph, Solid, Gradient = UI.Text, UI.Glyph, UI.Solid, UI.Gradient
 
-local WIDTH, HEIGHT = 1000, 680
+local WIDTH, HEIGHT = 1220, 680
 local INSET = 7
 local TITLE_H = 50
 local SIDEBAR_W = 190
@@ -220,9 +220,14 @@ local function UpdateTitle()
     if guildTitle then guildTitle:SetText(ns.GuildName() or Tr["Без гильдии"]) end
 end
 
+-- The largest scale at which the whole width of the window is on the screen.
+local function WidthFit()
+    return (UIParent:GetWidth() - 10) / WIDTH
+end
+
 function ns.ScaleWheel(delta)
     if not main then return end
-    local scale = math.min(1.3, math.max(0.5, main:GetScale() + delta * 0.05))
+    local scale = math.max(0.5, math.min(1.3, WidthFit(), main:GetScale() + delta * 0.05))
     main:SetScale(scale)
     if GuildCrownDB then GuildCrownDB.uiScale = scale end
 end
@@ -231,13 +236,13 @@ function ns.ResetScale()
     if GuildCrownDB then GuildCrownDB.uiScale = nil end
     if main then
         local fit = (UIParent:GetHeight() - 40) / HEIGHT
-        main:SetScale(math.min(1, math.max(0.6, fit)))
+        main:SetScale(math.max(0.6, math.min(1, fit, WidthFit())))
     end
 end
 
 local function ApplyScale()
     local scale = GuildCrownDB and tonumber(GuildCrownDB.uiScale)
-    if scale then main:SetScale(scale) else ns.ResetScale() end
+    if scale then main:SetScale(math.max(0.5, math.min(scale, WidthFit()))) else ns.ResetScale() end
 end
 
 local function TitleButton(parent, glyph, style, tip, body)
@@ -426,6 +431,7 @@ function ns.OpenMain(key)
     if not main then BuildMain() end
     main:Show()
     SelectPage(key or currentPage or "home")
+    ns.ScheduleForm.Ask()
 end
 
 function ns.ToggleMain()
@@ -441,8 +447,30 @@ function ns.IsPageShown(key)
 end
 
 ---------------------------------------------------------------------------
--- Slash sub-commands: /gcrown sync, /gcrown synctest <text>, /gcrown reset
+-- Slash sub-commands: /gcrown sync, /gcrown synctest <text>, /gcrown traffic, /gcrown reset
 ---------------------------------------------------------------------------
+
+-- What the sync sent and received since login; "before" is the size without compression.
+local function PrintTraffic()
+    local wire = ns.Wire
+    local function Side(title, side)
+        local kinds, sum = {}, { parts = 0, bytes = 0, raw = 0 }
+        for kind, row in pairs(side) do
+            kinds[#kinds + 1] = kind
+            for k in pairs(sum) do sum[k] = sum[k] + row[k] end
+        end
+        table.sort(kinds, function(a, b) return side[a].bytes > side[b].bytes end)
+        ns.Print((Tr["%s: %.1f КБ (без сжатия %.1f КБ), частей: %d"]):format(title, sum.bytes / 1024, sum.raw / 1024, sum.parts))
+        for _, kind in ipairs(kinds) do
+            local row = side[kind]
+            ns.Print((Tr["  %s x%d: %.1f КБ (без сжатия %.1f КБ), частей: %d"]):format(kind, row.n, row.bytes / 1024, row.raw / 1024, row.parts))
+        end
+    end
+    Side(Tr["отправлено"], wire.traffic.out)
+    Side(Tr["получено"], wire.traffic.got)
+    ns.Print((Tr["сжатие: %s, ждут отправки: %d, повторов: %d"]):format(
+        wire.CanCompress() and Tr["работает"] or Tr["недоступно"], #wire.held, wire.traffic.retried))
+end
 
 function ns.SlashCommand(input)
     if input and input:lower():match("^%s*blocked") then
@@ -463,6 +491,10 @@ function ns.SlashCommand(input)
         ns.Loot.OpenLooter()
         return true
     end
+    if cmd == "roll" then
+        ns.Roll.OpenWindow(rest)
+        return true
+    end
     if cmd == "sync" then
         local peers = {}
         for name, p in pairs(ns.Sync.peers) do peers[#peers + 1] = name .. " (" .. p.ver .. ")" end
@@ -479,6 +511,9 @@ function ns.SlashCommand(input)
             ns.Print((Tr["  тест: «%s» от %s"]):format(tostring(data.text), rec.a))
         end
         if n == 0 then ns.Print(Tr["  тестовых записей нет"]) end
+        return true
+    elseif cmd == "traffic" then
+        PrintTraffic()
         return true
     elseif cmd == "synctest" then
         if rest == "" then

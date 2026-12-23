@@ -6,41 +6,45 @@
 -- Each collection says who may write a record; every copy checks that against
 -- the guild roster and the rank rights before it accepts a record.
 --
--- Protocol (addon messages, prefix "GuildCrown1"):
---   HELLO {ver, dg}      guild  — I logged in; dg is a digest of my data
+-- Protocol (core/Wire.lua turns messages into addon messages). HELLO, HI and MANIFEST
+-- also say what this copy can read: p = 2 the prefix for long transfers, z = 1
+-- compressed messages; both are used only towards copies that said so.
+--   HELLO {ver, dg}      guild  — I logged in; dg is a digest of my data;
+--                                  skip = who promised a manifest and did not send it
 --   HI {ver}             whisper — reply to HELLO: I have the addon too
---   MANIFEST {m}         whisper — my record versions (sent by one peer whose
---                                  digest differs; the others back off)
---   BUSY {to}            guild  — I am syncing with `to`, the rest stay quiet
+--   BUSY {to, take}      guild  — take: I answer `to`, the rest stay quiet (sent before
+--                                  the manifest, which takes long); without take: `to`
+--                                  itself has got a manifest
+--   MANIFEST {m}         whisper — my record versions, from the one who took it
 --   REQ {r}              whisper — send me these records
 --   RECS {recs}          whisper — records
 --   PUT {c, i, r}        guild  — one record changed
 --   D {k, p}             whisper — a direct message for a module (Sync.SendTo)
+-- Private collections (canRead) never go to the guild: a PUT is whispered to the
+-- readers online, HELLO has their digest apart (pdg), and a reader who sees another
+-- digest answers with a MANIFEST of these collections only (priv = true).
 
 local _, ns = ...
 local Tr = ns.Tr
 
-local PREFIX = "GuildCrown1"
+local Wire = ns.Wire
+local PROTOCOL = 2
 local HELLO_INTERVAL = 20 * 60
 local HI_COOLDOWN = 10 * 60
 local TOMBSTONE_DAYS = 90
 local RECS_PER_MESSAGE = 10
-
-local AceComm = LibStub("AceComm-3.0")
-local Serializer = LibStub("AceSerializer-3.0")
+local RECS_PER_PACKED = 60  -- many alike records compress better together
 
 local Sync = {
     collections = {},
-    peers = {},         -- [name] = { ver = "1.2.0", seen = time }
+    peers = {},         -- [name] = { ver = "1.2.0", seen = time, p = protocol, z = reads compressed }
     lastSync = nil,     -- { with = name, at = time, got = n, sent = n }
 }
 ns.Sync = Sync
 
-local comm = {}
-AceComm:Embed(comm)
-
 local lastIssued = 0
-local pendingOffers = {}   -- [name] = true while waiting to send a manifest
+local pendingOffers = {}   -- [name] = { said = true once the guild was told } until the manifest goes
+local servedAt = 0         -- when this copy last sent someone a manifest
 local lastHiTo = {}
 local syncPartner, syncPartnerAt
 local deferred = {}        -- records that arrived before the roster loaded
@@ -101,6 +105,7 @@ end
 -- or the rights change (see Refuse).
 -- opts.openRelay: anyone may forward these records (only the author check
 -- applies) — for low-stakes data that should spread fast, like gear scores.
+-- opts.canRead(name): a private collection, only these players' copies get it.
 function Sync.Register(name, opts)
     Sync.collections[name] = opts
 end
@@ -201,20 +206,62 @@ end
 local AddFilter = (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter) or ChatFrame_AddMessageEventFilter
 if AddFilter then AddFilter("CHAT_MSG_SYSTEM", HideNotFound) end
 
+function Wire.Gone(target)
+    return gone[ns.ShortName(target) or target]
+end
+
+local LONG = { MANIFEST = true, RECS = true }
+
 -- onSent: called once the whole message has left.
 local function Send(message, distribution, target, priority, onSent)
-    if distribution == "WHISPER" and gone[ns.ShortName(target) or target] then return end
-    local ok, payload = pcall(Serializer.Serialize, Serializer, message)
-    if not ok then return end
+    if distribution == "WHISPER" and Wire.Gone(target) then return end
     if distribution == "GUILD" and not IsInGuild() then return end
-    comm:SendCommMessage(PREFIX, payload, distribution, target, priority or "NORMAL", onSent and function(_, sent, total)
-        if sent >= total then onSent() end
-    end or nil)
+    local peer = distribution == "WHISPER" and Sync.peers[ns.ShortName(target) or target]
+    Wire.Send(message, distribution, target, {
+        priority = priority, onSent = onSent,
+        compress = peer and peer.z,
+        bulk = peer and peer.p >= 2 and LONG[message.t],
+    })
+end
+
+-- Whoever wrote any record has the addon: [name] = the version of their latest one.
+local authors, authorsOf
+
+local function NoteAuthor(rec)
+    if type(rec.a) == "string" then authors[rec.a] = math.max(authors[rec.a] or 0, rec.v) end
+end
+
+-- When did the copy of `name` last write a record? Time or nil.
+function Sync.WroteAt(name)
+    local g = GuildStore()
+    if not g then return nil end
+    if authorsOf ~= g then
+        authors, authorsOf = {}, g
+        for _, records in pairs(g.coll) do
+            for _, rec in pairs(records) do NoteAuthor(rec) end
+        end
+    end
+    return authors[name] and math.floor(authors[name] / 1000)
+end
+
+local function CanRead(coll, name)
+    local canRead = Sync.collections[coll].canRead
+    return not canRead or canRead(name)
+end
+
+-- Tells the others about a record this copy has just written.
+local function Publish(coll, id, rec)
+    local msg = { t = "PUT", c = coll, i = id, r = rec }
+    if not Sync.collections[coll].canRead then return Send(msg, "GUILD") end
+    for name in pairs(Sync.peers) do
+        if ns.Roster.IsOnline(name) and CanRead(coll, name) then Send(msg, "WHISPER", name) end
+    end
 end
 
 local function Write(coll, id, rec)
     local records = CollectionStore(coll)
     records[id] = rec
+    if authorsOf then NoteAuthor(rec) end
     ns.Fire("SYNC_CHANGED", coll, id)
 end
 
@@ -228,8 +275,15 @@ function Sync.Put(coll, id, data)
     if not opts.canWrite(me, data, old, id) then return false, Tr["Недостаточно прав."] end
     local rec = { v = NextVersion(old), a = me, d = data }
     Write(coll, id, rec)
-    Send({ t = "PUT", c = coll, i = id, r = rec }, "GUILD")
+    Publish(coll, id, rec)
     return true
+end
+
+-- Sends the player's own record to the guild once more, for copies that missed it.
+function Sync.Resend(coll, id)
+    local records = CollectionStore(coll)
+    local rec = records and records[id]
+    if rec and rec.a == ns.PlayerName() then Publish(coll, id, rec) end
 end
 
 function Sync.Delete(coll, id)
@@ -241,7 +295,7 @@ function Sync.Delete(coll, id)
     if not opts.canWrite(me, nil, old, id) then return false, Tr["Недостаточно прав."] end
     local rec = { v = NextVersion(old), a = me, x = true }
     Write(coll, id, rec)
-    Send({ t = "PUT", c = coll, i = id, r = rec }, "GUILD")
+    Publish(coll, id, rec)
     return true
 end
 
@@ -309,6 +363,7 @@ local function Accept(coll, id, rec, sender, refusedAt)
         return false
     end
     local opts = Sync.collections[coll]
+    if not CanRead(coll, ns.PlayerName()) then return false end
     if not ns.Roster.IsMember(rec.a) or not opts.canWrite(rec.a, rec.d, old, id) then
         Refuse(coll, id, rec, sender, refusedAt)
         return false
@@ -359,9 +414,22 @@ local function Hash(text, h)
     return h
 end
 
-local function Digest()
+-- The collections of one kind: the ones for everybody, or the private ones that
+-- this player and `other` (when given) may read.
+local function Collections(private, other)
+    local list = {}
+    for coll, opts in pairs(Sync.collections) do
+        if (opts.canRead ~= nil) == private and CanRead(coll, ns.PlayerName())
+            and (not other or CanRead(coll, other)) then
+            list[coll] = true
+        end
+    end
+    return list
+end
+
+local function Digest(colls)
     local digest = {}
-    for coll in pairs(Sync.collections) do
+    for coll in pairs(colls) do
         local records = CollectionStore(coll) or {}
         local ids = {}
         for id in pairs(records) do ids[#ids + 1] = id end
@@ -376,17 +444,17 @@ local function Digest()
     return digest
 end
 
-local function SameDigest(a, b)
+local function SameDigest(a, b, colls)
     if type(a) ~= "table" or type(b) ~= "table" then return false end
-    for coll in pairs(Sync.collections) do
+    for coll in pairs(colls) do
         if (a[coll] or "0:5381") ~= (b[coll] or "0:5381") then return false end
     end
     return true
 end
 
-local function Manifest()
+local function Manifest(colls)
     local m = {}
-    for coll in pairs(Sync.collections) do
+    for coll in pairs(colls) do
         local entries = {}
         for id, rec in pairs(CollectionStore(coll) or {}) do
             entries[id] = { rec.v, rec.a }
@@ -398,13 +466,28 @@ end
 
 -- Records go out in portions, the next one when the last has left: what is not
 -- handed to the game yet can still be dropped when the player logs out.
-local outbox = {}           -- [target] = { portions left..., step = n }
+local outbox = {}           -- [target] = { { coll, id }..., pos = next one, step = n }
 local STUCK = 120           -- go on after this long without word of a portion
+
+-- The records are looked up only now, so a record changed meanwhile goes once, new.
+local function TakePortion(box, target)
+    local peer = Sync.peers[ns.ShortName(target) or target]
+    local limit = peer and peer.z and Wire.CanCompress() and RECS_PER_PACKED or RECS_PER_MESSAGE
+    local recs = {}
+    while #recs < limit and box[box.pos] do
+        local coll, id = box[box.pos][1], box[box.pos][2]
+        box.pos = box.pos + 1
+        local rec = Sync.Raw(coll, id)
+        if rec then recs[#recs + 1] = { c = coll, i = id, r = rec } end
+    end
+    return recs
+end
 
 local function NextPortion(target)
     local box = outbox[target]
     if not box then return end
-    if #box == 0 or gone[ns.ShortName(target) or target] then
+    local recs = not Wire.Gone(target) and TakePortion(box, target) or {}
+    if #recs == 0 then
         outbox[target] = nil
         return
     end
@@ -414,21 +497,17 @@ local function NextPortion(target)
         if outbox[target] == box and box.step == step then NextPortion(target) end
     end
     C_Timer.After(STUCK, Go)
-    Send({ t = "RECS", recs = table.remove(box, 1) }, "WHISPER", target, "BULK", Go)
+    Send({ t = "RECS", recs = recs }, "WHISPER", target, "BULK", Go)
 end
 
 local function SendRecords(target, list)
     local box = outbox[target]
     local idle = box == nil
     if idle then
-        box = { step = 0 }
+        box = { pos = 1, step = 0 }
         outbox[target] = box
     end
-    for i = 1, #list, RECS_PER_MESSAGE do
-        local chunk = {}
-        for k = i, math.min(#list, i + RECS_PER_MESSAGE - 1) do chunk[#chunk + 1] = list[k] end
-        box[#box + 1] = chunk
-    end
+    for _, item in ipairs(list) do box[#box + 1] = { item.c, item.i } end
     if idle then NextPortion(target) end
 end
 
@@ -463,63 +542,136 @@ local function SeenStore()
     return GuildCrownDB.peerSeen
 end
 
--- Did this copy hear the addon of `name` within the last two days?
+-- Did this copy hear the addon of `name` within the last two days? And when.
 function Sync.SeenLately(name)
     local at = SeenStore()[name]
-    return type(at) == "number" and ns.Now() - at < SEEN_KEEP
+    return type(at) == "number" and ns.Now() - at < SEEN_KEEP, at
 end
 
-local function SeePeer(name, ver)
-    Sync.peers[name] = { ver = tostring(ver or "?"), seen = ns.Now() }
+-- msg: what the player sent, with the fields p and z; nil when it has none.
+local function SeePeer(name, ver, msg)
+    local old = Sync.peers[name]
+    Sync.peers[name] = { ver = tostring(ver or "?"), seen = ns.Now(),
+        p = msg and (tonumber(msg.p) or 1) or old and old.p or 1,
+        z = msg and msg.z == 1 or not msg and old and old.z or false }
     SeenStore()[name] = ns.Now()
     ns.Fire("PEERS")
 end
 
+-- What this copy can read, added to the messages that introduce it.
+local function Introduce(msg)
+    msg.ver, msg.p, msg.z = ns.VERSION, PROTOCOL, Wire.CanCompress() and 1 or nil
+    return msg
+end
+
 -- fresh: this copy has just loaded and knows nobody, so everyone must answer.
-function Sync.SendHello(fresh)
+-- skip: who took our last greeting and then fell silent.
+function Sync.SendHello(fresh, skip)
     if not IsInGuild() or not GuildStore() then return end
-    Send({ t = "HELLO", ver = ns.VERSION, dg = Digest(), new = fresh == true or nil }, "GUILD")
+    local private = Collections(true)
+    Send(Introduce({ t = "HELLO", dg = Digest(Collections(false)), pdg = next(private) and Digest(private) or nil,
+        new = fresh == true or nil, skip = skip }), "GUILD")
 end
 
 local handlers = {}
 
+-- Two copies may take the same player at once; both hear it within this time, and the
+-- one whose name comes first stays.
+local TAKE_SETTLE = 1
+local TAKE_QUIET = 60      -- the one who took us is gone after this long without a word
+local TAKE_RETRIES = 2
+local taken                -- { by = who answers our greeting, at = when }, until the manifest comes
+local takeRetries = 0
+
+local function WatchTaken(mine)
+    C_Timer.After(20, function()
+        if taken ~= mine then return end
+        if ns.Now() - math.max(mine.at, Wire.HeardAt(mine.by)) < TAKE_QUIET then return WatchTaken(mine) end
+        taken = nil
+        if takeRetries >= TAKE_RETRIES then return end
+        takeRetries = takeRetries + 1
+        Sync.SendHello(false, mine.by)
+    end)
+end
+
+-- Private records differ: offers ours, apart from the guild-wide exchange.
+local function OfferPrivate(sender, digest)
+    if type(digest) ~= "table" then return end
+    local private = Collections(true, sender)
+    if SameDigest(digest, Digest(private), private) then return end
+    C_Timer.After(1 + math.random() * 4, function()
+        local now = Collections(true, sender)
+        if next(now) then
+            Send(Introduce({ t = "MANIFEST", priv = true, m = Manifest(now) }), "WHISPER", sender, "BULK")
+        end
+    end)
+end
+
 function handlers.HELLO(msg, sender)
-    SeePeer(sender, msg.ver)
+    SeePeer(sender, msg.ver, msg)
     local now = ns.Now()
     if msg.new or not lastHiTo[sender] or now - lastHiTo[sender] > HI_COOLDOWN then
         lastHiTo[sender] = now
-        Send({ t = "HI", ver = ns.VERSION }, "WHISPER", sender)
+        Send(Introduce({ t = "HI" }), "WHISPER", sender)
     end
-    if SameDigest(msg.dg, Digest()) or pendingOffers[sender] then return end
-    -- Offer our data after a random pause; whoever answers first tells the
-    -- guild (BUSY) and the others drop their offer.
-    pendingOffers[sender] = true
-    C_Timer.After(0.5 + math.random() * 3.5, function()
-        if not pendingOffers[sender] then return end
-        pendingOffers[sender] = nil
-        Send({ t = "MANIFEST", ver = ns.VERSION, m = Manifest() }, "WHISPER", sender, "BULK")
+    OfferPrivate(sender, msg.pdg)
+    local public = Collections(false)
+    if SameDigest(msg.dg, Digest(public), public) or pendingOffers[sender] then return end
+    -- One copy answers: after a random pause it tells the guild so, and the others drop
+    -- their offers. Only then the manifest goes, which takes long. A copy that is busy
+    -- with someone, or that failed this player before, lets the others go first.
+    local offer = {}
+    pendingOffers[sender] = offer
+    local delay = 0.3 + math.random() * 2.5
+    if next(outbox) or now - servedAt < 30 then delay = delay + 3 end
+    if msg.skip and ns.IsMe(msg.skip) then delay = delay + 5 end
+    C_Timer.After(delay, function()
+        if pendingOffers[sender] ~= offer then return end
+        offer.said = true
+        Send({ t = "BUSY", to = sender, take = true }, "GUILD", nil, "ALERT")
+        C_Timer.After(TAKE_SETTLE, function()
+            if pendingOffers[sender] ~= offer then return end
+            pendingOffers[sender] = nil
+            servedAt = ns.Now()
+            Send(Introduce({ t = "MANIFEST", m = Manifest(Collections(false)) }), "WHISPER", sender, "BULK")
+        end)
     end)
 end
 
 function handlers.HI(msg, sender)
-    SeePeer(sender, msg.ver)
+    SeePeer(sender, msg.ver, msg)
 end
 
-function handlers.BUSY(msg)
-    if type(msg.to) == "string" then pendingOffers[ns.ShortName(msg.to) or ""] = nil end
+function handlers.BUSY(msg, sender)
+    if type(msg.to) ~= "string" then return end
+    local to = ns.ShortName(msg.to) or ""
+    if ns.IsMe(to) then
+        if msg.take and (not taken or sender < taken.by) then
+            taken = { by = sender, at = ns.Now() }
+            WatchTaken(taken)
+        end
+        return
+    end
+    local offer = pendingOffers[to]
+    if offer and offer.said and msg.take and ns.PlayerName() < sender then return end
+    pendingOffers[to] = nil
 end
 
 function handlers.MANIFEST(msg, sender)
     if type(msg.m) ~= "table" then return end
-    SeePeer(sender, msg.ver)
+    SeePeer(sender, msg.ver, msg)
     local now = ns.Now()
-    if syncPartner and syncPartner ~= sender and now - syncPartnerAt < 30 then return end
-    syncPartner, syncPartnerAt = sender, now
-    Send({ t = "BUSY", to = ns.PlayerName() }, "GUILD")
+    local private = msg.priv == true
+    if not private then
+        taken, takeRetries = nil, 0
+        if syncPartner and syncPartner ~= sender and now - syncPartnerAt < 60 then return end
+        syncPartner, syncPartnerAt = sender, now
+        Send({ t = "BUSY", to = ns.PlayerName() }, "GUILD")
+    end
 
     local want, push = {}, {}
     local wanted = 0
-    for coll in pairs(Sync.collections) do
+    for coll in pairs(Collections(private, sender)) do
         local remote = type(msg.m[coll]) == "table" and msg.m[coll] or {}
         local records = CollectionStore(coll) or {}
         local ids = {}
@@ -544,6 +696,7 @@ function handlers.MANIFEST(msg, sender)
     end
     if wanted > 0 then Send({ t = "REQ", r = want }, "WHISPER", sender) end
     if #push > 0 then SendRecords(sender, push) end
+    if private then return end
     Sync.lastSync = { with = sender, at = now, sent = #push, wanted = wanted }
     ns.Fire("PEERS")
 end
@@ -552,7 +705,7 @@ function handlers.REQ(msg, sender)
     if type(msg.r) ~= "table" then return end
     local list = {}
     for coll, ids in pairs(msg.r) do
-        local records = Sync.collections[coll] and CollectionStore(coll)
+        local records = Sync.collections[coll] and CanRead(coll, sender) and CollectionStore(coll)
         if records and type(ids) == "table" then
             for _, id in ipairs(ids) do
                 if records[id] then list[#list + 1] = { c = coll, i = id, r = records[id] } end
@@ -602,17 +755,26 @@ function handlers.PUT(msg, sender)
     Accept(msg.c, msg.i, msg.r, sender)
 end
 
-comm:RegisterComm(PREFIX, function(_, payload, distribution, sender)
+Wire.OnMessage(function(msg, distribution, sender, compressed, size, raw)
     sender = ns.ShortName(sender)
     if not sender or ns.IsMe(sender) then return end
     if distribution ~= "GUILD" and distribution ~= "WHISPER" then return end
     -- Whispers are taken only from guild members.
     if distribution == "WHISPER" and ns.Roster.loaded and not ns.Roster.IsMember(sender) then return end
-    local ok, msg = Serializer:Deserialize(payload)
-    if not ok or type(msg) ~= "table" then return end
+    Wire.CountReceived(msg, size, raw)
     gone[sender] = nil
     local handler = handlers[msg.t]
-    if handler then handler(msg, sender) end
+    if not handler then return end
+    -- Any message proves that the addon is on, not only a greeting.
+    local peer = Sync.peers[sender]
+    if peer then
+        peer.seen = ns.Now()
+        if compressed then peer.z = true end
+    elseif not msg.ver and ns.Roster.IsMember(sender) then
+        local known = Sync.Get("addonu", sender)
+        SeePeer(sender, known and known.ver)
+    end
+    handler(msg, sender)
 end)
 
 ---------------------------------------------------------------------------
@@ -620,11 +782,14 @@ end)
 ---------------------------------------------------------------------------
 
 local helloSent = false
+-- A player who has just logged in greets before the roster shows them online:
+-- forgotten then, they would count as "without the addon" until the next greeting.
+local ROSTER_LATE = 90
 ns.Listen("ROSTER", function()
     -- Forget peers that went offline.
     local changed = false
-    for name in pairs(Sync.peers) do
-        if not ns.Roster.IsOnline(name) or ns.IsMe(name) then
+    for name, peer in pairs(Sync.peers) do
+        if ns.IsMe(name) or not ns.Roster.IsOnline(name) and ns.Now() - peer.seen > ROSTER_LATE then
             Sync.peers[name] = nil
             changed = true
         end
@@ -650,6 +815,16 @@ ns.On("PLAYER_GUILD_UPDATE", function(unit)
 end)
 
 C_Timer.NewTicker(HELLO_INTERVAL, function() Sync.SendHello() end)
+
+-- Given the right to read a private collection: ask for its records at once.
+local couldRead = false
+ns.Listen("PERMS", function()
+    local can = next(Collections(true)) ~= nil
+    if can and not couldRead and helloSent then
+        C_Timer.After(5, function() Sync.SendHello() end)
+    end
+    couldRead = can
+end)
 
 ---------------------------------------------------------------------------
 -- Test collection: any member writes, only the author changes their record.

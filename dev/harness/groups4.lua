@@ -54,4 +54,21 @@ v.cat:GetScript("OnClick")(v.cat); v.cat.buttons[4]:GetScript("OnClick")(v.cat.b
 check("another section clears the ticks", not next(v.form.places) and #v.dungeon.items == 2 and not b[1].box.checked)
 check("ordinary lists have no boxes", not v.cat.buttons[1].box)
 LEVEL = 26; v.Refresh(); check("range follows the level", v.cat.items[1].text:find("18-34", 1, true))
+-- "Объявить": the announcement form filled from the post
+local function announce() ns.OpenMain("groups"); v.announce:GetScript("OnClick")(v.announce); return ns.AnnounceView.form end
+G.Post({ m = "L", d = "sfk,dm", r = "TH", x = "есть ключ" })
+local f = announce(); local aud = f.level:Audience()
+check("the form is open and filled", ns.IsPageShown("announce") and f.frame:IsShown() and f.catValue == "group" and f.noGroup.checked)
+check("its text", f.text:GetText():find("^Собираю: ") and f.text:GetText():find("есть ключ", 1, true) and f.text:GetText():find("«+»", 1, true))
+check("from the lowest level of the places", aud.lo == math.min(G.BY_KEY.sfk.lo, G.BY_KEY.dm.lo) and aud.k == "all")
+G.Post({ m = "L", d = keys("near", 60), r = "THD", x = ("ы"):rep(80) })
+check("a long one fits the form", select(2, announce().text:GetText():gsub("[^\128-\191]", "")) <= ns.Announce.MAX and f.text:GetText():find("в шёпот.", 1, true))
+G.Post({ m = "L", d = "ony", r = "D", x = "" }); check("a raid", announce().catValue == (G.BY_KEY.ony and "raid" or "group"))
+G.Post({ m = "L", d = "wsg", r = "D", x = "" }); check("a battleground", announce().catValue == "pvp" and f.level:Audience().lo == 20)
+G.Post({ m = "S", d = "dm", r = "D", x = "" }); check("looking: any level, grouped too", announce().text:GetText():find("^Ищу группу") and not f.noGroup.checked and not f.level:Audience().lo)
+ns.OpenAnnounceForm(); check("an empty form stays empty", f.text:GetText() == "" and f.catValue == "" and not f.noGroup.checked)
+G.Remove(); ns.OpenMain("groups"); v.announce:GetScript("OnClick")(v.announce); check("nothing without a post", ns.IsPageShown("groups"))
+local can = ns.Perms.Can; ns.Perms.Can = function(n, k) return k ~= "announce" and can(n, k) end
+local ican = ns.Perms.ICan; ns.Perms.ICan = function(k) return k ~= "announce" and ican(k) end
+v.Refresh(); check("no right, no button", not v.announce:IsShown()); ns.Perms.Can, ns.Perms.ICan = can, ican
 print("ERRORS", ERRORS)

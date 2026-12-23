@@ -127,7 +127,51 @@ function UI.TipAnchor(owner)
     return "ANCHOR_RIGHT"
 end
 
--- Tooltip: `title` and `text` may be functions returning the strings.
+-- A guild member's name in the colour of the class; other names stay as they are.
+function UI.ColorName(name)
+    local m = name and ns.Roster.Get(name)
+    return m and m.classFile and ("|c%s%s|r"):format(UI.Hex(UI.ClassColor(m.classFile)), name) or name
+end
+
+-- Players for a tooltip: how many, then a line for each class, the largest first:
+-- "Маг 3: ...", names in the colour of the class, by the alphabet. list: names or
+-- { name = ..., note = text after the name }. At most about `limit` names are written
+-- out, the numbers count everyone. Nil for an empty list.
+function UI.PlayerList(list, limit)
+    if #list == 0 then return nil end
+    limit = limit or 60
+    local groups, order = {}, {}
+    for _, item in ipairs(list) do
+        if type(item) == "string" then item = { name = item } end
+        local m = ns.Roster.Get(item.name)
+        local key = m and m.classFile or ""
+        if not groups[key] then
+            groups[key] = { key = key }
+            order[#order + 1] = groups[key]
+        end
+        table.insert(groups[key], item)
+    end
+    table.sort(order, function(a, b)
+        if #a ~= #b then return #a > #b end
+        return a.key < b.key
+    end)
+    local lines = { (Tr["Всего игроков: %d"]):format(#list) }
+    for _, g in ipairs(order) do
+        table.sort(g, function(a, b) return a.name < b.name end)
+        -- Every class gets its share of the names, and at least a few.
+        local show = #list <= limit and #g or math.min(#g, math.max(3, math.floor(limit * #g / #list)))
+        local names = {}
+        for i = 1, show do names[i] = UI.ColorName(g[i].name) .. (g[i].note or "") end
+        local class = g.key ~= "" and ("|c%s%s|r"):format(UI.Hex(UI.ClassColor(g.key)), ns.Audience.ClassName(g.key))
+            or Tr["Класс не известен"]
+        lines[#lines + 1] = ("%s %d: %s"):format(class, #g, table.concat(names, ", "))
+            .. (show < #g and (Tr[" и ещё %d"]):format(#g - show) or "")
+    end
+    return table.concat(lines, "\n")
+end
+
+-- Tooltip: `title` and `text` may be functions returning the strings. A title that is
+-- a guild member's name takes the colour of the class.
 function UI.Tooltip(owner, title, text)
     owner:HookScript("OnEnter", function(self)
         -- Not "a and f() or f": an empty answer would leave the function itself as the text.
@@ -136,7 +180,7 @@ function UI.Tooltip(owner, title, text)
         if type(body) == "function" then body = body(self) end
         if not t and not body then return end
         GameTooltip:SetOwner(self, UI.TipAnchor(self))
-        GameTooltip:SetText(t or "GuildCrown", 1, 0.82, 0.2)
+        GameTooltip:SetText(t and UI.ColorName(t) or "GuildCrown", 1, 0.82, 0.2)
         if body then GameTooltip:AddLine(body, 1, 1, 1, true) end
         GameTooltip:Show()
     end)

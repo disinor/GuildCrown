@@ -71,6 +71,19 @@ function A.Try(unit)
     return not Busy() and Request(unit)
 end
 
+-- Inspects any player in range, guild member or not (specs for a roll).
+function A.Look(unit)
+    local guid = Plain(UnitGUID, unit)
+    if not guid or Busy() then return false end
+    if asked[guid] and ns.Now() - asked[guid] < A.RETRY then return false end
+    if not Plain(CanInspect, unit) then return false end
+    if CheckInteractDistance and not Plain(CheckInteractDistance, unit, 1) then return false end
+    asked[guid] = ns.Now()
+    lastRequest = GetTime()
+    NotifyInspect(unit)
+    return true
+end
+
 function A.Scan()
     if Busy() then return end
     for _, unit in ipairs(ns.GS.UNITS) do

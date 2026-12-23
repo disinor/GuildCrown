@@ -28,8 +28,9 @@ function V.Update()
     if not V.list then return end
     local needle = ns.Lower(V.search:GetText() or "")
     local items = {}
+    V.filter:Refresh()
     for _, m in ipairs(ns.Roster.list) do
-        if (m.online or not V.online.checked) and (needle == "" or ns.Lower(m.name):find(needle, 1, true)) then
+        if V.filter:Match(m) and (m.online or not V.online.checked) and (needle == "" or ns.Lower(m.name):find(needle, 1, true)) then
             local r = P.Get(m)
             items[#items + 1] = {
                 m = m, name = m.name, level = m.level, played = P.Played(m) or -1, rec = P.Recorded(m) or -1,
@@ -69,9 +70,15 @@ function V.Build(parent, w, h)
     V.shown = Text(f, 11, C.dim)
     V.shown:SetPoint("TOPRIGHT", -4, -8)
 
-    local lh = h - 38 - 34 - 20
+    V.filter = UI.MemberFilter(f, function()
+        V.list.offset = 0
+        V.Update()
+    end)
+    V.filter:SetPoint("TOPLEFT", 0, -34)
+
+    local lh = h - 38 - 66 - 20
     local p = UI.Panel(f, w, lh)
-    p:SetPoint("TOPLEFT", 0, -34)
+    p:SetPoint("TOPLEFT", 0, -66)
     V.headers = {}
     for _, col in ipairs(COLS) do
         local b = CreateFrame("Button", nil, p)
@@ -102,8 +109,8 @@ function V.Build(parent, w, h)
             function(self) return self.item and P.Describe(self.item.m) end)
     end, function(row, item)
         local m, c = item.m, row.cells
-        c.name:SetText(m.name)
-        c.name:SetTextColor(UI.Unpack(UI.ClassColor(m.classFile), m.online and 1 or 0.6))
+        c.name:SetText(m.name .. ns.Officer.Mark(m.name))
+        c.name:SetTextColor(UI.Unpack(UI.ClassColor(m.classFile)))
         c.level:SetText(m.level)
         c.played:SetText(P.PlayedText(m))
         c.rec:SetText(P.RecordedText(m))

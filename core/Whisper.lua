@@ -278,8 +278,8 @@ W.REPLIES = {
 function W.Compose(item)
     local head = ("[%s] %s"):format(ns.GuildName() or Tr["Гильдия"], item.text)
     local opts = {}
-    for i, o in ipairs(item.options) do opts[#opts + 1] = i .. " — " .. o end
-    local tail = Tr["Ответьте одной цифрой: "] .. table.concat(opts, ", ") .. Tr[". 0 — больше не писать."]
+    for i, o in ipairs(item.options) do opts[#opts + 1] = i .. " - " .. o end -- a dash would take 3 bytes
+    local tail = Tr["Ответьте цифрой: "] .. table.concat(opts, ", ") .. Tr[". 0 - больше не писать."]
     local one = head .. " " .. tail
     if #one <= MAX_BYTES then return { one } end
     return { Cut(head, MAX_BYTES), Cut(tail, MAX_BYTES) }

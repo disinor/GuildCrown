@@ -196,6 +196,11 @@ local function UpdateForm()
     view.remove:SetActive(p ~= nil)
     view.extend:SetActive(p ~= nil)
     view.chat:SetActive(p ~= nil)
+    -- Only for those who may announce; without the button the text moves up.
+    local may = ns.Announce.CanSend()
+    view.announce:SetShown(may)
+    view.announce:SetActive(p ~= nil)
+    view.status:SetPoint("TOPLEFT", 12, may and -296 or -264)
     local status
     if view.message then
         status = view.message
@@ -374,21 +379,29 @@ local function BuildMine(page, x, w, h)
     view.extend:SetPoint("LEFT", view.chat, "RIGHT", 8, 0)
     view.extend:SetScript("OnClick", function() Done(Tr["Объявление продлено на час."], G.Extend()) end)
 
+    view.announce = UI.Button(p, iw, 26, Tr["Объявить"], "dark", "megaphone", C.gold)
+    view.announce:SetPoint("TOPLEFT", 12, -262)
+    view.announce:SetScript("OnClick", function()
+        local draft = G.AnnounceDraft()
+        if draft then ns.OpenAnnounceForm(nil, draft) else Result(false, Tr["Сначала разместите объявление."]) end
+    end)
+    UI.Tooltip(view.announce, Tr["Объявить"], Tr["Откроет «Объявления» с заполненной формой: текст, категория, уровень. Проверьте и нажмите «Отправить»."])
+
     view.status = Text(p, 12, C.dim)
-    view.status:SetPoint("TOPLEFT", 12, -264)
+    view.status:SetPoint("TOPLEFT", 12, -296)
     view.status:SetPoint("RIGHT", -12, 0)
     view.status:SetWordWrap(true)
     view.status:SetJustifyH("LEFT")
 
-    UI.Separator(p, -306, 8, 8)
+    UI.Separator(p, -338, 8, 8)
     local reqTitle = Text(p, 15, C.gold, UI.TITLE_FONT)
-    reqTitle:SetPoint("TOPLEFT", 12, -314)
+    reqTitle:SetPoint("TOPLEFT", 12, -346)
     reqTitle:SetText(Tr["Запросы в группу"])
-    local rows = math.max(2, math.floor((h - 340 - 8) / REQ_H))
+    local rows = math.max(2, math.floor((h - 372 - 8) / REQ_H))
     view.reqList = UI.ScrollList(p, rows, REQ_H, MakeReqRow, FillReqRow)
-    view.reqList:SetPoint("TOPLEFT", 6, -338)
+    view.reqList:SetPoint("TOPLEFT", 6, -370)
     view.reqList:SetPoint("RIGHT", -6, 0)
-    view.reqEmpty = UI.EmptyText(p, "", -342)
+    view.reqEmpty = UI.EmptyText(p, "", -374)
 end
 
 ns.Pages.groups = {

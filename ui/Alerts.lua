@@ -1,5 +1,5 @@
 -- GuildCrown: what waits for the player — unread messages, requests to join
--- their group, unanswered roll calls, polls and events. The numbers stand on the
+-- their group, to join their static, unanswered roll calls, polls and events. The numbers stand on the
 -- menu, their sum on the minimap button.
 
 local _, ns = ...
@@ -13,6 +13,7 @@ local SOURCES = {
     { key = "groups", go = true, text = Tr["Запросов в группу: %d"], count = function() return #ns.Groups.RequestList() end },
     { key = "messages", go = true, text = Tr["Непрочитанных сообщений: %d"], count = function() return ns.Messages.Unread() end },
     { key = "statics", text = Tr["Сборов статика без ответа: %d"], count = function() return #ns.Statics.UnansweredCalls() end },
+    { key = "statics", text = Tr["Заявок в ваши статики: %d"], count = function() return ns.Statics.WaitingApps() end },
     { key = "events", text = Tr["Событий без ответа: %d"], count = function() return #ns.Events.Unanswered() end },
     { key = "polls", text = Tr["Опросов без ответа: %d"], count = function() return #ns.Polls.Unanswered() end },
 }
@@ -27,14 +28,16 @@ end
 function A.Update()
     if not ns.Roster.loaded then return end
     list, total = {}, 0
+    local pages = {} -- a page may have several sources
     for _, s in ipairs(SOURCES) do
         local n = s.count()
-        ns.SetMenuBadge(s.key, n)
+        pages[s.key] = (pages[s.key] or 0) + n
         if n > 0 then
             list[#list + 1] = { key = s.key, n = n, text = s.text:format(n), go = s.go }
             total = total + n
         end
     end
+    for key, n in pairs(pages) do ns.SetMenuBadge(key, n) end
     if ns.SetMinimapBadge then ns.SetMinimapBadge(total) end
 end
 

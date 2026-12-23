@@ -61,7 +61,7 @@ local V = ns.SettingsWhisper.view
 V.more:GetScript("OnClick")(V.more)
 local help = V.help.text:GetText()
 print(help)
-check("help opens with the texts", V.help:IsShown() and help:find(W.REPLIES.out, 1, true) and help:find("1 — буду, 2 — опоздаю", 1, true))
+check("help opens with the texts", V.help:IsShown() and help:find(W.REPLIES.out, 1, true) and help:find("1 - буду, 2 - опоздаю", 1, true))
 -- a player with the addon is not whispered by a copy that has just reloaded
 local OF = "Офицер Второй"
 St.EndCall(id); NOW = NOW + 5; St.StartCall(id, "Пт 21:00")
@@ -72,6 +72,8 @@ ns.Sync.peers = {}
 check("known from before the reload", ns.Sync.SeenLately(OF) and not asked())
 GuildCrownDB.peerSeen = {}
 FireEvent("CHAT_MSG_ADDON", "GuildCrown1", Ser:Serialize({ t = "RECS", recs = { { c = "addonu", i = OF, r = { v = NOW * 1000, a = OF, d = { ver = "1.30.0", at = NOW } } } } }), "WHISPER", OF)
+check("any message of the addon proves it is on", ns.Sync.HasAddon(OF))
+ns.Sync.peers = {}; GuildCrownDB.peerSeen = {}
 check("known from the shared record", not ns.Sync.HasAddon(OF) and ns.AddonUsers.Uses(OF) and not asked())
 NOW = NOW + 3 * 86400
 check("asked once the addon is long gone", not ns.AddonUsers.Uses(OF) and asked())

@@ -38,8 +38,8 @@ end
 local function FillRow(row, item)
     local m, c = item.m, row.cells
     local color = UI.ClassColor(m.classFile)
-    c[1]:SetText(m.name)
-    c[1]:SetTextColor(UI.Unpack(color, m.online and 1 or 0.6))
+    c[1]:SetText(m.name .. ns.Officer.Mark(m.name))
+    c[1]:SetTextColor(UI.Unpack(color))
     c[2]:SetText(m.level)
     c[3]:SetText(m.rank)
     c[4]:SetText(m.online and Tr["|cff59eb4dв сети|r"] or m.lastOnlineText or "")
@@ -66,10 +66,11 @@ function V.Update()
     V.cards.without:SetText(Of(n.total - n.users, n.total))
 
     local items = {}
+    V.members:Refresh()
     for _, m in ipairs(ns.Roster.list) do
         local state, ver, at = A.State(m.name)
         if (V.filter == "all" or (V.filter == "with") == (state ~= nil))
-            and (m.online or not V.online.checked) then
+            and (m.online or not V.online.checked) and V.members:Match(m) then
             items[#items + 1] = { name = m.name, m = m, state = state, ver = ver, at = at }
         end
     end
@@ -127,9 +128,15 @@ function V.Build(parent, w, h)
     end
 
     local linkH = 146
-    local lh = h - 38 - 70 - linkH - 8
+    V.members = UI.MemberFilter(f, function()
+        V.list.offset = 0
+        V.Update()
+    end)
+    V.members:SetPoint("TOPLEFT", 0, -70)
+    local top = 102
+    local lh = h - 38 - top - linkH - 8
     local lp = UI.Panel(f, w, lh)
-    lp:SetPoint("TOPLEFT", 0, -70)
+    lp:SetPoint("TOPLEFT", 0, -top)
     V.filters = {}
     local x = 8
     for _, t in ipairs({ { "all", Tr["Все"] }, { "with", Tr["С аддоном"] }, { "without", Tr["Без аддона"] } }) do
@@ -187,7 +194,7 @@ function V.Build(parent, w, h)
     V.empty = UI.EmptyText(lp, Tr["Таких игроков нет."], -58)
 
     local p = UI.Panel(f, w, linkH)
-    p:SetPoint("TOPLEFT", 0, -70 - lh - 8)
+    p:SetPoint("TOPLEFT", 0, -top - lh - 8)
     V.link = p
     local function Label(y, text)
         local t = Text(p, 13, C.dim)

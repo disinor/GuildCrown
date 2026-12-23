@@ -13,10 +13,11 @@ local Tr = ns.Tr
 local Rep = {}
 ns.RaidReport = Rep
 
--- The plan now: [name] = "S" | "Y" | "L" | "N". Starts from the saved copy.
+-- The plan now: [name] = "S" | "Y" | "L" | "M" (not sure) | "N". Starts from the saved copy.
 function Rep.Snapshot(d)
     local pl = {}
     for name, code in pairs(d.pl or {}) do pl[name] = code end
+    for _, name in ipairs(d.pm or {}) do pl[name] = "M" end
     local st = d.s and ns.Statics.Get(d.s)
     if st then
         for i = 1, st.size do
@@ -47,9 +48,24 @@ function Rep.Snapshot(d)
     return next(pl) and pl or nil
 end
 
+-- Writes the plan of now into the raid. "Not sure" goes into a list of its own, pm:
+-- copies older than 1.46.0 refuse the whole raid for a code they do not know.
+function Rep.KeepPlan(d)
+    local pl, pm = Rep.Snapshot(d) or {}, {}
+    for name, code in pairs(pl) do if code == "M" then pm[#pm + 1] = name end end
+    for _, name in ipairs(pm) do pl[name] = nil end
+    table.sort(pm)
+    d.pl, d.pm = next(pl) and pl or nil, pm[1] and pm or nil
+end
+
 -- The plan to show: the saved copy for a finished raid, else the plan now.
 function Rep.Plan(d)
-    if d.st == "done" or d.st == "cancel" then return d.pl or {} end
+    if d.st == "done" or d.st == "cancel" then
+        local pl = {}
+        for name, code in pairs(d.pl or {}) do pl[name] = code end
+        for _, name in ipairs(d.pm or {}) do pl[name] = "M" end
+        return pl
+    end
     return Rep.Snapshot(d) or {}
 end
 
@@ -57,16 +73,16 @@ function Rep.HasPlan(d)
     return next(Rep.Plan(d)) ~= nil
 end
 
-Rep.PLAN_TEXT = { S = Tr["в составе"], Y = Tr["записался"], L = Tr["обещал опоздать"], N = Tr["отказался"] }
+Rep.PLAN_TEXT = { S = Tr["в составе"], Y = Tr["записался"], L = Tr["обещал опоздать"], M = Tr["не уверен"], N = Tr["отказался"] }
 
 -- Plan against fact.
 -- rows: { name, plan, came, cat } where cat is
 --   "ok"      expected and came
---   "warned"  said he would not come and did not
+--   "warned"  said he would not come, or was not sure, and did not
 --   "silent"  expected, did not come, no warning (not bench, not excused)
 --   "excused" expected, did not come, on the bench or excused by the lead
 --   "extra"   came without being in the plan (or came after "Не смогу")
--- n: counts per cat, expected (S/Y/L).
+-- n: counts per cat, expected (S/Y/L, and those not sure who came).
 function Rep.PlanFact(d)
     local R = ns.Raids
     local plan = Rep.Plan(d)
@@ -79,6 +95,8 @@ function Rep.PlanFact(d)
         local cat
         if code == "N" then
             cat = came and "extra" or "warned"
+        elseif code == "M" and not came then
+            cat = "warned"
         else
             n.expected = n.expected + 1
             if came then cat = "ok"

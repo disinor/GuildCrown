@@ -41,6 +41,9 @@ local function Movable(f)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
 end
 
+-- Also for raid/RollUI.lua.
+L.ItemIcon, L.LinkTooltip, L.Movable = ItemIcon, LinkTooltip, Movable
+
 L.ANSWER_TEXT = { roll = Tr["ролл"], none = Tr["без ответа"] }
 for _, r in ipairs(P.RESPONSES) do L.ANSWER_TEXT[r.key] = r.text end
 
@@ -76,6 +79,9 @@ local function FillItem(row, item)
     local roll = item.roll
     row.sel:SetShown(roll ~= nil and roll.id == ml.selected)
     row.start:SetShown(roll == nil)
+    row.plain:SetShown(roll == nil)
+    row.gp:ClearAllPoints()
+    row.gp:SetPoint("RIGHT", roll == nil and -190 or -120, 0)
     if roll then
         local left = roll.st == "open" and (" " .. math.max(0, roll.ends - ns.Now()) .. Tr[" с"]) or ""
         local state = STATE_TEXT[roll.st] .. left
@@ -197,7 +203,7 @@ local function BuildML()
         row.icon:SetPoint("LEFT", 4, 0)
         row.link = Text(row, 13, C.text)
         row.link:SetPoint("TOPLEFT", 42, -4)
-        row.link:SetPoint("RIGHT", -190, 0)
+        row.link:SetPoint("RIGHT", -260, 0)
         row.link:SetWordWrap(false)
         row.link:SetJustifyH("LEFT")
         row.state = Text(row, 11, C.dim)
@@ -218,6 +224,10 @@ local function BuildML()
             end
             ml.Refresh()
         end)
+        row.plain = UI.Button(row, 66, 24, Tr["Ролл"], "dark")
+        row.plain:SetPoint("RIGHT", row.start, "LEFT", -6, 0)
+        row.plain:SetScript("OnClick", function() if row.item then ns.Roll.OpenWindow(row.item.link) end end)
+        UI.Tooltip(row.plain, Tr["Ролл на предмет"], Tr["Простой /roll без EP/GP: побеждает большее число."])
         row:SetScript("OnClick", function(self)
             if self.item and self.item.roll then
                 ml.selected, ml.pick = self.item.roll.id, nil

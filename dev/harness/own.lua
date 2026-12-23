@@ -53,6 +53,7 @@ R[3][3] = 4; FireEvent("GUILD_ROSTER_UPDATE")
 -- the author asks, not the common sender; no "announce" right is needed
 local function ticks() WHISPERS = {} for _ = 1, 6 do NOW = NOW + 3; W.Tick() end end
 net(GM, { t = "HI", ver = "1.43.0" }, "WHISPER"); put(GM, "wcfg", GM, { on = true })
+S.peers[RY] = nil; GuildCrownDB.peerSeen[RY] = nil -- from here on a player without the addon
 NOW = NOW + 700
 local _, _, id = E.Save(nil, { title = "Обитель", kind = "raid", at = NOW + 7200, note = "", aud = { k = "all", lo = 60 } })
 check(not W.HasRight(VET) and W.ActiveSender() == GM and W.SenderFor(VET) == VET, "the author sends")

@@ -4,7 +4,12 @@
 -- Records of the "ann" collection (id = Sync.NewId()):
 --   text, aud — audience, by — author, t — sent, e — shown until
 -- Players who log in before `e` see it then. Written only by its author,
--- who needs the "announce" right.
+-- who needs the "announce" right; deleted by the author or the guild master.
+--   l  — how long it lives: "now" for those in the game at the moment (e is only
+--        INSTANT ahead, which is what copies older than this field go by),
+--        "keep" until deleted, newcomers get it too (e is years ahead),
+--        nil — until e. Any copy hands announcements on: the author is not
+--        always online when a newcomer comes.
 --   f  — nil: everyone | "with" / "without": only players with / without the
 --        addon.  ch — "guild" | "pm" | nil: also written to guild chat / in
 --        whispers.  pm — true: whispers besides guild chat (ch = "guild").
@@ -43,22 +48,37 @@ N.CATEGORIES = {
 }
 local CATEGORY = {}
 for _, c in ipairs(N.CATEGORIES) do CATEGORY[c.key] = c.text end
-N.TTL = 12 * 3600
+N.INSTANT = 120
+-- A copy that was in the game when an instant announcement was sent shows it this
+-- long: messages wait while the chat is locked during a boss fight.
+local INSTANT_LATE = 1800
+local FOREVER = 10 * 365 * 86400
+N.LIVES = { "now", 3600, 3 * 3600, 12 * 3600, 86400, 3 * 86400, 7 * 86400, "keep" }
 N.MAX = 200
 local KEEP_DAYS = 7
+local startedAt = ns.Now()
+
+local function IsMaster(name)
+    return ns.Roster.RankIndex(name) == 0
+end
 
 ns.Sync.Register(N.COLL, {
     retry = true,
+    openRelay = true,
     canWrite = function(author, data, old)
         if not ns.Roster.IsMember(author) then return false end
         local od = old and not old.x and old.d or nil
+        if data == nil then
+            if not od then return ns.Perms.Can(author, "announce") end
+            return od.by == author or IsMaster(author)
+        end
         if od and od.by ~= author then return false end
-        if data == nil then return od ~= nil or ns.Perms.Can(author, "announce") end
         return type(data.text) == "string" and data.text ~= "" and #data.text <= N.MAX * 2
             and ns.Audience.Valid(data.aud) and data.by == author and ns.Perms.Can(author, "announce")
             and type(data.t) == "number" and type(data.e) == "number"
             and (data.cat == nil or (type(data.cat) == "string" and #data.cat <= 16))
             and (data.ng == nil or data.ng == true)
+            and (data.l == nil or data.l == "now" or data.l == "keep")
     end,
 })
 
@@ -110,12 +130,33 @@ function N.CanSend()
     return ns.Perms.ICan("announce")
 end
 
--- Recent announcements, newest first.
+-- Who has read it is for its author and those with the "announce" right. Only the
+-- page hides it: the marks themselves are in every copy, so they spread fast.
+function N.CanSeeReceipts(d)
+    return d ~= nil and (d.by == ns.PlayerName() or N.CanSend())
+end
+
+function N.CanDelete(d)
+    local me = ns.PlayerName()
+    return d ~= nil and (d.by == me or IsMaster(me))
+end
+
+-- Does a player who logs in now still get it?
+function N.IsOn(d)
+    return d.l ~= "now" and d.f ~= "without" and ns.Now() < d.e
+end
+
+-- Marks are kept for a week: an older announcement has lost the first ones.
+function N.MarksGone(d)
+    return not Fresh(d.t)
+end
+
+-- Announcements of the last week and those kept until deleted, newest first.
 function N.List()
     local list = {}
     local limit = ns.Now() - KEEP_DAYS * 86400
     for id, d in ns.Sync.Each(N.COLL) do
-        if d.t > limit then list[#list + 1] = { id = id, d = d } end
+        if d.t > limit or (d.l == "keep" and N.IsOn(d)) then list[#list + 1] = { id = id, d = d } end
     end
     table.sort(list, function(a, b) return a.d.t > b.d.t end)
     return list
@@ -257,7 +298,8 @@ end
 C_Timer.NewTicker(WHISPER_GAP, function() N.Tick() end)
 
 -- channel: "guild" | "pm" | "both" | nil (only the window);  filter: "with" | "without" | nil.
--- opts: cat — category key, noGroup — not to players in a party or raid.
+-- opts: cat — category key, noGroup — not to players in a party or raid,
+-- life — one of N.LIVES: "now" (default), seconds or "keep".
 -- Returns ok, err, id.
 function N.Send(text, aud, channel, filter, opts)
     local cat = opts and opts.cat ~= "" and opts.cat or nil
@@ -275,10 +317,13 @@ function N.Send(text, aud, channel, filter, opts)
         return false, Tr["Сейчас в сети нет подходящих игроков без GuildCrown."]
     end
     local now = ns.Now()
+    local life = opts and opts.life or "now"
+    if filter == "without" then life = "now" end -- no window at all
+    local lasts = life == "keep" and FOREVER or life == "now" and N.INSTANT or math.min(tonumber(life) or 0, KEEP_DAYS * 86400)
     local id = ns.Sync.NewId()
     local ok, err = ns.Sync.Put(N.COLL, id,
         { text = text, aud = ns.Audience.Copy(aud), by = ns.PlayerName(), t = now,
-            e = filter == "without" and now or now + N.TTL, f = filter, ch = guild and "guild" or channel, pm = pm and guild or nil, cat = cat, ng = ng })
+            e = filter == "without" and now or now + lasts, l = type(life) == "string" and life or nil, f = filter, ch = guild and "guild" or channel, pm = pm and guild or nil, cat = cat, ng = ng })
     if not ok then return false, err end
     if pm then
         local said = cat and CATEGORY[cat] and (CATEGORY[cat] .. ": " .. text) or text
@@ -298,6 +343,17 @@ function N.Send(text, aud, channel, filter, opts)
     return true, nil, id
 end
 
+-- Whispers of it that are still waiting are dropped too.
+function N.Delete(id)
+    local ok, err = ns.Sync.Delete(N.COLL, id)
+    if not ok then return false, err end
+    for i = #queue, 1, -1 do
+        if queue[i].id == id then table.remove(queue, i) end
+    end
+    ns.Fire("ANNOUNCE_QUEUE")
+    return true
+end
+
 ---------------------------------------------------------------------------
 -- Who got it
 ---------------------------------------------------------------------------
@@ -305,7 +361,7 @@ end
 -- Writes the player's own mark; "read" is final.
 local function Mark(id, state)
     local d, me = N.Get(id), ns.PlayerName()
-    if not d or d.by == me or not ns.Roster.IsMember(me) or not Fresh(d.t) then return end
+    if not d or d.by == me or not ns.Roster.IsMember(me) or not (Fresh(d.t) or d.l == "keep") then return end
     local key = id .. "|" .. me
     local old = ns.Sync.Get(N.READ, key)
     if old and (old.s == state or old.s == "R") then return end
@@ -372,7 +428,8 @@ function N.ShowNew()
     for i = #list, 1, -1 do
         local item = list[i]
         local d = item.d
-        if not seen[item.id] and now < d.e and ns.Audience.Includes(d.aud, me) then
+        local on = now < d.e or (d.l == "now" and d.f ~= "without" and startedAt <= d.t and now < d.t + INSTANT_LATE)
+        if not seen[item.id] and on and ns.Audience.Includes(d.aud, me) then
             seen[item.id] = d.e
             if d.ng and d.by ~= me and IsInGroup() then
                 Mark(item.id, "G")

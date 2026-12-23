@@ -6,8 +6,8 @@ for f in dev/harness/*.lua; do
   t=$(basename "$f" .lua)
   case $t in stub|run|run2) continue ;; esac
   out=$(lua "$f" "$PWD" 2>&1)
-  if echo "$out" | grep -qE "^lua:|LOAD FAIL|^ERRORS[[:space:]]+[1-9]"; then
-    echo "FAIL $t"; echo "$out" | grep -E "^lua:|LOAD FAIL|ERR" | head -5; fail=1
+  if echo "$out" | grep -qE "^lua:|LOAD FAIL|^ERRORS[0-9]*[[:space:]]+[1-9]"; then
+    echo "FAIL $t"; echo "$out" | grep -E "^lua:|LOAD FAIL|ERR|^FAIL" | head -5; fail=1
   else
     echo "ok   $t"
   fi

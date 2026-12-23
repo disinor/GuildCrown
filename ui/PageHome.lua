@@ -29,6 +29,15 @@ local function StatCard(parent, w, glyph, glyphColor, label, tip)
     return num
 end
 
+-- The guild by class, for the tooltips of the cards; the names too.
+local function Classes(online)
+    local names = {}
+    for _, m in ipairs(ns.Roster.list or {}) do
+        if m.online or not online then names[#names + 1] = m.name end
+    end
+    return UI.PlayerList(names)
+end
+
 ---------------------------------------------------------------------------
 -- List panel: a header, an optional button and clickable one-line rows.
 ---------------------------------------------------------------------------
@@ -186,7 +195,7 @@ end
 ---------------------------------------------------------------------------
 
 local KIND_GLYPH = { raid = "crown", dungeon = "shield", pvp = "swords", other = "calendar" }
-local ANSWER_COLOR = { Y = "|cff59eb4d", L = "|cffffcc2e", N = "|cfff24030" }
+local ANSWER_COLOR = { Y = "|cff59eb4d", L = "|cffffcc2e", M = "|cff73bfff", N = "|cfff24030" }
 
 -- Only what has not started yet: E.IsPast keeps an event open for three more
 -- hours (late answers on the events page), here it would just be in the way.
@@ -213,10 +222,13 @@ local function UpdateEvents()
         local a = E.AnswerOf(item.id, me)
         local answer = a and (ANSWER_COLOR[a] .. E.ANSWER_NAMES[a] .. "|r") or Tr["|cffa39780нет ответа|r"]
         row.info:SetText(("%s |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t %s"):format(E.WhenText(d.at), answer))
-        local n = E.Signups(item.id, d)
+        local n, answers = E.Signups(item.id, d)
+        local coming = {}
+        for _, s in ipairs(answers) do if s.r == "Y" then coming[#coming + 1] = s.name end end
         row.tipTitle = d.title
-        row.tip = (Tr["%s (%s)\nБудут: %d |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t опоздают: %d |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t не смогут: %d%s\n\nНажмите, чтобы открыть."]):format(
-            E.DateText(d.at), E.LeftText(d.at), n.Y, n.L, n.N, (d.note or "") ~= "" and ("\n" .. d.note) or "")
+        row.tip = (Tr["%s (%s)\nБудут: %d |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t опоздают: %d |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t не уверены: %d |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t не смогут: %d%s\n\nНажмите, чтобы открыть."]):format(
+            E.DateText(d.at), E.LeftText(d.at), n.Y, n.L, n.M, n.N, (d.note or "") ~= "" and ("\n" .. d.note) or "")
+        if #coming > 0 then row.tip = row.tip .. "\n\n" .. ns.TrC("Буду", "column") .. ". " .. UI.PlayerList(coming) end
     end)
 end
 
@@ -324,8 +336,8 @@ ns.Pages.home = {
 
         local cardW = (w - 3 * GAP) / 4
         local cards = {
-            { "total", "person", C.gold, Tr["Участников"] },
-            { "online", "dot", C.green, Tr["Онлайн"] },
+            { "total", "person", C.gold, Tr["Участников"], function() return Classes(false) end },
+            { "online", "dot", C.green, Tr["Онлайн"], function() return Classes(true) end },
             { "statics", "swords", C.gold, Tr["Статиков"], Tr["Рейдовые составы гильдии."] },
             { "events", "calendar", C.gold, Tr["Событий впереди"], Tr["Предстоящие события, на которые вы приглашены."] },
         }

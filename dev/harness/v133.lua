@@ -18,7 +18,7 @@ PLAYER = "Офицер" -- this copy is the officer's
 FireEvent("ADDON_LOADED", "GuildCrown"); FireEvent("PLAYER_LOGIN"); FireEvent("GUILD_ROSTER_UPDATE"); RunTimers()
 local P = ns.Perms
 local function recv(msg, sender) FireEvent("CHAT_MSG_ADDON", "GuildCrown1", Ser:Serialize(msg), "WHISPER", sender) end
-local function rights(sender, h, t) recv({ t = "D", k = "rights", p = { h = h, e = "", t = t, n = 9 } }, sender) end
+local function rights(sender, h, t) recv({ t = "D", k = "rights", p = { h = h, e = "", t = t, n = 11 } }, sender) end
 check("defaults first", P.Source() == nil and P.RankHas(1, "polls"))
 rights(RY, "ffffffffff", NOW); check("a member cannot hand out rights", P.Source() == nil)
 rights(GM, "ff01000004", NOW); check("the guild master can", P.Mask(1) == 1 and P.Mask(4) == 4 and P.Source() == "kept")
@@ -59,5 +59,5 @@ check("cleared info: rights stay", P.Mask(1) == 3 and not P.InfoIsCurrent())
 local copied; ns.UI.CopyWindow = function(_, text) copied = text end
 local real = ns.PageSettingsView; if real then real.copy:GetScript("OnClick")(real.copy); check("line to paste", copied == P.InfoLine()) end
 GuildCrownSync.rights = nil; P.Load(); ns.OpenMain("settings")
-if real then check("the defaults can be saved as they are", P.Source() == nil and real.status:GetText():find("закрепить", 1, true)); real.save:GetScript("OnClick")(real.save); check("saved", P.Source() == "kept" and P.Mask(1) == 511) end
+if real then check("the defaults can be saved as they are", P.Source() == nil and real.status:GetText():find("закрепить", 1, true)); real.save:GetScript("OnClick")(real.save); check("saved", P.Source() == "kept" and P.Mask(1) == 2047) end
 print("ERRORS", ERRORS)

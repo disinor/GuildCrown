@@ -269,8 +269,6 @@ ns.Listen("EVENT_REMINDER", function(_, d, before)
         ("%s «%s» |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t %s"):format(E.KIND_NAMES[d.kind], d.title, E.DateText(d.at)))
 end)
 
-local ANSWER_COLORS = { { 0.35, 0.92, 0.30 }, { 1, 0.80, 0.18 }, { 0.95, 0.25, 0.18 } }
-
 function Notice.CheckQuestions()
     if not ns.Roster.loaded then return end
     local me = ns.PlayerName()
@@ -289,13 +287,15 @@ function Notice.CheckQuestions()
         local id, d = item.id, item.d
         E.MarkPrompted(id)
         local need = ns.Audience.NeedText(d.aud)
+        local names, colors = {}, {}
+        for i, r in ipairs(E.ANSWERS) do names[i], colors[i] = E.ANSWER_NAMES[r], E.ANSWER_COLORS[r] end
         Notice.Ask({
             key = "event|" .. id, glyph = "calendar",
             title = ("%s «%s»"):format(E.KIND_NAMES[d.kind], d.title),
             text = E.DateText(d.at) .. " (" .. E.LeftText(d.at) .. ")" .. (need and ("\n" .. (Tr["Требования: %s"]):format(need)) or "") .. (d.note ~= "" and ("\n" .. d.note) or ""),
-            options = { Tr["Буду"], Tr["Опоздаю"], Tr["Не смогу"] }, colors = ANSWER_COLORS,
+            options = names, colors = colors,
             onAnswer = function(choices)
-                return E.Answer(id, me, ({ "Y", "L", "N" })[choices[1]])
+                return E.Answer(id, me, E.ANSWERS[choices[1]])
             end,
         })
     end

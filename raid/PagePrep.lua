@@ -41,13 +41,14 @@ end
 ---------------------------------------------------------------------------
 
 local COLS = {
-    { key = "name", text = Tr["Игрок"], x = 8, w = 170 },
-    { key = "ench", text = Tr["Чары"], x = 180, w = 60, help = "ENCH" },
-    { key = "flask", text = Tr["Фласка"], x = 244, w = 60, help = "FLASK" },
-    { key = "elixirs", text = Tr["Эликсиры"], x = 306, w = 70, help = "ELIXIR" },
-    { key = "food", text = Tr["Еда"], x = 380, w = 46, help = "FOOD" },
-    { key = "world", text = Tr["Мир. бафы"], x = 430, w = 70, help = "WORLD" },
-    { key = "bags", text = Tr["В сумках"], x = 504, w = 160, help = "BAGS" },
+    { key = "name", text = Tr["Игрок"], x = 8, w = 150 },
+    { key = "ench", text = Tr["Чары"], x = 160, w = 54, help = "ENCH" },
+    { key = "flask", text = Tr["Фласка"], x = 218, w = 54, help = "FLASK" },
+    { key = "elixirs", text = Tr["Эликсиры"], x = 276, w = 64, help = "ELIXIR" },
+    { key = "food", text = Tr["Еда"], x = 344, w = 40, help = "FOOD" },
+    { key = "world", text = Tr["Мир. бафы"], x = 388, w = 66, help = "WORLD" },
+    { key = "dur", text = Tr["Прочн."], x = 458, w = 58, help = "DUR" },
+    { key = "bags", text = Tr["В сумках"], x = 520, w = 146, help = "BAGS" },
     { key = "from", text = Tr["Данные"], x = 668, w = 96, help = "SOURCE" },
 }
 
@@ -73,6 +74,13 @@ local function FillRow(row, item)
         or (k and (#k.elixirs > 0 and Colored(tostring(#k.elixirs), C.dim) or Colored("-", C.faint)) or STATE.unknown))
     c.food:SetText(Cell(r.food, k and k.food ~= nil))
     c.world:SetText(k and (#k.world > 0 and tostring(#k.world) or Colored("-", C.faint)) or STATE.unknown)
+    local wear = r.wear
+    if wear then
+        local color = r.dur == "missing" and C.red or r.dur == "ok" and C.green or C.dim
+        c.dur:SetText(Colored(wear.p .. "%" .. (wear.b > 0 and (" (" .. wear.b .. ")") or ""), color))
+    else
+        c.dur:SetText(STATE.unknown)
+    end
     local b = r.bags
     if b then
         local parts = {}
@@ -130,6 +138,21 @@ local function RowTip(self)
     else
         lines[#lines + 1] = Tr["Бафы не видно: игрок далеко или не в сети."]
     end
+    local wear = r.wear
+    if wear then
+        lines[#lines + 1] = (Tr["Прочность вещей: %d%% (в %s)"]):format(wear.p, date("%H:%M", r.wearAt))
+            .. (wear.b > 0 and Colored((Tr[", сломано: %d"]):format(wear.b), C.red) or "")
+        local worn = {}
+        for slot, share in pairs(wear.s or {}) do worn[#worn + 1] = { slot = slot, share = share } end
+        table.sort(worn, function(x, y)
+            if x.share ~= y.share then return x.share < y.share end
+            return x.slot < y.slot
+        end)
+        for i, w in ipairs(worn) do worn[i] = Prep.DURABLE[w.slot] .. " " .. w.share .. "%" end
+        if #worn > 0 then lines[#lines + 1] = Tr["Изношены: "] .. table.concat(worn, ", ") end
+    else
+        lines[#lines + 1] = Tr["Прочность не известна: её сообщают только GuildCrown и DBM самого игрока."]
+    end
     local b = r.bags
     if b then
         lines[#lines + 1] = (Tr["В сумках: фласок %d, эликсиров %d, зелий %d, еды %d, свитков %d"]):format(
@@ -175,6 +198,7 @@ function v.Refresh()
     if c.flask then req[#req + 1] = Tr["фласка"] end
     if c.elixirs > 0 then req[#req + 1] = Tr["эликсиров "] .. c.elixirs end
     if c.food then req[#req + 1] = Tr["еда"] end
+    if c.dur > 0 then req[#req + 1] = (Tr["прочность от %d%%"]):format(c.dur) end
     v.req:SetText(Tr["Требования: "] .. table.concat(req, "; ") .. ".")
 end
 
@@ -221,12 +245,20 @@ local function BuildReq(parent)
     elix:SetMaxLetters(2)
     elix:SetNumeric(true)
     f.elix = elix
+    local dt = Text(f, 13, C.text)
+    dt:SetPoint("LEFT", elix, "RIGHT", 16, 0)
+    dt:SetText(Tr["Прочность от, %"])
+    local dur = UI.EditBox(f, 50, 24, "0")
+    dur:SetPoint("LEFT", dt, "RIGHT", 10, 0)
+    dur:SetMaxLetters(3)
+    dur:SetNumeric(true)
+    f.dur = dur
     local note = Text(f, 11, C.dim)
     note:SetPoint("TOPLEFT", 16, y - 70)
     note:SetPoint("RIGHT", -16, 0)
     note:SetJustifyH("LEFT")
     note:SetWordWrap(true)
-    note:SetText(Tr["Фласка засчитывается вместо эликсиров. Мировые бафы показываются, но не требуются."])
+    note:SetText(Tr["Фласка засчитывается вместо эликсиров. Мировые бафы показываются, но не требуются. Прочность 0 - не проверять."])
     f.status = Text(f, 12, C.red)
     f.status:SetPoint("BOTTOMLEFT", 16, 50)
     local save = UI.Button(f, 150, 28, Tr["Сохранить"], "green", "check")
@@ -238,7 +270,12 @@ local function BuildReq(parent)
             f.status:SetText(Tr["Эликсиров - число от 0 до 10."])
             return
         end
-        c.elixirs = n
+        local low = tonumber(dur:GetText() ~= "" and dur:GetText() or "0")
+        if not low or low < 0 or low > 100 then
+            f.status:SetText(Tr["Прочность - число от 0 до 100."])
+            return
+        end
+        c.elixirs, c.dur = n, low
         c.slots = {}
         for _, s in ipairs(Prep.SLOTS) do
             if checks[s.id].checked then c.slots[#c.slots + 1] = s.id end
@@ -267,6 +304,8 @@ local function BuildReq(parent)
         food:SetLocked(not can)
         elix:SetText(tostring(c.elixirs))
         elix:EnableMouse(can)
+        dur:SetText(tostring(c.dur))
+        dur:EnableMouse(can)
         save:SetShown(can)
         f.status:SetText(can and "" or Tr["Менять требования могут глава и те, кто проводит рейды."])
         f:Show()
@@ -297,7 +336,7 @@ ns.RaidTabs.prep = {
             end
             v.Refresh()
         end)
-        UI.Tooltip(v.start, Tr["Проверить рейд"], Tr["Игроки с аддоном сами пришлют свои чары и запасы. "]
+        UI.Tooltip(v.start, Tr["Проверить рейд"], Tr["Игроки с аддоном сами пришлют свои чары, прочность вещей и запасы. "]
             .. Tr["Остальных аддон осмотрит по одному (нужно быть рядом, не в бою). Бафы видно у всех, кто рядом."])
         v.reqBtn = UI.Button(panel, 130, 26, Tr["Требования"], "dark", "gear")
         v.reqBtn:SetPoint("LEFT", v.start, "RIGHT", 6, 0)

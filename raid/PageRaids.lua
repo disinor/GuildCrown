@@ -131,7 +131,7 @@ local function People(id, d)
     end
     local order = { ["in"] = 0, was = 1, left = 1, bench = 2, excused = 3, none = 4 }
     -- Those who are coming first, then late, static members without an answer, no answer, refused.
-    local answer = { Y = 0, L = 1, S = 2, N = 4 }
+    local answer = { Y = 0, L = 1, S = 2, M = 2.5, N = 4 }
     table.sort(list, function(a, b)
         local pa, pb = answer[a.plan] or 3, answer[b.plan] or 3
         if a.upcoming and pa ~= pb then return pa < pb end
@@ -149,12 +149,12 @@ local STATE_TEXT = {
     excused = Colored(Tr["уважительно"], C.dim),
 }
 
-local PLAN_TAG = { N = Tr["предупредил"], L = Tr["обещал опоздать"] }
+local PLAN_TAG = { N = Tr["предупредил"], L = Tr["обещал опоздать"], M = Tr["не был уверен"] }
 
 -- The status with what the plan said, e.g. "не пришёл, предупредил".
 local function StateText(p)
     if p.upcoming then
-        local color = ({ Y = C.green, L = C.yellow, N = C.red })[p.plan] or C.dim
+        local color = ns.Events.ANSWER_COLORS[p.plan] or C.dim
         return Colored(p.plan and ns.RaidReport.PLAN_TEXT[p.plan] or Tr["нет ответа"], color)
     end
     local text = STATE_TEXT[p.state]
@@ -262,6 +262,45 @@ local function UpdateButtons(id, d)
     end
 end
 
+-- "Записаться" of a planned raid: the answers of its event, or why the player
+-- cannot sign up.
+local function UpdateSignup(d)
+    local plan = d.st == "plan"
+    local ev = plan and d.ev and ns.Events.Get(d.ev)
+    local me = ns.PlayerName()
+    local why = ev and ns.Events.WhyNot(d.ev, me)
+    local mine = ev and ns.Events.AnswerOf(d.ev, me)
+    for r, b in pairs(view.signup) do
+        b:SetShown(ev ~= nil and ev ~= false and (r == "Y" or not why))
+        b.sel:SetShown(mine == r)
+    end
+    view.signup.Y:SetActive(not why)
+    view.signup.Y:SetLabel(mine == "Y" and Tr["Вы записаны"] or Tr["Записаться"])
+    local text = ""
+    if why then
+        text = Colored((Tr["Вы не подходите: %s."]):format(why), C.red)
+    elseif ev then
+        local need = ns.Audience.NeedText(ev.aud)
+        text = need and Colored(Tr["Требования: "] .. need, C.dim) or ""
+    elseif plan and not R.CanRun(d) then
+        text = Colored(Tr["Запись на этот рейд не открыта."], C.dim)
+    end
+    view.signText:SetText(text)
+    view.signText:ClearAllPoints()
+    view.signText:SetPoint("LEFT", ev and (why and view.signup.Y or view.signup.N) or view.signup.Y,
+        ev and "RIGHT" or "LEFT", ev and 10 or 0, 0)
+    view.signText:SetPoint("RIGHT", view.detailBody, "RIGHT", -12, 0)
+    -- A planned raid has no bosses yet: their line gives its place to the sign-up.
+    view.note:ClearAllPoints()
+    if plan then
+        view.bosses:SetText("")
+        view.note:SetPoint("TOPLEFT", view.detailBody, "TOPLEFT", 12, -156)
+    else
+        view.note:SetPoint("TOPLEFT", view.bosses, "BOTTOMLEFT", 0, -4)
+    end
+    view.note:SetPoint("RIGHT", view.detailBody, "RIGHT", -12, 0)
+end
+
 local function UpdateDetail()
     local id = view.selected
     local d = id and R.Get(id)
@@ -305,6 +344,7 @@ local function UpdateDetail()
         view.counts:SetText((Tr["В рейде сейчас: %d   Было всего: %d   В резерве: %d"]):format(inNow, ever, #d.bench))
     end
     view.bosses:SetText(BossText(d))
+    UpdateSignup(d)
     view.note:SetText((d.note or "") ~= "" and (Tr["Заметка: "] .. d.note) or "")
     view.people:SetItems(view.search:Filter(people))
     view.peopleEmpty:SetShown(#view.people.items == 0 and view.search:Active())
@@ -312,7 +352,7 @@ local function UpdateDetail()
     local planLine = d.st ~= "plan" and ns.RaidReport.PlanLine(d)
     if d.st == "plan" and ev then
         local n = ns.Events.Signups(d.ev, ev)
-        planLine = (Tr["Запись: будут %d, опоздают %d, не смогут %d, не ответили %d"]):format(n.Y, n.L, n.N, n.none)
+        planLine = (Tr["Запись: будут %d, опоздают %d, не уверены %d, не смогут %d, не ответили %d"]):format(n.Y, n.L, n.M, n.N, n.none)
     end
     view.plan:SetText(planLine or (d.st == "plan" and R.CanRun(d) and ns.Events.CanCreate() and Colored(Tr["Записи нет: нажмите «Открыть запись», чтобы игроки отметились."], C.dim) or ""))
     local live = d.st == "live" and d.lead == ns.PlayerName()
@@ -462,7 +502,7 @@ local function BuildForm(parent)
         UpdateLimits(true)
     end)
     form.event:SetPoint("TOPLEFT", x, -268)
-    UI.Tooltip(form.event, Tr["Запись"], Tr["Событие, на которое игроки отмечаются «Буду / Опоздаю / Не смогу». "]
+    UI.Tooltip(form.event, Tr["Запись"], Tr["Событие, на которое игроки отмечаются «Буду / Опоздаю / Не уверен / Не смогу». "]
         .. Tr["По ответам и составу статика после рейда видно, кто обещал и не пришёл."])
 
     form.limitLabels = { Label(-304, Tr["Уровень"]), Label(-340, Tr["ГС"]) }
@@ -808,6 +848,29 @@ local function BuildSessions(page)
         view.note:SetPoint("RIGHT", -12, 0)
         view.note:SetWordWrap(false)
 
+        view.signup = {}
+        local before
+        for _, a in ipairs({ { "Y", Tr["Записаться"], C.green, Tr["Вы записаны на рейд."] },
+            { "L", Tr["Опоздаю"], C.yellow, Tr["Записано: вы опоздаете."] },
+            { "M", Tr["Не уверен"], ns.Events.ANSWER_COLORS.M, Tr["Записано: вы не уверены."] }, { "N", Tr["Не смогу"], C.red, Tr["Записано: вас не будет."] } }) do
+            local b = UI.Button(body, a[1] == "Y" and 130 or 90, 24, a[2], a[1] == "Y" and "green" or "dark")
+            if before then b:SetPoint("LEFT", before, "RIGHT", 6, 0) else b:SetPoint("TOPLEFT", 12, -126) end
+            if a[1] ~= "Y" then b.text:SetTextColor(UI.Unpack(a[3])) end
+            b.sel = UI.Solid(b, "BORDER", 1, 0.75, 0.3, 0.3)
+            b.sel:SetPoint("TOPLEFT", 2, -2)
+            b.sel:SetPoint("BOTTOMRIGHT", -2, 2)
+            b:SetScript("OnClick", function()
+                local rd = R.Get(view.selected)
+                if rd and rd.ev then Done(a[4], ns.Events.Answer(rd.ev, ns.PlayerName(), a[1])) end
+            end)
+            view.signup[a[1]] = b
+            before = b
+        end
+        view.signText = Text(body, 12, C.text)
+        view.signText:SetJustifyH("LEFT")
+        view.signText:SetWordWrap(true)
+        view.signText:SetMaxLines(2)
+
         local cols = { { Tr["Игрок"], 8 }, { Tr["Время"], 205 }, { Tr["Доля"], 285 }, { Tr["Статус"], 335 } }
         for _, c in ipairs(cols) do
             local t = Text(body, 11, C.gold)
@@ -920,7 +983,7 @@ ns.Pages.raids = {
 local function Changed(coll)
     if coll and coll ~= R.COLL and coll ~= ns.Statics.COLL and coll ~= ns.Attendance.CFG
         and coll ~= ns.EPGP.LEDGER and coll ~= ns.EPGP.ALTS and coll ~= ns.Events.COLL
-        and coll ~= ns.Events.SIGNUP and coll ~= ns.Statics.RSVP then return end
+        and coll ~= ns.Events.SIGNUP and coll ~= ns.Statics.RSVP and coll ~= ns.GS.COLL then return end
     if not ns.IsPageShown("raids") or not view.subs then return end
     if view.tab == "sessions" or not view.tab then
         view.Refresh()

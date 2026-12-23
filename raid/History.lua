@@ -106,8 +106,11 @@ function H.RaidText(d)
         if R.IsExcused(d, name) then tags[#tags + 1] = Tr["уважительно"] end
         if f.late and not f.bench then tags[#tags + 1] = Tr["опоздал"] end
         if f.early and not f.bench then tags[#tags + 1] = Tr["ушёл раньше"] end
+        local unsure = false
+        for _, who in ipairs(d.pm or {}) do unsure = unsure or who == name end
         if sec == 0 and not R.IsBench(d, name) and not R.IsExcused(d, name) then
-            tags[#tags + 1] = (d.pl and d.pl[name] == "N") and Tr["не пришёл, предупредил"] or Tr["не пришёл"]
+            tags[#tags + 1] = (d.pl and d.pl[name] == "N") and Tr["не пришёл, предупредил"]
+                or unsure and Tr["не пришёл, не был уверен"] or Tr["не пришёл"]
         end
         lines[#lines + 1] = (Tr["%s - %s (%d%%), боссов %d/%d%s"]):format(name, Dur(sec),
             total > 0 and math.floor(sec / total * 100 + 0.5) or 0, f.kills or 0, f.killsTotal or H.Kills(d),

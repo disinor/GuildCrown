@@ -59,6 +59,7 @@ local function LinkBox(box)
     box:HookScript("OnMouseDown", Drop)
     return box
 end
+L.LinkBox = LinkBox
 
 local function ItemName(id, link)
     local info = P.Info(link or id)
@@ -77,7 +78,7 @@ local function FillLoot(row, item)
     local m = ns.Roster.Get(d.w)
     row.who:SetText(d.w)
     row.who:SetTextColor(UI.Unpack(m and UI.ClassColor(m.classFile) or C.text))
-    row.answer:SetText(L.ANSWER_TEXT[d.r] or "")
+    row.answer:SetText(d.rv and tostring(d.rv) or L.ANSWER_TEXT[d.r] or "")
     local gpText = (d.gp or 0) > 0 and (d.gp .. " GP") or Tr["бесплатно"]
     if d.st == "pending" then gpText = Colored(Tr["не выдан"], C.red) end
     local charged = ns.EPGP.Charged(item.id)
@@ -280,7 +281,7 @@ ns.RaidTabs.loot = {
                 GameTooltip:SetOwner(self, UI.TipAnchor(self))
                 pcall(GameTooltip.SetHyperlink, GameTooltip, d.lk)
                 GameTooltip:AddLine(" ")
-                GameTooltip:AddLine((Tr["Получил: %s (%s)"]):format(d.w, L.ANSWER_TEXT[d.r] or "-"), 1, 1, 1)
+                GameTooltip:AddLine((Tr["Получил: %s (%s)"]):format(d.w, (L.ANSWER_TEXT[d.r] or "-") .. (d.rv and (" " .. d.rv) or "")), 1, 1, 1)
                 if d.en then GameTooltip:AddLine(Tr["Босс: "] .. d.en, 1, 1, 1) end
                 if d.why then GameTooltip:AddLine(Tr["Причина: "] .. d.why, 1, 0.8, 0.2, true) end
                 GameTooltip:AddLine((Tr["Раздал: %s, %s"]):format(d.by, date("%d.%m.%Y %H:%M", d.t)), 0.7, 0.7, 0.7)
@@ -301,7 +302,7 @@ ns.RaidTabs.loot = {
             for _, item in ipairs(v.items or {}) do
                 local d = item.d
                 lines[#lines + 1] = ("%s | %s | %s | %s | %s%s"):format(date("%d.%m.%Y %H:%M", d.t),
-                    P.Info(d.lk) and P.Info(d.lk).name or ("#" .. d.it), d.w, L.ANSWER_TEXT[d.r] or "-",
+                    P.Info(d.lk) and P.Info(d.lk).name or ("#" .. d.it), d.w, (L.ANSWER_TEXT[d.r] or "-") .. (d.rv and (" " .. d.rv) or ""),
                     (d.gp or 0) > 0 and (d.gp .. " GP") or Tr["бесплатно"], d.why and (" | " .. d.why) or "")
             end
             UI.CopyWindow(Tr["Лут"], table.concat(lines, "\n"))
@@ -395,6 +396,11 @@ ns.RaidTabs.loot = {
         local exp = UI.Button(right, 100, 24, Tr["Экспорт"], "dark")
         exp:SetPoint("LEFT", imp, "RIGHT", 6, 0)
         exp:SetScript("OnClick", function() UI.CopyWindow(Tr["Цены GP"], P.ExportText()) end)
+        local plain = UI.Button(right, 100, 24, Tr["Ролл"], "gold")
+        plain:SetPoint("LEFT", exp, "RIGHT", 6, 0)
+        plain:SetScript("OnClick", function() ns.Roll.OpenWindow() end)
+        UI.Tooltip(plain, Tr["Ролл на предмет"], Tr["Простой /roll без EP/GP: побеждает большее число."]
+            .. Tr["\n\nБыстро открыть: /gcrown roll"])
         v.looter = UI.Button(right, 160, 24, Tr["Окно розыгрыша"], "gold", "crown")
         v.looter:SetPoint("BOTTOMLEFT", 10, 66)
         v.looter:SetScript("OnClick", function() L.OpenLooter() end)

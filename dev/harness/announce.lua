@@ -134,4 +134,43 @@ check("home button opens the form", f.frame:IsShown() and ns.IsPageShown("announ
 NOW = NOW + 9 * 86400
 mark(OF, "R"); recv({ t = "PUT", c = "annread", i = "old|" .. OF, r = { v = NOW * 1000, a = OF, d = { s = "R", at = NOW - 9 * 86400 } } })
 check("an old mark is refused", S.Get("annread", "old|" .. OF) == nil)
+
+do -- how long it lives
+  group = {}
+  local function take(i, life, age, e, from) -- an announcement of the officer, sent `age` seconds ago
+    local r = { v = (NOW - age) * 1000 + 30, a = OF, d = { text = i, aud = { k = "all" }, by = OF, t = NOW - age, e = NOW - age + e, l = life } }
+    recv({ t = "RECS", recs = { { c = "ann", i = i, r = r } } }, "WHISPER", from) timers()
+  end
+  NOW = NOW + 100
+  local at = banners
+  take("n1", "now", 5, 120); check("instant: shown to those in the game", banners == at + 1)
+  take("n2", "now", 600, 120); check("instant: also when the message was held for a fight", banners == at + 2)
+  take("n3", "now", 3600, 120); check("instant: not an hour later", banners == at + 2)
+  take("n4", "now", 20 * 86400, 120); check("instant: not to who came later", banners == at + 2)
+  take("h1", nil, 1800, 3600); check("an hour: half an hour later", banners == at + 3)
+  take("h2", nil, 5000, 3600); check("an hour: not after it", banners == at + 3)
+  take("k1", "keep", 30 * 86400, 10 * 365 * 86400, "Одиночка"); check("permanent: a month later, handed on by another player", banners == at + 4)
+  check("and marked", mine("k1") == "S")
+  local listed = {} for _, x in ipairs(N.List()) do listed[x.id] = true end
+  check("permanent stays in the list, an old instant one does not", listed.k1 and not listed.n4)
+  recv({ t = "PUT", c = "ann", i = "bad", r = { v = NOW * 1000, a = OF, d = { text = "x", aud = { k = "all" }, by = OF, t = NOW, e = NOW + 9, l = "zzz" } } }); check("a wrong kind is refused", not N.Get("bad"))
+  ns.OpenAnnounceForm(); f.text:SetText("Сейчас"); f.send:GetScript("OnClick")(f.send)
+  local r = N.Get(v.selected); check("instant by default", r.l == "now" and r.e == r.t + 120 and v.meta:GetText():find("кто был в игре", 1, true))
+  local function send(life) ns.OpenAnnounceForm(); f.text:SetText("Срок"); for _, b in ipairs(f.life.buttons) do if b.item.value == life then b:GetScript("OnClick")(b) end end f.send:GetScript("OnClick")(f.send) return N.Get(v.selected) end
+  r = send(86400); check("a day", r.l == nil and r.e == r.t + 86400 and v.meta:GetText():find("показ до", 1, true))
+  r = send("keep"); check("permanent", r.l == "keep" and N.IsOn(r)); print(f.about:GetText())
+  local kid = v.selected
+  recv({ t = "PUT", c = "ann", i = kid, r = { v = (NOW + 50) * 1000, a = OF, x = true } }); check("another officer cannot delete it", N.Get(kid))
+  v.delete:GetScript("OnClick")(v.delete); local c = ns.UI.ConfirmFrame(); c.yes:GetScript("OnClick")(c.yes)
+  check("deleted", not N.Get(kid) and v.selected ~= kid)
+  v.Select("k1"); check("the guild master deletes others' too", v.delete:IsShown() and N.Delete("k1") and not N.Get("k1"))
+end
+do -- who sees the list of readers
+  local real = N.CanSend
+  v.Select("h1"); check("with the right: the list", v.people:IsShown() and v.counts:IsShown() and v.search:IsShown())
+  N.CanSend = function() return false end
+  v.Refresh(); check("without it: only the text", not v.people:IsShown() and not v.counts:IsShown() and not v.search:IsShown() and not v.peopleEmpty:IsShown() and v.text:GetText() == "h1")
+  check("the author sees their own", N.CanSeeReceipts({ by = "Гм Фамилия" }))
+  N.CanSend = real; v.Refresh(); check("the right is back", v.people:IsShown())
+end
 print("ERRORS", ERRORS)

@@ -115,42 +115,38 @@ end
 
 C_Timer.NewTicker(SAMPLE, function() S.SampleOnline() end)
 
--- Offset of local time from UTC, in hours (for the hour-of-day chart).
-local function UtcOffsetHours(t)
-    local loc, utc = date("*t", t), date("!*t", t)
-    utc.isdst = loc.isdst
-    return math.floor((time(loc) - time(utc)) / 3600 + 0.5)
-end
-
--- days = { { key, avg, peak, hours } ... } oldest first (last S.DAYS days),
--- byHour[0..23] = average of the busiest count in that local hour, and totals.
+-- days = { { key, t = its noon, avg, peak, hours, h = { [0..23] = online } } ... }
+-- oldest first (last S.DAYS days), byHour[0..23] = average of the busiest count in
+-- that hour, and totals. Records are by UTC; days and hours here are the player's.
 function S.Online()
     local now = ns.Now()
-    local offset = UtcOffsetHours(now)
-    local days, hourSum, hourN = {}, {}, {}
+    local today = date("*t", now)
+    local noon = time({ year = today.year, month = today.month, day = today.day, hour = 12 })
+    local days, byKey, hourSum, hourN = {}, {}, {}, {}
     for h = 0, 23 do hourSum[h], hourN[h] = 0, 0 end
-    local sum, n, peak = 0, 0, 0
     for i = S.DAYS - 1, 0, -1 do
-        local t = now - i * 86400
-        local key = DayKey(t)
-        local d = ns.Sync.Get(S.ONLINE, key)
-        local entry = { key = key, t = t, avg = nil, peak = 0, hours = 0 }
-        if d then
-            local s = 0
-            for hour, v in pairs(d.h) do
-                s = s + v
-                entry.hours = entry.hours + 1
+        local t = noon - i * 86400
+        local entry = { key = date("%Y%m%d", t), t = t, avg = nil, peak = 0, hours = 0, sum = 0, h = {} }
+        days[#days + 1], byKey[entry.key] = entry, entry
+    end
+    local sum, n, peak = 0, 0, 0
+    for i = S.DAYS, 0, -1 do
+        local start = (math.floor(now / 86400) - i) * 86400
+        local d = ns.Sync.Get(S.ONLINE, DayKey(start))
+        for hour, v in pairs(d and d.h or {}) do
+            local at = start + (hour - 1) * 3600
+            local entry, lh = byKey[date("%Y%m%d", at)], tonumber(date("%H", at))
+            if entry then
+                entry.h[lh] = math.max(entry.h[lh] or 0, v)
+                entry.sum, entry.hours = entry.sum + v, entry.hours + 1
                 entry.peak = math.max(entry.peak, v)
-                local lh = (hour - 1 + offset) % 24
                 hourSum[lh], hourN[lh] = hourSum[lh] + v, hourN[lh] + 1
-            end
-            if entry.hours > 0 then
-                entry.avg = s / entry.hours
-                sum, n = sum + s, n + entry.hours
-                peak = math.max(peak, entry.peak)
+                sum, n, peak = sum + v, n + 1, math.max(peak, v)
             end
         end
-        days[#days + 1] = entry
+    end
+    for _, entry in ipairs(days) do
+        if entry.hours > 0 then entry.avg = entry.sum / entry.hours end
     end
     local byHour = {}
     for h = 0, 23 do byHour[h] = hourN[h] > 0 and hourSum[h] / hourN[h] or nil end
@@ -393,7 +389,7 @@ function S.Attendance()
 
     local rows = {}
     for _, m in ipairs(ns.Roster.list) do
-        local r = { name = m.name, m = m, Y = 0, L = 0, N = 0, silent = 0, invited = 0 }
+        local r = { name = m.name, m = m, Y = 0, L = 0, M = 0, N = 0, silent = 0, invited = 0 }
         for kind in pairs(S.KINDS) do
             r[kind] = 0
             for _ in pairs(perPlayer[kind][m.name] or {}) do r[kind] = r[kind] + 1 end

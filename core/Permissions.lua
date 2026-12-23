@@ -29,6 +29,8 @@ Perms.LIST = {
     { key = "stats", label = Tr["Видеть статистику гильдии"] },
     { key = "raids", label = Tr["Проводить рейды"] },
     { key = "epgp", label = Tr["Начислять EP/GP"] },
+    { key = "roles", label = Tr["Назначать роли и время игры"] },
+    { key = "officer", label = Tr["Избранные и офицерские заметки"] },
 }
 Perms.BIT = {}
 for i, p in ipairs(Perms.LIST) do Perms.BIT[p.key] = 2 ^ (i - 1) end

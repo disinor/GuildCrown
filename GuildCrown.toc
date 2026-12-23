@@ -3,7 +3,7 @@
 ## Notes-ruRU: Управление гильдией: состав, права по рангам, набор игроков. Команда /gcrown.
 ## Notes: Guild management: roster, rank rights, recruiting. Open with /gcrown.
 ## IconTexture: Interface\AddOns\GuildCrown\icon
-## Version: 1.45.0
+## Version: 1.46.0
 ## X-Curse-Project-ID: 1891808
 ## LoadSavedVariablesFirst: 1
 ## SavedVariables: GuildCrownSync
@@ -33,9 +33,13 @@ core\Roster.lua
 core\Permissions.lua
 core\GuildActions.lua
 core\GuildControl.lua
+core\Wire.lua
 core\Sync.lua
 core\Whisper.lua
 core\Statics.lua
+core\Roles.lua
+core\Officer.lua
+core\Schedule.lua
 core\Groups.lua
 core\Audience.lua
 core\Polls.lua
@@ -46,7 +50,9 @@ core\Stats.lua
 core\Playtime.lua
 core\Visits.lua
 core\GearScore.lua
+core\Professions.lua
 core\AddonUsers.lua
+core\Spec.lua
 core\AutoInspect.lua
 core\Updates.lua
 core\ApiProbe.lua
@@ -56,6 +62,7 @@ raid\History.lua
 raid\EPGP.lua
 raid\LootPrice.lua
 raid\Loot.lua
+raid\Roll.lua
 raid\Prep.lua
 raid\Comp.lua
 raid\Notes.lua
@@ -64,9 +71,12 @@ raid\Report.lua
 GuildCrown.lua
 
 ui\Widgets.lua
+ui\MemberFilter.lua
+ui\ScheduleForm.lua
 ui\Glossary.lua
 ui\MainWindow.lua
 ui\PageHome.lua
+ui\GuildProfessions.lua
 ui\PageGuild.lua
 ui\PageMessages.lua
 ui\PageAnnounce.lua
@@ -79,6 +89,7 @@ ui\Notices.lua
 ui\Alerts.lua
 ui\StatsAddon.lua
 ui\StatsTime.lua
+ui\StatsSchedule.lua
 ui\PageStats.lua
 raid\PageRaids.lua
 raid\PageAttendance.lua
@@ -88,6 +99,7 @@ raid\PagePrep.lua
 raid\PageComp.lua
 raid\PageNotes.lua
 raid\LootUI.lua
+raid\RollUI.lua
 ui\SettingsGame.lua
 ui\SettingsWhisper.lua
 ui\PageSettings.lua

@@ -1,4 +1,4 @@
--- GuildCrown: "Объявления" page — the announcements of the week, who has read
+-- GuildCrown: "Объявления" page — the announcements of the week and the lasting ones, who has read
 -- each of them and who got a whisper, and the form for a new one.
 
 local _, ns = ...
@@ -25,6 +25,25 @@ local STATES = {
     W = { Tr["отправлено в ЛС"], { 0.45, 0.75, 1 } },
     G = { Tr["в группе, пропущен"], { 0.64, 0.59, 0.50 } },
 }
+
+local LIFE_TEXT = {
+    now = Tr["Сразу: только тем, кто сейчас в игре"],
+    [3600] = Tr["1 час: и тем, кто зайдёт за это время"],
+    [3 * 3600] = Tr["3 часа"],
+    [12 * 3600] = Tr["12 часов"],
+    [86400] = Tr["Сутки"],
+    [3 * 86400] = Tr["3 дня"],
+    [7 * 86400] = Tr["Неделя"],
+    keep = Tr["Постоянно: и новым игрокам, пока не удалите"],
+}
+
+-- How long the announcement is shown, for its details.
+local function ShownText(d)
+    if d.f == "without" then return nil end
+    if d.l == "now" then return Tr["показ: только тем, кто был в игре"] end
+    if d.l == "keep" then return Tr["показ: постоянно, и новым игрокам"] end
+    return N.IsOn(d) and (Tr["показ до %s"]):format(E.WhenText(d.e)) or Tr["показ окончен"]
+end
 
 local function Status(text, good)
     view.status:SetText(text or "")
@@ -62,7 +81,7 @@ local function FillListRow(row, item)
     local d = item.d
     row.sel:SetShown(item.id == view.selected)
     row.text:SetText(d.text)
-    row.sub:SetText(N.CategoryText(d) .. DOT .. E.WhenText(d.t))
+    row.sub:SetText(N.CategoryText(d) .. DOT .. E.WhenText(d.t) .. (d.l == "keep" and DOT .. Tr["постоянное"] or ""))
     row.by:SetText(Tr["автор "] .. d.by)
 end
 
@@ -79,6 +98,8 @@ local function NoMarkText(d, m)
     if ver and ns.Sync.VersionNumber(ver) < ns.Sync.VersionNumber(RECEIPTS_SINCE) then
         return Tr["старая версия, не сообщает"]
     end
+    if N.MarksGone(d) then return Tr["за неделю отметки нет"] end
+    if not N.IsOn(d) and ns.Now() > d.t + 60 then return Tr["не был в игре"] end
     return m.online and Tr["ещё не получил"] or Tr["не в сети"]
 end
 
@@ -88,7 +109,9 @@ function view.UpdateDetail()
     view.noSelection:SetShown(d == nil)
     if not d then return end
     view.title:SetText(N.CategoryText(d))
-    view.meta:SetText(Tr["автор "] .. d.by .. DOT .. E.WhenText(d.t))
+    local shown = ShownText(d)
+    view.meta:SetText(Tr["автор "] .. d.by .. DOT .. E.WhenText(d.t) .. (shown and DOT .. shown or ""))
+    view.delete:SetShown(N.CanDelete(d))
     local aud = ns.Audience.Text(d.aud)
         .. (d.f == "with" and Tr[", только с GuildCrown"] or d.f == "without" and Tr[", только без GuildCrown"] or "")
         .. (d.ng and Tr[", кроме тех, кто в группе"] or "")
@@ -96,6 +119,12 @@ function view.UpdateDetail()
     view.channel:SetText((Tr["Куда: %s"]):format((CHANNELS[d.ch] or Tr["окно GuildCrown"]) .. (d.pm and ", " .. CHANNELS.pm or "")))
     view.text:SetText(d.text)
 
+    local may = N.CanSeeReceipts(d)
+    for _, part in ipairs({ view.line, view.counts, view.search, view.people }) do part:SetShown(may) end
+    if not may then
+        view.peopleEmpty:Hide()
+        return
+    end
     local list, n = N.Receipts(view.selected, d)
     view.counts:SetText((Tr["Прочитали |cff59eb4d%d|r из %d  Показано |cffffcc2e%d|r  В ЛС |cff73bfff%d|r  В группе %d  Без отметки %d"])
         :format(n.R, n.total, n.S, n.W, n.G, n.none))
@@ -157,8 +186,11 @@ function form.Update()
     local noGroup = form.noGroup.checked
     local parts = {}
     if filter ~= "without" then
+        local life = form.lifeValue
         parts[1] = Tr["Игроки с GuildCrown увидят окно посреди экрана, оно висит до «Понятно»; "]
-            .. Tr["кто зайдёт в ближайшие 12 часов — увидит при входе, если вы в это время в сети."]
+            .. (life == "now" and Tr["кто зайдёт позже — окна не увидит."]
+                or life == "keep" and Tr["остальные, и новые игроки тоже, увидят при входе, пока вы не удалите объявление."]
+                or Tr["кто зайдёт до конца срока — увидит при входе."])
     end
     if form.guild.checked then
         parts[#parts + 1] = Tr["Строку в чате гильдии видят все, кто в сети: игра не даёт скрыть её от части игроков."]
@@ -195,7 +227,7 @@ local function Send()
         return
     end
     local ok, err, id = N.Send(form.text:GetText(), aud, Channel(), NonEmpty(form.filterValue),
-        { cat = form.catValue, noGroup = form.noGroup.checked })
+        { cat = form.catValue, noGroup = form.noGroup.checked, life = form.lifeValue })
     if not ok then
         form.status:SetText(err or Tr["Не получилось."])
         return
@@ -242,29 +274,33 @@ local function BuildForm(parent)
     for _, c in ipairs(N.CATEGORIES) do cats[#cats + 1] = { value = c.key, text = c.text } end
     Pick(-88, Tr["Категория"], "cat", cats)
 
-    Label(-124, Tr["Кому"])
+    local lives = {}
+    for i, v in ipairs(N.LIVES) do lives[i] = { value = v, text = LIFE_TEXT[v] } end
+    Pick(-124, Tr["Показ"], "life", lives)
+
+    Label(-160, Tr["Кому"])
     form.aud = UI.Dropdown(f, w, 26, function(v)
         form.audValue = v
         form.level:Update()
     end)
-    form.aud:SetPoint("TOPLEFT", x, -124)
-    Label(-160, Tr["Уровень"])
-    Label(-196, Tr["ГС"])
-    form.level = UI.LevelLimit(f, x, -160, function()
+    form.aud:SetPoint("TOPLEFT", x, -160)
+    Label(-196, Tr["Уровень"])
+    Label(-232, Tr["ГС"])
+    form.level = UI.LevelLimit(f, x, -196, function()
         local aud = ns.Audience.FromValue(form.audValue)
         aud.c = ns.Audience.ClassField(form.classSet)
         return aud
     end, true)
-    Label(-232, Tr["Класс"])
+    Label(-268, Tr["Класс"])
     form.classSet = {}
     form.classes = UI.Dropdown(f, w, 26, function(v, on)
         form.classSet[v] = on or nil
         UpdateClassText()
         form.level:Update()
     end)
-    form.classes:SetPoint("TOPLEFT", x, -232)
+    form.classes:SetPoint("TOPLEFT", x, -268)
 
-    Pick(-268, Tr["Аддон"], "filter", {
+    Pick(-304, Tr["Аддон"], "filter", {
         { value = "", text = Tr["Всем: с GuildCrown и без него"] },
         { value = "with", text = Tr["Только тем, у кого есть GuildCrown"] },
         { value = "without", text = Tr["Только тем, у кого нет GuildCrown"] },
@@ -276,13 +312,13 @@ local function BuildForm(parent)
         t:SetPoint("LEFT", form[key], "RIGHT", 8, 0)
         t:SetText(text)
     end
-    Label(-303, Tr["Ещё и"])
-    Tick(-304, "guild", Tr["Написать в чат гильдии"])
-    Tick(-330, "pm", Tr["Рассылка в ЛС"])
-    Tick(-356, "noGroup", Tr["Не отправлять тем, кто в группе или рейде"])
+    Label(-339, Tr["Ещё и"])
+    Tick(-340, "guild", Tr["Написать в чат гильдии"])
+    Tick(-366, "pm", Tr["Рассылка в ЛС"])
+    Tick(-392, "noGroup", Tr["Не отправлять тем, кто в группе или рейде"])
 
     form.about = Text(f, 11, C.dim)
-    form.about:SetPoint("TOPLEFT", 16, -384)
+    form.about:SetPoint("TOPLEFT", 16, -418)
     form.about:SetPoint("RIGHT", -16, 0)
     form.about:SetWordWrap(true)
     form.about:SetJustifyH("LEFT")
@@ -305,17 +341,21 @@ local function BuildForm(parent)
 end
 
 -- eventId: the form is filled to announce this event again.
-function view.OpenForm(eventId)
+-- draft: { text, cat, aud, noGroup } to fill it with (a post of the "Группы" page).
+function view.OpenForm(eventId, draft)
     local d = eventId and E.Get(eventId)
+    local aud = d and d.aud or draft and draft.aud
     form.eventId = d and eventId or nil
-    form.catValue = d and (d.kind == "raid" and "raid" or d.kind == "dungeon" and "group" or d.kind == "pvp" and "pvp") or ""
+    form.catValue = d and (d.kind == "raid" and "raid" or d.kind == "dungeon" and "group" or d.kind == "pvp" and "pvp") or draft and draft.cat or ""
     form.cat:SetValue(form.catValue)
+    form.lifeValue = "now"
+    form.life:SetValue("now")
     form.filterValue = ""
     form.filter:SetValue("")
     form.guild:SetChecked(true)
     form.pm:SetChecked(false)
-    form.noGroup:SetChecked(false)
-    form.audValue = ns.Audience.ToValue(d and d.aud)
+    form.noGroup:SetChecked(draft ~= nil and draft.noGroup == true)
+    form.audValue = ns.Audience.ToValue(aud)
     form.aud:SetItems(ns.Audience.Items())
     form.aud:SetValue(form.audValue)
     form.classSet = {}
@@ -325,8 +365,8 @@ function view.OpenForm(eventId)
     end
     form.classes:SetItems(classes)
     UpdateClassText()
-    form.level:Set(d and d.aud)
-    form.text:SetText(d and E.AnnounceText(eventId) or "")
+    form.level:Set(aud)
+    form.text:SetText(d and E.AnnounceText(eventId) or draft and draft.text or "")
     form.status:SetText("")
     form.Update()
     form.frame:Show()
@@ -362,9 +402,9 @@ function ns.OpenAnnouncement(id)
     view.Select(id)
 end
 
-function ns.OpenAnnounceForm(eventId)
+function ns.OpenAnnounceForm(eventId, draft)
     ns.OpenMain("announce")
-    view.OpenForm(eventId)
+    view.OpenForm(eventId, draft)
 end
 
 ns.Pages.announce = {
@@ -403,6 +443,19 @@ ns.Pages.announce = {
             return t
         end
         view.title = Line(18, C.gold, -10, UI.TITLE_FONT)
+        view.title:SetPoint("RIGHT", -52, 0)
+        view.delete = UI.Button(d, 32, 28, nil, "danger", "trash")
+        view.delete:SetPoint("TOPRIGHT", -10, -6)
+        UI.Tooltip(view.delete, Tr["Удалить объявление"], Tr["Удалить у всех: кто ещё не видел, уже не увидит."])
+        view.delete:SetScript("OnClick", function()
+            local id = view.selected
+            UI.Confirm(Tr["Удалить объявление у всех? Отменить это нельзя."], Tr["Удалить"], function()
+                local ok, err = N.Delete(id)
+                if ok and view.selected == id then view.selected = nil end
+                Status(ok and Tr["Объявление удалено."] or err or Tr["Не получилось."], ok)
+                view.Refresh()
+            end)
+        end)
         view.meta = Line(11, C.dim, -36)
         view.aud = Line(11, C.dim, -52)
         view.channel = Line(11, C.dim, -68)
@@ -410,7 +463,7 @@ ns.Pages.announce = {
         view.text:SetWordWrap(true)
         view.text:SetHeight(68)
         view.text:SetJustifyV("TOP")
-        UI.Separator(d, -164, 8, 8)
+        view.line = UI.Separator(d, -164, 8, 8)
         view.counts = Line(11, C.text, -174)
         view.search = UI.NameSearch(d, 200, 22, function()
             view.people.offset = 0

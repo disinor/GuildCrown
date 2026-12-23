@@ -5,7 +5,10 @@
 --   * gear and enchants — players with the addon report their own on request,
 --     others are inspected one at a time (never while the Inspect window is
 --     open or in combat; a timeout and a few retries; results cached);
---   * bags — only players with the addon, by their own report.
+--   * bags — only players with the addon, by their own report;
+--   * durability — the game tells it only to the owner, so by the player's own report:
+--     from GuildCrown, or from LibDurability, which DBM and others bring along (it
+--     answers "R" on its prefix with "percent,broken", and speaks at a ready check).
 -- What is not known is "unknown" (grey) and never counted as missing. A
 -- player's own report is marked as such: the leader can inspect to check it.
 --
@@ -21,6 +24,7 @@ ns.Prep = Prep
 
 local D = ns.Data
 local PREFIX = "GuildCrownP"
+local DURABILITY_PREFIX = "LibDRBLT"
 Prep.CFG_ID = "prep"
 
 Prep.SLOTS = {
@@ -30,6 +34,9 @@ Prep.SLOTS = {
 }
 Prep.SLOT_NAME = {}
 for _, s in ipairs(Prep.SLOTS) do Prep.SLOT_NAME[s.id] = s.name end
+local DURABLE = { [6] = Tr["Пояс"] } -- slots whose items wear out; the rest are named above
+for _, id in ipairs({ 1, 3, 5, 7, 8, 9, 10, 16, 17, 18 }) do DURABLE[id] = Prep.SLOT_NAME[id] end
+Prep.DURABLE = DURABLE
 -- Items in these slots that cannot be enchanted (off-hand frills, relics...).
 local NO_ENCHANT = { INVTYPE_HOLDABLE = true, INVTYPE_RELIC = true, INVTYPE_THROWN = true, INVTYPE_WAND = true }
 
@@ -38,6 +45,7 @@ Prep.DEFAULTS = {
     flask = false,
     elixirs = 0,
     food = false,
+    dur = 30, -- lowest durability, %; 0: not checked
 }
 
 function Prep.Config()
@@ -56,6 +64,7 @@ function Prep.ValidConfig(d)
     end
     return type(d.flask) == "boolean" and type(d.food) == "boolean" and type(d.elixirs) == "number"
         and d.elixirs >= 0 and d.elixirs <= 10 and d.elixirs == math.floor(d.elixirs)
+        and (d.dur == nil or (type(d.dur) == "number" and d.dur >= 0 and d.dur <= 100 and d.dur % 1 == 0))
 end
 
 function Prep.CanEdit(name)
@@ -65,7 +74,8 @@ end
 
 function Prep.SaveConfig(c)
     if not Prep.CanEdit() then return false, Tr["Требования меняют глава и те, кто проводит рейды."] end
-    local d = { slots = {}, flask = c.flask and true or false, food = c.food and true or false, elixirs = tonumber(c.elixirs) or 0 }
+    local d = { slots = {}, flask = c.flask and true or false, food = c.food and true or false, elixirs = tonumber(c.elixirs) or 0,
+        dur = tonumber(c.dur) or Prep.DEFAULTS.dur }
     for _, s in ipairs(c.slots or {}) do d.slots[#d.slots + 1] = s end
     if not Prep.ValidConfig(d) then return false, Tr["Неверные требования."] end
     return ns.Sync.Put(ns.Attendance.CFG, Prep.CFG_ID, d)
@@ -130,6 +140,25 @@ function Prep.ReadBags()
     return counts
 end
 
+-- Durability of the player's own items: { p = % of all, b = broken items,
+-- s = { [slot] = % } of those below a half }, or nil when nothing worn has any.
+function Prep.ReadDurability()
+    if not GetInventoryItemDurability then return nil end
+    local have, most = 0, 0
+    local out = { b = 0, s = {} }
+    for slot in pairs(DURABLE) do
+        local cur, max = GetInventoryItemDurability(slot)
+        if cur and max and max > 0 then
+            have, most = have + cur, most + max
+            if cur == 0 then out.b = out.b + 1 end
+            if cur * 2 < max then out.s[slot] = math.floor(cur / max * 100) end
+        end
+    end
+    if most == 0 then return nil end
+    out.p = math.floor(have / most * 100)
+    return out
+end
+
 -- What the buffs say: { flask = name, elixirs = { names }, food = name, scroll = n, world = { names } }.
 function Prep.BuffKinds(buffs)
     local out = { elixirs = {}, world = {}, scrolls = {} }
@@ -159,7 +188,7 @@ end
 ---------------------------------------------------------------------------
 
 -- [name] = { gear = { [slot] = link }, gearAt, gearFrom = "self"|"inspect", complete,
---            bags = {...}, bagsAt, buffs = {...}|nil, buffsAt, inspect = { tries, last, err } }
+--            bags = {...}, bagsAt, dur = ReadDurability(), durAt, buffs = {...}|nil, buffsAt, inspect = { tries, last, err } }
 Prep.facts = {}
 
 local function Facts(name)
@@ -189,6 +218,7 @@ function Prep.ReadSelf()
     f.gear, f.complete = Prep.ReadGear("player")
     f.gearAt, f.gearFrom = ns.Now(), "inspect" -- the client reads its own gear directly
     f.bags, f.bagsAt = Prep.ReadBags(), ns.Now()
+    f.dur, f.durAt = Prep.ReadDurability(), ns.Now()
 end
 
 ---------------------------------------------------------------------------
@@ -198,7 +228,10 @@ end
 -- Status of each requirement for a player:
 -- { enchants = { { slot, state = "ok"|"missing"|"unknown"|"empty"|"na", link, name } },
 --   ench = { ok, need, unknown }, flask, elixirs, food = "ok"|"missing"|"unknown"|nil (nil: not required),
+--   dur = "ok"|"missing"|nil (nobody reported it, or not required), wear = the report,
 --   kinds = BuffKinds, bags, from }
+-- Unknown durability does not keep a player from being ready: without an addon that
+-- reports it, it can never be known.
 function Prep.Check(name)
     local c = Prep.Config()
     local f = Prep.facts[name] or { inspect = {} }
@@ -239,11 +272,14 @@ function Prep.Check(name)
         out.elixirs = State(kinds and (#kinds.elixirs >= c.elixirs or (c.flask and kinds.flask)))
     end
     if c.food then out.food = State(kinds and kinds.food) end
-    out.ready = out.ench.ok == out.ench.need and out.flask ~= "missing" and out.elixirs ~= "missing"
+    out.wear, out.wearAt = f.dur, f.durAt
+    if f.dur and c.dur > 0 then out.dur = (f.dur.b > 0 or f.dur.p < c.dur) and "missing" or "ok" end
+    out.ready = out.dur ~= "missing" and out.ench.ok == out.ench.need and out.flask ~= "missing" and out.elixirs ~= "missing"
         and out.food ~= "missing" and out.ench.unknown == 0 and out.flask ~= "unknown"
         and out.elixirs ~= "unknown" and out.food ~= "unknown"
     out.problems = (out.ench.need - out.ench.ok - out.ench.unknown) + (out.flask == "missing" and 1 or 0)
         + (out.elixirs == "missing" and 1 or 0) + (out.food == "missing" and 1 or 0)
+        + (out.dur == "missing" and 1 or 0)
     return out
 end
 
@@ -366,12 +402,39 @@ function Prep.Send(msg, target) -- replaced in tests
     if ok then comm:SendCommMessage(PREFIX, payload, dist, target, "NORMAL") end
 end
 
+-- LibDurability of other addons: ask, and take what is said (also at a ready check).
+function Prep.AskDurability() -- replaced in tests
+    if IsInGroup() and C_ChatInfo and C_ChatInfo.SendAddonMessage then
+        pcall(C_ChatInfo.SendAddonMessage, DURABILITY_PREFIX, "R", IsInRaid() and "RAID" or "PARTY")
+    end
+end
+if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
+    pcall(C_ChatInfo.RegisterAddonMessagePrefix, DURABILITY_PREFIX)
+end
+
+ns.On("CHAT_MSG_ADDON", function(prefix, text, _, sender)
+    if issecretvalue and (issecretvalue(prefix) or issecretvalue(text) or issecretvalue(sender)) then return end
+    if prefix ~= DURABILITY_PREFIX or type(text) ~= "string" then return end
+    local p, b = text:match("^(%d+),(%d+)$")
+    p, b = tonumber(p), tonumber(b)
+    -- "0,0" is said by those who wear nothing that wears out.
+    if not p or p > 100 or b > 18 or (p == 0 and b == 0) then return end
+    local name = ns.Loot.GroupName(sender)
+    if not name or ns.IsMe(name) then return end
+    local f = Facts(name)
+    -- GuildCrown's own report says more: which items.
+    if f.dur and f.dur.s and ns.Now() - f.durAt < 10 then return end
+    f.dur, f.durAt = { p = p, b = b }, ns.Now()
+    Changed()
+end)
+
 -- Asks everyone with the addon for their gear and bags; inspects the rest.
 function Prep.Start()
     Prep.ReadSelf()
     Prep.UpdateBuffs()
     Prep.asked = ns.Now()
     Prep.Send({ t = "Q" })
+    Prep.AskDurability()
     -- Players who do not answer within a few seconds are inspected.
     C_Timer.After(4, function()
         for name in pairs(ns.Loot.GroupNames()) do
@@ -398,13 +461,23 @@ local function ValidReport(msg)
     return true
 end
 
+-- The durability from a report, or nil: older versions send none.
+local function ReportedDurability(u)
+    if type(u) ~= "table" or type(u.p) ~= "number" or type(u.b) ~= "number" or type(u.s) ~= "table" then return nil end
+    if u.p < 0 or u.p > 100 or u.b < 0 or u.b > 18 then return nil end
+    for slot, v in pairs(u.s) do
+        if not DURABLE[slot] or type(v) ~= "number" or v < 0 or v > 100 then return nil end
+    end
+    return { p = u.p, b = u.b, s = u.s }
+end
+
 local handlers = {}
 
 -- Leader asked: answer with our own gear and bags.
 function handlers.Q(_, sender)
     if not ns.Loot.GroupName(sender) then return end -- only our group's leader
     local gear = Prep.ReadGear("player")
-    Prep.Send({ t = "A", g = gear, b = Prep.ReadBags() }, sender)
+    Prep.Send({ t = "A", g = gear, b = Prep.ReadBags(), u = Prep.ReadDurability() }, sender)
 end
 
 function handlers.A(msg, sender)
@@ -412,6 +485,8 @@ function handlers.A(msg, sender)
     local name = ns.Loot.GroupName(sender)
     if not name or not ValidReport(msg) then return end
     local f = Facts(name)
+    local dur = ReportedDurability(msg.u)
+    if dur then f.dur, f.durAt = dur, ns.Now() end
     -- An inspect is first-hand: a report does not replace a fresh one.
     if f.gearFrom == "inspect" and f.gearAt and ns.Now() - f.gearAt < Prep.CACHE then
         f.bags, f.bagsAt = msg.b, ns.Now()
@@ -457,6 +532,10 @@ function Prep.ReportLines()
         if r.flask == "missing" then parts[#parts + 1] = Tr["нет фласки"] end
         if r.elixirs == "missing" then parts[#parts + 1] = Tr["мало эликсиров"] end
         if r.food == "missing" then parts[#parts + 1] = Tr["нет еды"] end
+        if r.dur == "missing" then
+            parts[#parts + 1] = (r.wear.b > 0 and Tr["починить вещи: прочность %d%%, сломано %d"]
+                or Tr["починить вещи: прочность %d%%"]):format(r.wear.p, r.wear.b)
+        end
         if #parts > 0 then lines[#lines + 1] = name .. ": " .. table.concat(parts, "; ") end
     end
     table.sort(lines)
