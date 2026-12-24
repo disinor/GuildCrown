@@ -60,6 +60,9 @@ local function FillListRow(row, item)
     row.sub:SetText(("%s  %s"):format(WhenText(d.t0 or d.ps), ns.Data.PlaceName(d.z or "")))
     row.state:SetText(R.STATUS[d.st])
     row.state:SetTextColor(UI.Unpack(STATUS_COLOR[d.st]))
+    local tactics = ns.BossesView.FirstOf(d.m) ~= nil
+    row.tactics:SetShown(tactics)
+    row.sub:SetPoint("RIGHT", tactics and -82 or -6, 0)
 end
 
 local function MakeListRow(row)
@@ -73,8 +76,11 @@ local function MakeListRow(row)
     row.state:SetPoint("TOPRIGHT", -6, -5)
     row.sub = Text(row, 11, C.dim)
     row.sub:SetPoint("BOTTOMLEFT", 8, 5)
-    row.sub:SetPoint("RIGHT", -6, 0)
     row.sub:SetWordWrap(false)
+    row.tactics = UI.Button(row, 72, 18, Tr["Тактики"], "dark")
+    row.tactics:SetPoint("BOTTOMRIGHT", -4, 3)
+    row.tactics:SetScript("OnClick", function() ns.BossesView.OpenMap(R.Get(row.item.id).m) end)
+    UI.Tooltip(row.tactics, Tr["Посмотреть тактики"], Tr["Открыть вкладку «Тактики» на боссах этого рейда."])
     row:SetScript("OnClick", function(self)
         view.selected = self.item.id
         Status("")
@@ -720,6 +726,7 @@ local TABS = {
     { key = "loot", label = Tr["Лут"] },
     { key = "prep", label = Tr["Подготовка"] },
     { key = "comp", label = Tr["Состав"] },
+    { key = "bosses", label = Tr["Тактики"] },
     { key = "notes", label = Tr["Заметки"] },
     { key = "history", label = Tr["История"] },
 }
@@ -959,7 +966,7 @@ ns.Pages.raids = {
             sub:Hide()
             view.subs[info.key] = sub
             local b = UI.Button(page, 104, 26, info.label, "dark")
-            -- Eight tabs: each as wide as its label.
+            -- Nine tabs: each as wide as its label.
             local bw = math.max(54, math.floor((b.text:GetStringWidth() or 80) + 18))
             b:SetWidth(bw)
             b:SetPoint("TOPRIGHT", -x, -2)

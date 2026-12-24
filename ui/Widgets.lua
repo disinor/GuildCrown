@@ -835,6 +835,30 @@ function UI.Confirm(text, yesLabel, onYes)
 end
 
 ---------------------------------------------------------------------------
+-- A line that cannot be changed, under its label: a click selects all of it for Ctrl+C.
+-- box:Put(text) fills it.
+function UI.CopyField(parent, w, label, x, y)
+    local name = Text(parent, 12, C.dim)
+    name:SetPoint("TOPLEFT", x, y)
+    name:SetText(label)
+    local box = UI.EditBox(parent, w, 26)
+    box:SetPoint("TOPLEFT", x, y - 18)
+    box:HookScript("OnTextChanged", function(self, userInput)
+        if not userInput then return end
+        self:SetText(self.value or "")
+        self:HighlightText()
+    end)
+    box:HookScript("OnEditFocusGained", function(self) self:HighlightText() end)
+    box:HookScript("OnEditFocusLost", function(self) self:HighlightText(0, 0) end)
+    box:HookScript("OnMouseUp", function(self) self:HighlightText() end)
+    function box:Put(text)
+        self.value = text
+        self:SetText(text)
+        self:SetCursorPosition(0)
+    end
+    return box
+end
+
 -- Window with read-only text to copy: UI.CopyWindow(title, text).
 -- The text is selected; Ctrl+C copies it.
 ---------------------------------------------------------------------------

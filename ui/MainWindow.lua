@@ -342,6 +342,13 @@ local function BuildMain()
     local ann = TitleButton(titleBar, "megaphone", "dark", Tr["Объявления"])
     ann:SetPoint("RIGHT", refresh, "LEFT", -6, 0)
     ann:SetScript("OnClick", function() SelectPage("announce") end)
+    if ns.BugReport.URL ~= "" then
+        local bug = TitleButton(titleBar, "bug", "dark", Tr["Сообщить об ошибке"],
+            Tr["Ссылка на Discord автора аддона."])
+        bug:SetPoint("RIGHT", ann, "LEFT", -6, 0)
+        bug:SetScript("OnClick", ns.BugReport.Open)
+        main.bug = bug
+    end
 
     -- Sidebar
     local sidebar = CreateFrame("Frame", nil, inner)
@@ -489,6 +496,14 @@ function ns.SlashCommand(input)
     end
     if cmd == "discord" then
         ns.DiscordProbe(rest:lower())
+        return true
+    end
+    if cmd == "scene" then
+        ns.SceneCommand()
+        return true
+    end
+    if cmd == "bug" then
+        ns.BugReport.Open()
         return true
     end
     if cmd == "recipes" then

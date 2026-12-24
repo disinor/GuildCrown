@@ -59,7 +59,7 @@ local function newObj(kind, name)
     if k == "HasFocus" then return function() return false end end
     if k == "GetCenter" then return function() return 0,0 end end
     if k == "GetLineHeight" then return function() return 12 end end
-    if k == "RegisterEvent" then return function(self, e) EVENTS[e] = EVENTS[e] or {}; table.insert(EVENTS[e], self) end end
+    if k == "RegisterEvent" then return function(self, e) EVENTS[e] = EVENTS[e] or {}; for _, o in ipairs(EVENTS[e]) do if o == self then return end end table.insert(EVENTS[e], self) end end
     if k == "CreateTexture" or k == "CreateFontString" then
       return function(self) local c = newObj("Region"); c.__parent = self; return c end
     end

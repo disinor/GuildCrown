@@ -260,6 +260,7 @@ local TABS = {
     { key = "addon", label = Tr["Права GuildCrown"] },
     { key = "whisper", label = Tr["Автошёпот"] },
     { key = "ranks", label = Tr["Ранги игры"] },
+    { key = "about", label = Tr["Об аддоне"] },
 }
 
 local function ShowTab(key)
@@ -275,7 +276,7 @@ local function ShowTab(key)
         UpdateSync()
     elseif key == "whisper" then
         ns.SettingsWhisper.Update()
-    else
+    elseif key == "ranks" then
         ns.SettingsGame.Reload()
     end
 end
@@ -319,6 +320,7 @@ ns.Pages.settings = {
         BuildAddonTab(view.subs.addon)
         ns.SettingsWhisper.Build(view.subs.whisper)
         ns.SettingsGame.BuildRanks(view.subs.ranks)
+        ns.SettingsAbout.Build(view.subs.about)
         ShowTab("addon")
     end,
     OnShow = function()
