@@ -3,8 +3,8 @@
 -- Sync collection "prof", id "<name>|<skill line>", written only by that player:
 --   { r = skill, m = its maximum, l = recipes, k = link }
 -- l: the recipe (spell) ids, sorted, each as the difference from the one before in
--- base 36, separated by blanks. Missing until the player has opened the window of the
--- profession once: the game lists recipes only there.
+-- base 36, separated by blanks. Read without any window (ReadKnown) and from the window of
+-- the profession, however it was opened. Missing while neither has given anything.
 -- k: the game's own link to that window without its colours, "trade:<guid>:<spell>:<skill>".
 --
 -- Members without the addon: the guild list of the game knows their two main
@@ -177,6 +177,55 @@ local function ReadSkills()
     return found
 end
 
+-- The recipes the player knows, without opening the window: every recipe of the profession
+-- (data/Recipes.lua) is asked for. A learned recipe is a spell of the player; if this client
+-- does not say so, the profession interface may, unless it has shown somebody else's window
+-- (its "learned" is then theirs).
+local foreign = false
+
+local function KnownBySpell(id)
+    return Ask(IsPlayerSpell, id) or Ask(C_SpellBook and C_SpellBook.IsSpellKnown, id) or Ask(IsSpellKnown, id)
+end
+
+local function KnownByInfo(id)
+    local info = Ask(C_TradeSkillUI and C_TradeSkillUI.GetRecipeInfo, id)
+    return type(info) == "table" and Ask(function() return info.learned and not info.isDummyRecipe end)
+end
+
+local function Collect(skill, knows)
+    local set, n = {}, 0
+    for _, id in ipairs(P.Decode(ns.Data and ns.Data.Recipes and ns.Data.Recipes[skill]) or {}) do
+        if knows(id) == true then set[id], n = true, n + 1 end
+    end
+    return n > 0 and set or nil, n
+end
+
+local INFO_GAP = 240
+local infoAt = {} -- [skill] = when the slower second way was tried
+
+local function ReadKnown(skill)
+    local set = Collect(skill, KnownBySpell)
+    if set or foreign then return set end
+    -- Hundreds of tables: only while there is no list, and not at every skill point.
+    local old = ns.Sync.Get(P.COLL, IdOf(ns.PlayerName() or "", skill))
+    if (old and old.l) or (infoAt[skill] and ns.Now() - infoAt[skill] < INFO_GAP) then return nil end
+    infoAt[skill] = ns.Now()
+    return (Collect(skill, KnownByInfo))
+end
+
+-- /gcrown recipes: what each way gives for the player's own professions.
+function P.Report()
+    for skill in pairs(ReadSkills()) do
+        if P.BY_ID[skill].craft then
+            local d = ns.Sync.Get(P.COLL, IdOf(ns.PlayerName() or "", skill))
+            local _, spells = Collect(skill, KnownBySpell)
+            local _, infos = Collect(skill, KnownByInfo)
+            ns.Print(Tr["%s: гильдии показано рецептов — %d, без окна найдено — %d / %d"]:format(P.BY_ID[skill].name,
+                #(d and P.Decode(d.l) or {}), spells, infos))
+        end
+    end
+end
+
 local missing = {} -- [skill] = since when an earlier profession is not there
 
 function P.ReadOwn()
@@ -186,7 +235,7 @@ function P.ReadOwn()
     if not next(found) then return end -- the game has not answered yet
     for skill, s in pairs(found) do
         missing[skill] = nil
-        Save(skill, s.r, s.m)
+        Save(skill, s.r, s.m, ReadKnown(skill))
     end
     for _, s in ipairs(P.SKILLS) do
         if not found[s.id] and ns.Sync.Get(P.COLL, IdOf(me, s.id)) then
@@ -208,8 +257,9 @@ local function SkillOfRecipe(id)
 end
 
 ---------------------------------------------------------------------------
--- Groups of recipes, as in the profession window. The game is sure to tell them only
--- for the profession whose window is open (anybody's), so they are kept:
+-- Groups of recipes, as in the profession window: from data/RecipeGroups.lua. For a recipe
+-- newer than that file: the game is sure to tell the group only for the profession whose
+-- window is open (anybody's), so it is kept:
 -- GuildCrownSync.recipeGroups = { loc, r = { [recipe] = group }, g = { [group] = { name, order } } }
 ---------------------------------------------------------------------------
 
@@ -246,12 +296,20 @@ local function LearnGroups()
     end
 end
 
+local function IsForeign()
+    local T = C_TradeSkillUI
+    return T and (Ask(T.IsTradeSkillLinked) or Ask(T.IsTradeSkillGuild) or Ask(T.IsTradeSkillGuildMember)
+        or Ask(T.IsNPCCrafting)) and true or false
+end
+
 -- Reads the profession window when it shows the player's own profession.
+-- Returns true when there is nothing to wait for: read, or not the player's own.
 function P.ReadWindow()
     local T = C_TradeSkillUI
-    if not T or not T.GetAllRecipeIDs or not T.GetRecipeInfo or not ns.Roster.loaded then return end
-    if Ask(T.IsTradeSkillLinked) or Ask(T.IsTradeSkillGuild) or Ask(T.IsTradeSkillGuildMember) or Ask(T.IsNPCCrafting) then return end
-    if T.IsTradeSkillReady and not Ask(T.IsTradeSkillReady) then return end
+    if not T or not T.GetAllRecipeIDs or not T.GetRecipeInfo then return true end
+    foreign = IsForeign()
+    if foreign then return true end
+    if not ns.Roster.loaded or (T.IsTradeSkillReady and not Ask(T.IsTradeSkillReady)) then return end
     local base = Ask(T.GetBaseProfessionInfo)
     local skill = type(base) == "table" and (P.BY_ID[base.professionID] and base.professionID
         or P.BY_ID[base.parentProfessionID] and base.parentProfessionID)
@@ -268,8 +326,10 @@ function P.ReadWindow()
     link = type(link) == "string" and link:match("|H(trade:[^|]+)|h")
     if link and not link:find(LINK) then link = nil end
     local mine = ReadSkills()[skill]
-    if not mine then return end
+        or { r = Number(base.skillLevel), m = Number(base.maxSkillLevel) }
+    if not mine.r or not next(recipes) then return end
     Save(skill, mine.r, mine.m, recipes, link or nil)
+    return true
 end
 
 -- Many events come in a row: wait for the last one.
@@ -285,17 +345,25 @@ local function Soon(fn, delay)
     end
 end
 
-local readOwn, readWindow = Soon(P.ReadOwn, 3), Soon(function()
+local readOwn = Soon(P.ReadOwn, 3)
+
+-- Soon after the window has opened: it may be closed again in a second. The game may still
+-- be loading the list then, so it is tried again for a while.
+local WINDOW_WAIT, WINDOW_TRIES = 0.2, 20
+local tries, readWindow = 0, nil
+readWindow = Soon(function()
     LearnGroups()
-    P.ReadWindow()
+    local done = P.ReadWindow()
     ns.Fire("RECIPE_GROUPS")
-end, 1)
+    tries = done and 0 or tries + 1
+    if tries > 0 and tries < WINDOW_TRIES then C_Timer.After(0.3, readWindow) end
+end, WINDOW_WAIT)
 ns.On("SKILL_LINES_CHANGED", readOwn)
 ns.On("NEW_RECIPE_LEARNED", function(id)
     local skill = Number(id) and SkillOfRecipe(id)
     local old = skill and ns.Sync.Get(P.COLL, IdOf(ns.PlayerName() or "", skill))
-    -- Without a list the whole window is needed: one recipe would look like all of them.
-    if old and old.l then Save(skill, old.r, old.m, { [id] = true }) end
+    -- Without a list all are needed: one recipe would look like all of them.
+    if old and old.l then Save(skill, old.r, old.m, { [id] = true }) else readOwn() end
 end)
 
 local started = false
@@ -435,8 +503,24 @@ function P.RecipeLink(id)
     return type(link) == "string" and link or nil
 end
 
--- key, name, order. Not known from the profession window: by what the recipe makes.
+local ready -- [recipe] = { key, name, order }
+
+local function ReadyGroup(id)
+    if not ready then
+        ready = {}
+        for key, row in pairs(ns.Data and ns.Data.RecipeGroups or {}) do
+            local order, ru, en, ids = row:match("^(%d+)|([^|]*)|([^|]*)|(.*)$")
+            local group = { key, ns.LOCALE == "en" and en or ru, tonumber(order) }
+            for _, recipe in ipairs(P.Decode(ids) or {}) do ready[recipe] = group end
+        end
+    end
+    return ready[id]
+end
+
+-- key, name, order. Not known at all: by what the recipe makes.
 function P.Group(id)
+    local g = ReadyGroup(id)
+    if g then return g[1], g[2], g[3] end
     local kept = Groups()
     if not kept.r[id] and C_TradeSkillUI and C_TradeSkillUI.GetCategoryInfo then
         KeepGroup(id, Ask(C_TradeSkillUI.GetRecipeInfo, id))
@@ -451,7 +535,7 @@ function P.Group(id)
             name = classID == 4 and slot and slot ~= "" and _G[slot] or sub ~= "" and sub or class
         end
     else
-        name = P.RecipeName(id):match("^(.-) %- ") -- "Enchant Cloak - ..."
+        name = P.RecipeName(id):match("^(.-) %- ") or P.RecipeName(id):match("^(.-): ") -- "Enchant Cloak - ..."
     end
     if type(name) ~= "string" or name == "" then return "?", Tr["Прочее"], 2e9 end
     return name, name, 1e9
@@ -498,6 +582,44 @@ function P.SearchReagents(id, times, done, attempt)
     done(ok, not ok and Tr["Auctionator не смог начать поиск."] or nil)
 end
 
+local function Api(name, item)
+    local api = Auctionator and Auctionator.API and Auctionator.API.v1
+    if not (api and api[name]) then return nil end
+    local ok, value = pcall(api[name], "GuildCrown", item)
+    return ok and tonumber(value) or nil
+end
+
+-- Auctionator is there and can tell prices (the auction house may be closed).
+function P.HasPrices()
+    local api = Auctionator and Auctionator.API and Auctionator.API.v1
+    return api ~= nil and api.GetAuctionPriceByItemID ~= nil
+end
+
+-- What the reagents of one piece cost by Auctionator's last scan. A vendor's price
+-- (Auctionator keeps those it has seen) wins when it is not higher.
+-- { total, missing (reagents without a price), age (days, the oldest price used),
+--   old (some price is older than Auctionator remembers the age of),
+--   lines { { item, count, sum or nil, vendor } } }
+function P.Cost(id)
+    local cost = { total = 0, missing = 0, lines = {} }
+    for i, r in ipairs(P.Recipe(id).reagents) do
+        local price, vendor = Api("GetAuctionPriceByItemID", r[1]), Api("GetVendorPriceByItemID", r[1])
+        local fromVendor = vendor ~= nil and vendor > 0 and (not price or vendor <= price)
+        if fromVendor then price = vendor end
+        local sum = price and price * r[2] or nil
+        if sum then
+            cost.total = cost.total + sum
+            local age = not fromVendor and Api("GetAuctionAgeByItemID", r[1])
+            if age and age > (cost.age or -1) then cost.age = age end
+            if age == nil then cost.old = true end -- Auctionator tells no age after 21 days
+        else
+            cost.missing = cost.missing + 1
+        end
+        cost.lines[i] = { r[1], r[2], sum, fromVendor }
+    end
+    return cost
+end
+
 ---------------------------------------------------------------------------
 -- The game's window of somebody's profession
 ---------------------------------------------------------------------------
@@ -505,7 +627,8 @@ end
 local opening -- the request the game has not answered yet
 
 local function Opened()
-    opening = nil
+    opening, tries = nil, 0
+    if IsForeign() then foreign = true end
     readWindow()
 end
 ns.On("TRADE_SKILL_SHOW", Opened)

@@ -3,8 +3,11 @@
 -- while anyone in the guild plays with GuildCrown.
 --
 -- Sync collections:
---   online   id = UTC day "YYYYMMDD": { h = { [hour + 1] = most members online }, m = members }
---            any member writes; a copy writes an hour only when it saw more.
+--   online   id = "YYYYMMDD|<author>" (UTC day): { h = { [hour + 1] = most members
+--            online }, m = members }. Everyone writes only their own record and the most
+--            of all counts; an hour somebody else has already seen as full is not written.
+--            Copies up to 1.46.0 shared one record a day, id "YYYYMMDD": whoever had not
+--            synced yet wrote over the hours of the others. Still read, not written.
 --   members  id = name: { j = joined, l = left }  — only changes are written: every
 --            copy compares the roster with its own last snapshot.
 --   raids    id = Sync.NewId(): { t = start, e = last seen, z = instance, p = { names }, by,
@@ -43,6 +46,16 @@ local RAID_SAVE = 5 * 60   -- write the record at most this often (unless someon
 -- Collections
 ---------------------------------------------------------------------------
 
+local function DayKey(t)
+    return date("!%Y%m%d", t)
+end
+
+-- Records of single players are let go when the page no longer shows them.
+function S.FreshDay(day)
+    local now = ns.Now()
+    return day >= DayKey(now - (S.DAYS + 2) * 86400) and day <= DayKey(now + 86400)
+end
+
 local function ValidOnline(d)
     if type(d) ~= "table" or type(d.h) ~= "table" then return false end
     for k, v in pairs(d.h) do
@@ -54,7 +67,11 @@ end
 ns.Sync.Register(S.ONLINE, {
     openRelay = true,
     canWrite = function(author, data, _, id)
-        if not ns.Roster.IsMember(author) or type(id) ~= "string" or not id:match("^%d%d%d%d%d%d%d%d$") then
+        if not ns.Roster.IsMember(author) or type(id) ~= "string" then return false end
+        local day, by = id:match("^(%d%d%d%d%d%d%d%d)|(.+)$")
+        if day then
+            if by ~= author or not S.FreshDay(day) then return false end
+        elseif not id:match("^%d%d%d%d%d%d%d%d$") then
             return false
         end
         return data == nil or ValidOnline(data)
@@ -96,8 +113,19 @@ end
 -- Online samples
 ---------------------------------------------------------------------------
 
-local function DayKey(t)
-    return date("!%Y%m%d", t)
+-- { [day] = { [hour + 1] = most members online } } from everybody's records.
+-- own: without the shared records of old copies, which may lose their hours again.
+local function Hours(own)
+    local days = {}
+    for id, d in ns.Sync.Each(S.ONLINE) do
+        if not own or #id > 8 then
+            local key = id:sub(1, 8)
+            local h = days[key] or {}
+            days[key] = h
+            for hour, v in pairs(d.h) do h[hour] = math.max(h[hour] or 0, v) end
+        end
+    end
+    return days
 end
 
 function S.SampleOnline()
@@ -105,8 +133,12 @@ function S.SampleOnline()
     local now = ns.Now()
     local id, hour = DayKey(now), tonumber(date("!%H", now)) + 1
     local online, total = ns.Roster.online, ns.Roster.total
+    local seen = Hours(true)[id]
+    if seen and (seen[hour] or -1) >= online then return end
+    local me = ns.PlayerName()
+    if not ns.Roster.IsMember(me) then return end
+    id = id .. "|" .. me
     local old = ns.Sync.Get(S.ONLINE, id)
-    if old and (old.h[hour] or -1) >= online and (old.m or 0) == total then return end
     local d = { h = {}, m = total }
     if old then for k, v in pairs(old.h) do d.h[k] = v end end
     d.h[hour] = math.max(d.h[hour] or 0, online)
@@ -130,10 +162,10 @@ function S.Online()
         days[#days + 1], byKey[entry.key] = entry, entry
     end
     local sum, n, peak = 0, 0, 0
+    local seen = Hours()
     for i = S.DAYS, 0, -1 do
         local start = (math.floor(now / 86400) - i) * 86400
-        local d = ns.Sync.Get(S.ONLINE, DayKey(start))
-        for hour, v in pairs(d and d.h or {}) do
+        for hour, v in pairs(seen[DayKey(start)] or {}) do
             local at = start + (hour - 1) * 3600
             local entry, lh = byKey[date("%Y%m%d", at)], tonumber(date("%H", at))
             if entry then
@@ -230,7 +262,10 @@ ns.Listen("ROSTER", function()
     if ns.Roster.loaded and not settledAt then
         settledAt = ns.Now() + SETTLE
         C_Timer.After(SETTLE + 1, S.CompareRoster)
-        C_Timer.After(30, S.SampleOnline)
+        C_Timer.After(90, function() -- the others' records come first
+            ns.Sync.Forget(S.ONLINE, function(id) return #id > 8 and not S.FreshDay(id:sub(1, 8)) end)
+            S.SampleOnline()
+        end)
         return
     end
     S.CompareRoster()

@@ -22,7 +22,7 @@ end
 
 local function NameColor(name)
     local m = ns.Roster.Get(name)
-    return m and UI.ClassColor(m.classFile) or C.text
+    return UI.MemberColor(m, C.text)
 end
 
 local function OpenMenu(entry)

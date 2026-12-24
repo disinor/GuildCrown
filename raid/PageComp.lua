@@ -138,7 +138,7 @@ local function FillGroups()
                 s.role:SetText(ROLE_SHORT[m.role] or "")
                 s.role:SetTextColor(UI.Unpack(ROLE_COLOR[m.role] or C.text))
                 s.name:SetText(m.name)
-                s.name:SetTextColor(UI.Unpack(m.online and UI.ClassColor(m.class) or C.faint))
+                s.name:SetTextColor(UI.Unpack(UI.MemberColor({ classFile = m.class, online = m.online })))
             else
                 s.role:SetText("")
                 s.name:SetText(Colored("-", C.faint))

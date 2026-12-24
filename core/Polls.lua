@@ -7,6 +7,10 @@
 --   anon — show only the numbers, not who answered what,
 --   aud  — audience (core/Audience.lua),  by — author,  t — created,
 --   e    — ends at,  closed — ended early by its author,
+--   on   — only for those who were in the game when it was asked: ",<hash>,<hash>," of
+--          their names (NameHash), so every copy knows the same players,
+--   ad   — true: only for players with GuildCrown, the auto-whisper asks nobody
+--          (copies older than 1.47.0 ignore both and ask everyone),
 --   r    — asked again at: those who have not voted get the question once more
 -- Votes are records of "votes", id "<poll>|<name>": { c = { option, ... }, at }
 -- written by the player; by the auto-whisper sender for a player without the addon (who
@@ -33,6 +37,8 @@ P.DURATIONS = {
 }
 local KEEP_DAYS = 30
 
+local ON_MAX = 7 * 1000 + 1 -- a guild has at most 1000 members
+
 local function Str(v, max)
     return type(v) == "string" and v ~= "" and #v <= max * 2
 end
@@ -44,6 +50,8 @@ function P.Valid(d)
     if d.multi ~= nil and type(d.multi) ~= "boolean" then return false end
     if d.anon ~= nil and type(d.anon) ~= "boolean" then return false end
     if d.priv ~= nil and type(d.priv) ~= "boolean" then return false end
+    if d.ad ~= nil and type(d.ad) ~= "boolean" then return false end
+    if d.on ~= nil and (type(d.on) ~= "string" or #d.on > ON_MAX or not d.on:find("^,[%x,]*$")) then return false end
     if d.closed ~= nil and type(d.closed) ~= "boolean" then return false end
     if not ns.Audience.Valid(d.aud) or type(d.by) ~= "string" then return false end
     if d.r ~= nil and type(d.r) ~= "number" then return false end
@@ -54,8 +62,48 @@ local function IsMaster(name)
     return ns.Roster.RankIndex(name) == 0
 end
 
+-- Six hex digits instead of a name: the list must stay short in the record.
+local function NameHash(name)
+    local h = 5381
+    for i = 1, #name do h = (h * 33 + name:byte(i)) % 16777216 end
+    return ("%06x"):format(h)
+end
+
+-- Is the poll for this guild member? The addon does not count here: copies may know
+-- different things about it, and a vote must be good in all of them or in none.
+function P.IsFor(d, name)
+    return ns.Audience.Includes(d.aud, name)
+        and (not d.on or d.on:find("," .. NameHash(name) .. ",", 1, true) ~= nil)
+end
+
+-- The members the poll is for, as far as this copy knows who has the addon.
+function P.Members(d, id)
+    local list = {}
+    for _, m in ipairs(ns.Audience.Members(d.aud)) do
+        if P.IsFor(d, m.name) and (not d.ad or ns.AddonUsers.State(m.name) or id and P.VoteOf(id, m.name)) then
+            list[#list + 1] = m
+        end
+    end
+    return list
+end
+
+-- The `on` field for a poll asked now. Those who have voted stay in it: their votes
+-- must remain good. Returns the field and how many others than the player are in it.
+local function OnlineNow(d, id)
+    local parts, others = {}, 0
+    for _, m in ipairs(ns.Audience.Members(d.aud)) do
+        local fits = m.online and (not d.ad or ns.AddonUsers.State(m.name))
+        if fits and not ns.IsMe(m.name) then others = others + 1 end
+        if fits or id and P.VoteOf(id, m.name) then parts[#parts + 1] = NameHash(m.name) .. "," end
+    end
+    return "," .. table.concat(parts), others
+end
+
+-- openRelay: see core/Events.lua.
 ns.Sync.Register(P.COLL, {
     retry = true,
+    openRelay = true,
+    urgent = function(d) return not d.closed and type(d.e) == "number" and d.e > ns.Now() end,
     canWrite = function(author, data, old)
         if not ns.Roster.IsMember(author) then return false end
         local od = old and not old.x and old.d or nil
@@ -64,7 +112,8 @@ ns.Sync.Register(P.COLL, {
             return od.by == author or IsMaster(author)
         end
         if not P.Valid(data) then return false end
-        if not od then return data.by == author and ns.Perms.Can(author, "polls") end
+        -- The guild master may have changed a poll this copy has never seen.
+        if not od then return IsMaster(author) or data.by == author and ns.Perms.Can(author, "polls") end
         return data.by == od.by and (author == od.by or IsMaster(author))
     end,
 })
@@ -91,7 +140,7 @@ ns.Sync.Register(P.VOTES, {
         local d = ns.Sync.Get(P.COLL, pid)
         if author ~= name and not ns.Perms.Can(author, "announce") and not (d and d.by == author) then return false end
         if data == nil then return true end
-        if d and not ns.Audience.Includes(d.aud, name) then return false end
+        if d and not P.IsFor(d, name) then return false end
         return type(data.at) == "number" and ValidChoice(data.c, d)
     end,
 })
@@ -119,7 +168,7 @@ end
 
 -- May the player look at the poll?
 function P.CanSee(d)
-    return d ~= nil and (not d.priv or P.CanManage(d) or ns.Audience.Includes(d.aud, ns.PlayerName()))
+    return d ~= nil and (not d.priv or P.CanManage(d) or P.IsFor(d, ns.PlayerName()))
 end
 
 -- The polls the player may see: open ones first (ending soonest first), then ended
@@ -159,7 +208,7 @@ function P.Results(id, d)
         end
     end
     table.sort(voters, function(a, b) return a.name < b.name end)
-    return counts, voters, #voters, #ns.Audience.Members(d.aud)
+    return counts, voters, #voters, #P.Members(d, id)
 end
 
 ---------------------------------------------------------------------------
@@ -179,7 +228,8 @@ local function Trim(text, limit)
     return text:sub(1, cut)
 end
 
--- fields: q, o (list of strings, blanks skipped), multi, anon, priv, aud, dur. Returns ok, err, id.
+-- fields: q, o (list of strings, blanks skipped), multi, anon, priv, aud, dur,
+-- online = only those in the game now, addon = only those with GuildCrown. Returns ok, err, id.
 function P.Create(fields)
     if not P.CanCreate() then return false, Tr["Нет права «Создавать опросы»."] end
     local q = Trim(fields.q, 150)
@@ -193,9 +243,14 @@ function P.Create(fields)
     local now = ns.Now()
     local d = {
         q = q, o = o, multi = fields.multi and true or nil, anon = fields.anon and true or nil,
-        priv = fields.priv and true or nil,
+        priv = fields.priv and true or nil, ad = fields.addon and true or nil,
         aud = ns.Audience.Copy(fields.aud), by = ns.PlayerName(), t = now, e = now + (fields.dur or 86400),
     }
+    if fields.online then
+        local others
+        d.on, others = OnlineNow(d)
+        if others == 0 then return false, Tr["Сейчас в сети нет подходящих игроков."] end
+    end
     local id = ns.Sync.NewId()
     local ok, err = ns.Sync.Put(P.COLL, id, d)
     return ok, err, id
@@ -215,12 +270,12 @@ end
 function P.Silent(id, d)
     local n = { popup = 0, whisper = 0, offline = 0, out = 0 }
     local list = {}
-    for _, m in ipairs(ns.Audience.Members(d.aud)) do
+    for _, m in ipairs(P.Members(d, id)) do
         if not P.VoteOf(id, m.name) then
             list[#list + 1] = m
             local log = ns.Whisper.Log(m.name)
             if not m.online then n.offline = n.offline + 1
-            elseif ns.AddonUsers.Uses(m.name) then n.popup = n.popup + 1
+            elseif d.ad or ns.AddonUsers.Uses(m.name) then n.popup = n.popup + 1
             elseif log and log.out then n.out = n.out + 1
             else n.whisper = n.whisper + 1 end
         end
@@ -230,6 +285,15 @@ end
 
 local REPEAT_GAP = 600
 
+-- The poll as it will be when asked again: one for those in the game takes whoever is
+-- in the game now.
+function P.NextRound(id, old)
+    local d = {}
+    for k, v in pairs(old) do d[k] = v end
+    if d.on then d.on = OnlineNow(d, id) end
+    return d
+end
+
 -- Asks everyone who has not voted once more; an ended poll opens for another day.
 function P.Repeat(id)
     local old = P.Get(id)
@@ -237,10 +301,10 @@ function P.Repeat(id)
     if not P.CanManage(old) then return false, Tr["Повторить опрос может его автор или глава гильдии."] end
     local now = ns.Now()
     if now - (old.r or old.t) < REPEAT_GAP then
+        ns.Sync.Resend(P.COLL, id) -- whoever missed the poll gets it
         return false, Tr["Спрашивать можно не чаще раза в 10 минут."]
     end
-    local d = {}
-    for k, v in pairs(old) do d[k] = v end
+    local d = P.NextRound(id, old)
     d.r = now
     if not P.IsOpen(old) then d.closed, d.e = nil, now + 86400 end
     return ns.Sync.Put(P.COLL, id, d)
@@ -253,7 +317,7 @@ end
 function P.Vote(id, name, choices)
     local d = P.Get(id)
     if not P.IsOpen(d) then return false, Tr["Опрос уже завершён."] end
-    if not ns.Audience.Includes(d.aud, name) then return false, Tr["Этот опрос не для вас."] end
+    if not P.IsFor(d, name) then return false, Tr["Этот опрос не для вас."] end
     if not ValidChoice(choices, d) then return false, Tr["Выберите вариант ответа."] end
     return ns.Sync.Put(P.VOTES, id .. "|" .. name, { c = choices, at = ns.Now() })
 end
@@ -265,7 +329,7 @@ function P.VoteFor(id, name, choices)
     if not d then return false, Tr["Опрос не найден."] end
     if not P.CanManage(d) then return false, Tr["Ответить за игрока может автор опроса или глава гильдии."] end
     if #choices == 0 then return ns.Sync.Delete(P.VOTES, id .. "|" .. name) end
-    if not ns.Audience.Includes(d.aud, name) then return false, Tr["Этот опрос не для этого игрока."] end
+    if not P.IsFor(d, name) then return false, Tr["Этот опрос не для этого игрока."] end
     if not ValidChoice(choices, d) then return false, Tr["Выберите вариант ответа."] end
     return ns.Sync.Put(P.VOTES, id .. "|" .. name, { c = choices, at = ns.Now() })
 end
@@ -281,7 +345,7 @@ function P.Unanswered()
     local me = ns.PlayerName()
     local list = {}
     for _, item in ipairs(P.List()) do
-        if item.open and ns.Audience.Includes(item.d.aud, me) and not P.VoteOf(item.id, me) then
+        if item.open and P.IsFor(item.d, me) and not P.VoteOf(item.id, me) then
             list[#list + 1] = item
         end
     end
@@ -315,8 +379,8 @@ ns.Whisper.AddSource("poll", {
     Pending = function()
         local list = {}
         for id, d in ns.Sync.Each(P.COLL) do
-            if P.IsOpen(d) then
-                for _, m in ipairs(ns.Audience.Members(d.aud)) do
+            if P.IsOpen(d) and not d.ad then
+                for _, m in ipairs(P.Members(d, id)) do
                     if not P.VoteOf(id, m.name) then
                         list[#list + 1] = {
                             -- a new key per round, or the journal says "already asked"

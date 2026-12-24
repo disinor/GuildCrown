@@ -129,3 +129,92 @@ function ns.ApiProbe()
     end
     ns.UI.CopyWindow(Tr["Проверка API клиента"], table.concat(L, "\n"))
 end
+
+---------------------------------------------------------------------------
+-- /gcrown discord — what the addon receives from the game's Discord link.
+-- The first call starts recording, later calls show the report; "stop" ends it,
+-- "send" posts a test line to the guild chat (does an addon's line reach Discord?).
+-- The record is kept in memory only and is gone after /reload.
+---------------------------------------------------------------------------
+
+local DISCORD_EVENTS = {
+    "CHAT_MSG_GUILD", "CHAT_MSG_GUILD_DISCORD", "DISCORD_GUILD_LOBBY_UPDATE", "DISCORD_GUILD_SETTINGS_UPDATE",
+    "DISCORD_LINK_UPDATE", "DISCORD_SERVER_LIST_UPDATE", "DISCORD_STATUS_UPDATE",
+}
+local MAX_RECORDS = 40
+local recorder
+local records = {}
+
+local function IsSecret(v)
+    return issecretvalue ~= nil and issecretvalue(v) and true or false
+end
+
+local function Describe(v, depth)
+    if IsSecret(v) then return "<secret>" end
+    if type(v) == "string" then return '"' .. v:gsub("|", "||") .. '"' end
+    if type(v) ~= "table" then return tostring(v) end
+    if depth >= 3 then return "{...}" end
+    local ok, text = pcall(function()
+        local out = {}
+        for k, x in pairs(v) do
+            out[#out + 1] = (IsSecret(k) and "<secret>" or tostring(k)) .. " = " .. Describe(x, depth + 1)
+        end
+        table.sort(out)
+        return "{ " .. table.concat(out, ", ") .. " }"
+    end)
+    return ok and text or "<unreadable table>"
+end
+
+local function Record(_, event, ...)
+    local lines = { date("%H:%M:%S") .. " " .. event }
+    for i = 1, select("#", ...) do
+        local v = select(i, ...)
+        -- Empty fields only make the report longer.
+        if IsSecret(v) or (v ~= nil and v ~= "" and v ~= 0 and v ~= false) then
+            lines[#lines + 1] = ("  %d (%s): %s"):format(i, type(v), Describe(v, 0))
+        end
+    end
+    records[#records + 1] = table.concat(lines, "\n")
+    if #records > MAX_RECORDS then table.remove(records, 1) end
+end
+
+function ns.DiscordProbe(arg)
+    if arg == "stop" then
+        if recorder then
+            recorder:UnregisterAllEvents()
+            recorder:SetScript("OnEvent", nil)
+        end
+        recorder = nil
+        wipe(records)
+        ns.Print(Tr["запись сообщений из Discord выключена"])
+        return
+    end
+    if arg == "send" then
+        local send = C_ChatInfo and C_ChatInfo.SendChatMessage or SendChatMessage
+        send("GuildCrown test " .. date("%H:%M:%S"), "GUILD")
+        return
+    end
+    if not recorder then
+        recorder = CreateFrame("Frame")
+        recorder.missing = {}
+        for _, e in ipairs(DISCORD_EVENTS) do
+            if not pcall(recorder.RegisterEvent, recorder, e) then recorder.missing[#recorder.missing + 1] = e end
+        end
+        recorder:SetScript("OnEvent", Record)
+        ns.Print(Tr["запись включена. Напишите в канал Discord, затем снова введите /gcrown discord"])
+        return
+    end
+    local names = {}
+    for name in pairs(type(C_Discord) == "table" and C_Discord or {}) do names[#names + 1] = tostring(name) end
+    table.sort(names)
+    local version, build = GetBuildInfo()
+    local L = {
+        ("GuildCrown %s, client %s.%s"):format(ns.VERSION or "?", tostring(version), tostring(build)),
+        "C_Discord: " .. (#names > 0 and table.concat(names, ", ") or "-"),
+        "Unknown events: " .. (#recorder.missing > 0 and table.concat(recorder.missing, ", ") or "-"),
+        "",
+    }
+    for _, text in ipairs(records) do L[#L + 1] = text end
+    if #records == 0 then L[#L + 1] = Tr["Пока ничего не пришло."] end
+    ns.UI.CopyWindow(Tr["Проверка связи с Discord"], table.concat(L, "\n"))
+end

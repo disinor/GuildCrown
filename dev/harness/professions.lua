@@ -17,10 +17,11 @@ _G.C_SkillInfo = { GetSkillLineInfoByID = function(id) return SK[id] end }
 local NAMES = { [3849] = "Усиленные шерстяные наплечники", [2963] = "Рулон льняной ткани", [1229517] = "Новая сумка", [18416] = "Жилет из призрачной ткани", [2259] = "Зелье" }
 local KNOWN = { [3849] = true, [2963] = true, [1229517] = true, [2259] = true }
 local LINKED, CALLS = false, {}
+local OPENED = false -- before a window the game tells nothing (ownrecipes.lua: when it does)
 _G.C_Spell = { GetSpellName = function(id) return NAMES[id] end, GetSpellTexture = function() return 1 end }
 _G.C_TradeSkillUI = {
   GetAllRecipeIDs = function() return { 3849, 2963, 1229517, 18416, 2259 } end,
-  GetRecipeInfo = function(id) return { name = NAMES[id], learned = KNOWN[id] } end,
+  GetRecipeInfo = function(id) return { name = NAMES[id], learned = OPENED and KNOWN[id] } end,
   IsTradeSkillLinked = function() return LINKED end, IsTradeSkillReady = function() return true end,
   GetBaseProfessionInfo = function() return { professionID = 197 } end,
   GetProfessionInfoByRecipeID = function(id) return { professionID = id == 2259 and 171 or 197 } end,
@@ -36,6 +37,7 @@ _G.C_Club = { GetGuildClubId = function() return 5 end, GetClubMembers = functio
 FireEvent("ADDON_LOADED", "GuildCrown"); FireEvent("PLAYER_LOGIN"); FireEvent("GUILD_ROSTER_UPDATE")
 for _ = 1, 3 do RunTimers() end
 local P, S = ns.Professions, ns.Sync
+ns.Data.RecipeGroups = {} -- as if all recipes were newer than the data; with it: ownrecipes.lua
 local set = { [2963] = true, [3849] = true, [1229517] = true }
 local ids = P.Decode(P.Encode(set))
 check("the list goes there and back", #ids == 3 and ids[1] == 2963 and ids[2] == 3849 and ids[3] == 1229517)
@@ -44,7 +46,7 @@ check("skills told, recipes not known yet", rec(197).r == 251 and rec(197).l == 
 FireEvent("NEW_RECIPE_LEARNED", 18416); check("one recipe is not the list", rec(197).l == nil)
 
 LINKED = true; FireEvent("TRADE_SKILL_SHOW"); RunTimers(); check("somebody's window is not mine", rec(197).l == nil)
-LINKED = false; FireEvent("TRADE_SKILL_SHOW"); RunTimers()
+LINKED, OPENED = false, true; FireEvent("TRADE_SKILL_SHOW"); RunTimers()
 check("own window read: learned ones of this profession", #P.Decode(rec(197).l) == 3 and rec(197).k == "trade:Player-1-GM:3908:197")
 FireEvent("NEW_RECIPE_LEARNED", 18416); check("a new recipe is added", #P.Decode(rec(197).l) == 4)
 SK[197].rank = 252; P.ReadOwn(); check("a skill point waits", rec(197).r == 251)
@@ -137,4 +139,26 @@ check("Auctionator asked", TERMS and #TERMS == 1 and TERMS[1].searchString == "�
 P.SearchReagents(3849, 10, function() end); check("for ten", TERMS[1].quantity == 20)
 Auctionator.API.v1.MultiSearchAdvanced = function() error("x") end
 r.find:GetScript("OnClick")(r.find, "LeftButton"); check("its error is told", V.status:GetText():find("не смог", 1, true))
+
+-- the cost of the reagents
+check("no prices in Auctionator: no coin", not r.cost:IsShown())
+local AH, VENDOR, AGE = { [2589] = 150 }, {}, 3
+local v1 = Auctionator.API.v1
+v1.GetAuctionPriceByItemID = function(_, i) return AH[i] end
+v1.GetVendorPriceByItemID = function(_, i) return VENDOR[i] end
+v1.GetAuctionAgeByItemID = function() return AGE end
+AuctionHouseFrame:Hide(); V.Update()
+for _, row in ipairs(V.recipes.rows) do if row.item and row.item.id == 3849 then r = row end end
+check("a coin with the auction closed", r.cost:IsShown() and not r.find:IsShown())
+local c = P.Cost(3849); check("price times count, age", c.total == 300 and c.missing == 0 and c.age == 3)
+AGE = nil; check("an old price is marked", P.Cost(3849).old == true); AGE = 3
+local LINES = {}
+GameTooltip.AddDoubleLine = function(_, a, b) LINES[#LINES + 1] = a .. "=" .. b end
+_G.GetMoneyString = function(n) return n .. "c" end
+r.cost:GetScript("OnEnter")(r.cost); check("told in the tooltip", LINES[1] == "Предмет2589 x2=300c" and LINES[2] == "Итого=300c")
+VENDOR[2589] = 100; c = P.Cost(3849); check("a cheaper vendor", c.total == 200 and c.lines[1][4] and c.age == nil and not c.old)
+VENDOR[2589] = 200; check("a dearer vendor", P.Cost(3849).total == 300)
+AH, VENDOR, LINES = {}, {}, {}; c = P.Cost(3849); check("no price", c.missing == 1 and c.total == 0)
+r.cost:GetScript("OnEnter")(r.cost); check("no total then", #LINES == 1 and LINES[1]:find("нет цены", 1, true))
+v1.GetAuctionPriceByItemID = function() error("x") end; check("its error is no price", P.Cost(3849).missing == 1)
 print("ERRORS", ERRORS)

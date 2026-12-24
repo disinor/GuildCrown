@@ -447,7 +447,7 @@ function ns.IsPageShown(key)
 end
 
 ---------------------------------------------------------------------------
--- Slash sub-commands: /gcrown sync, /gcrown synctest <text>, /gcrown traffic, /gcrown reset
+-- Slash sub-commands: /gcrown discord, /gcrown sync, /gcrown synctest <text>, /gcrown traffic, /gcrown reset
 ---------------------------------------------------------------------------
 
 -- What the sync sent and received since login; "before" is the size without compression.
@@ -485,6 +485,14 @@ function ns.SlashCommand(input)
     cmd = (cmd or ""):lower()
     if cmd == "api" then
         ns.ApiProbe()
+        return true
+    end
+    if cmd == "discord" then
+        ns.DiscordProbe(rest:lower())
+        return true
+    end
+    if cmd == "recipes" then
+        ns.Professions.Report()
         return true
     end
     if cmd == "loot" then

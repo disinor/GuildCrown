@@ -110,7 +110,7 @@ function V.Build(parent, w, h)
     end, function(row, item)
         local m, c = item.m, row.cells
         c.name:SetText(m.name .. ns.Officer.Mark(m.name))
-        c.name:SetTextColor(UI.Unpack(UI.ClassColor(m.classFile)))
+        c.name:SetTextColor(UI.Unpack(UI.MemberColor(m)))
         c.level:SetText(m.level)
         c.played:SetText(P.PlayedText(m))
         c.rec:SetText(P.RecordedText(m))

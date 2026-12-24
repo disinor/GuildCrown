@@ -22,12 +22,14 @@ UA = {"User-Agent": "GuildCrown-datagen/1.0"}
 LOCALE = "ruRU"
 LOCALE_EN = "enUS"
 # Tables with names, downloaded in English too (to cache/<build>/enUS).
-NAME_TABLES = ["SpellItemEnchantment", "SpellName", "ItemSparse", "Map", "DungeonEncounter"]
+NAME_TABLES = ["SpellItemEnchantment", "SpellName", "ItemSparse", "Map", "DungeonEncounter", "TradeSkillCategory"]
 TABLES = [
     "SpellItemEnchantment", "SpellEffect", "SpellEquippedItems", "SkillLineAbility", "SpellName",
     "ItemEffect", "ItemXItemEffect", "Item", "ItemSparse", "Map", "DungeonEncounter",
+    "TradeSkillCategory",
 ]
 SKILL_ENCHANTING = 333
+CRAFT_SKILLS = [129, 164, 165, 171, 185, 186, 197, 202, 333]
 
 # SpellEffect.Effect values used here.
 EFFECT_ENCHANT_ITEM = 53
@@ -481,6 +483,66 @@ def build_places(folder, folder_en):
         if _int(r.get("InstanceType")) in (1, 2, 3) and name and en.get(map_id) and "<" not in name:
             out[map_id] = _clean(name) + "|" + _clean(en[map_id])
     return out
+
+
+def build_recipes(folder):
+    """skill line -> its recipe spell ids as core/Professions.lua packs them: sorted, each as
+    the difference from the one before in base 36. A recipe has a category in the profession window."""
+    found = {s: set() for s in CRAFT_SKILLS}
+    for r in read(folder, "SkillLineAbility"):
+        skill = _int(r["SkillLine"])
+        if skill in found and _int(r.get("TradeSkillCategoryID")):
+            found[skill].add(_int(r["Spell"]))
+    return {skill: _pack(ids) for skill, ids in found.items()}
+
+
+SEASON = "SEASON OF DISCOVERY"
+
+
+def build_recipe_groups(folder, folder_en):
+    """category of the profession window -> "order|Russian|English|recipes" (packed as in build_recipes).
+    The season's category mixes everything: its enchants go to the group of their slot, that is
+    of the other enchants for the same kind of item."""
+    ru = {_int(r["ID"]): r for r in read(folder, "TradeSkillCategory")}
+    en = {_int(r["ID"]): r["Name_lang"] for r in read(folder_en, "TradeSkillCategory")}
+    enchants = {_int(r["SpellID"]) for r in read(folder, "SpellEffect") if _int(r["Effect"]) == EFFECT_ENCHANT_ITEM}
+    wears = {_int(r["SpellID"]): (r["EquippedItemClass"], r["EquippedItemInvTypes"], r["EquippedItemSubclass"])
+             for r in read(folder, "SpellEquippedItems")}
+    where, slots = {}, {}
+    for r in read(folder, "SkillLineAbility"):
+        cat, spell = _int(r.get("TradeSkillCategoryID")), _int(r["Spell"])
+        if _int(r["SkillLine"]) not in CRAFT_SKILLS or cat not in ru:
+            continue
+        where[spell] = cat
+        if spell in enchants and spell in wears and en.get(cat) != SEASON:
+            count = slots.setdefault(wears[spell], {})
+            count[cat] = count.get(cat, 0) + 1
+    groups = {}
+    for spell, cat in where.items():
+        if en.get(cat) == SEASON and spell in enchants and wears.get(spell) in slots:
+            count = slots[wears[spell]]
+            cat = max(sorted(count), key=count.get)
+        groups.setdefault(cat, set()).add(spell)
+    return {cat: "|".join([str(_int(ru[cat]["OrderIndex"])), _clean(ru[cat]["Name_lang"]),
+                           _clean(en.get(cat) or ru[cat]["Name_lang"]), _pack(ids)])
+            for cat, ids in groups.items()}
+
+
+def _pack(ids):
+    last, parts = 0, []
+    for i in sorted(ids):
+        parts.append(_base36(i - last))
+        last = i
+    return " ".join(parts)
+
+
+def _base36(n):
+    s = ""
+    while True:
+        n, d = divmod(n, 36)
+        s = "0123456789abcdefghijklmnopqrstuvwxyz"[d] + s
+        if not n:
+            return s
 
 
 def load_json(path, default):

@@ -142,7 +142,7 @@ do
   local UI, real = ns.UI, ns.Roster.Get
   _G.RAID_CLASS_COLORS = { MAGE = { r = 0, g = 0, b = 1 }, WARRIOR = { r = 1, g = 0, b = 0 } }
   local who = { ["Боб"] = "MAGE", ["Аня"] = "MAGE", ["Вик"] = "WARRIOR" }
-  ns.Roster.Get = function(n) if n:find("^m%d") then return { classFile = "MAGE" } end return who[n] and { classFile = who[n] } end
+  ns.Roster.Get = function(n) if n:find("^m%d") then return { classFile = "MAGE", online = true } end return who[n] and { classFile = who[n], online = true } end
   local t = UI.PlayerList({ "Вик", { name = "Боб", note = " 5" }, "Аня", "Чужой" }); print(t)
   check(t:find("^Всего игроков: 4\n") and t:find("MAGE|r 2: |cff0000ffАня|r, |cff0000ffБоб|r 5\n", 1, true) and t:find("|cffff0000Вик|r", 1, true) and t:find("не известен 1: Чужой", 1, true), "player list")
   check(t:find("Аня", 1, true) < t:find("Вик", 1, true), "the largest class first")

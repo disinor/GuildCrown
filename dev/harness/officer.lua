@@ -88,7 +88,7 @@ set("marks", "note"); check("with a note", names(g.list.items) == RY); click(f.r
 
 -- the star, the colour, the addon mark
 local colour; local cell = row(SP).cells.name; rawset(cell, "SetTextColor", function(_, r) colour = r end); ns.Fire("ROSTER")
-check("offline: full class colour", colour == 0.2)
+check("offline: darker class colour", math.abs(colour - 0.2 * 0.55) < 1e-6)
 click(row(RY).star); check("star on", O.IsFavorite(RY)); click(row(RY).star); check("star off", not O.IsFavorite(RY))
 local tex; rawset(row(SP).addon, "SetTexture", function(_, t) tex = t end); ns.Fire("ROSTER")
 check("never seen: a cross", tex:find("close", 1, true) and A.State(SP) == nil)

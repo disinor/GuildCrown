@@ -187,6 +187,39 @@ fill(A, 1, 400); B.ns.Sync.SendHello()
 for _ = 1, 100 do pass(0.1) if A.ns.Wire.traffic.out.RECS then break end end
 A.locked = true; pass(20); A.locked = false; pass(90)
 check("a cut transfer is sent again", count(B) == 402 and A.ns.Wire.traffic.retried > 0, count(B) .. " " .. A.ns.Wire.traffic.retried)
+-- events and polls: the author's copy hands them over itself, also to an old copy that
+-- takes them from nobody else, and they go first
+local function events(c, relay)
+  c.ns.Sync.Register("ev", { openRelay = relay, urgent = function(d) return d.live end, canWrite = function(a) return a == "Автор" end })
+end
+w = world({ "Аа", "Бб", "Автор", "Новый" })
+for i = 1, 4 do events(w[i], i < 4); fill(w[i], 1, i < 4 and 300 or 0) end
+w[3].ns.Sync.Put("ev", "e", { live = true }); w[3].ns.Sync.Put("ev", "past", {}); pass(5)
+w[4].env.GuildCrownSync.guilds[w[4].ns.GuildKey()].coll.ev = {}
+w[4].ns.Sync.SendHello(true); pass(3)
+check("an old copy gets the event from its author", w[4].ns.Sync.Get("ev", "e") ~= nil)
+w = world({ "Аа", "Автор", "Новый" }); for i = 1, 3 do events(w[i], true) end
+fill(w[1], 1, 600); w[2].ns.Sync.Put("ev", "e", { live = true }); pass(5); w[2].online = false
+w[3].env.GuildCrownSync.guilds[w[3].ns.GuildKey()].coll.ev = {}
+w[3].ns.Sync.SendHello(true)
+local had for _ = 1, 600 do pass(0.1) if w[3].ns.Sync.Get("ev", "e") then had = count(w[3]) break end end
+check("author offline: the event comes in the first portion", had and had <= 60, had)
+
+-- joined a moment ago: the partner's roster does not know the newcomer yet
+w = world({ "Аа", "Новый" }); fill(w[1], 1, 30)
+table.remove(MEMBERS); w[1].env.FireEvent("GUILD_ROSTER_UPDATE"); MEMBERS[2] = "Новый"
+w[2].ns.Sync.SendHello(true); pass(20)
+check("the request waits for the roster", count(w[2]) == 0 and not w[1].ns.Roster.IsMember("Новый"))
+w[1].env.FireEvent("GUILD_ROSTER_UPDATE"); pass(15)
+check("and is answered then", count(w[2]) == 30, count(w[2]))
+
+-- the request is lost: asked again within minutes
+w = world({ "Аа", "Новый" }); fill(w[1], 1, 30)
+w[2].ns.Sync.SendHello(true); local lost = false
+w[2].mute = function() if not lost and w[2].ns.Wire.traffic.out.REQ then lost = true return true end end
+pass(150)
+check("a lost request is repeated", lost and count(w[2]) == 30, count(w[2]))
+
 -- garbage
 local before = B.env.ERRORS or 0
 for _, t in ipairs({ "Z1", "Z1garbage", "Z1\1\2\1", "xx" }) do B.env.FireEvent("CHAT_MSG_ADDON", "GuildCrown1B", t, "WHISPER", "Аа") end

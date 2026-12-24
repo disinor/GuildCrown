@@ -9,7 +9,7 @@ _G.IsGuildLeader = function() return true end
 _G.CanEditGuildInfo = function() return true end
 P.Load()
 check(P.Mask(1) == 1, "rank 1: rights missing from a saved table are off " .. P.Mask(1))
-INFO = "без таблицы"; P.Load(); check(P.Source() == "kept" and P.Mask(1) == 1, "table removed: the last one stays " .. P.Mask(1)); GuildCrownSync.rights = nil; P.Load(); check(P.Mask(1) == 2047, "no table ever: officers get all " .. P.Mask(1)); INFO = "[GuildCrown:ff0102]"; P.Load()
+INFO = "без таблицы"; P.Load(); check(P.Source() == "kept" and P.Mask(1) == 1, "table removed: the last one stays " .. P.Mask(1)); GuildCrownSync.rights = nil; P.Load(); check(P.Mask(1) == 4095, "no table ever: officers get all " .. P.Mask(1)); INFO = "[GuildCrown:ff0102]"; P.Load()
 check(P.Mask(2) == 2, "rank 2: new rights default off " .. P.Mask(2))
 GuildCrownSync.rights = nil
 INFO = "[GuildCrown:ff0102][GuildCrown+:000300]"
@@ -27,7 +27,7 @@ INFO = "Привет\n[GuildCrown:ff0102]"
 local before = INFO
 local ok, err = P.Save({ [1] = 1 + 256, [2] = 512 + 4 })
 check(ok and not err and INFO == before, "saved, the guild info is not touched")
-check(P.InfoLine() == ("[GuildCrown:ff0104][GuildCrown+:070102][GuildCrown@:%x.11]"):format(NOW), "the line to paste " .. P.InfoLine())
+check(P.InfoLine() == ("[GuildCrown:ff0104][GuildCrown+:0f0102][GuildCrown@:%x.12]"):format(NOW), "the line to paste " .. P.InfoLine())
 P.Load()
 check(P.Mask(1) == 257 and P.Mask(2) == 516 and P.Source() == "kept", "the older line in the info does not win")
 check(P.RankHas(2, "x10") and not P.RankHas(2, "x9") and P.RankHas(1, "x9"), "RankHas high bits")

@@ -238,7 +238,7 @@ local function DragStart(slot)
     local m = ns.Roster.Get(slot.entry.n)
     f.icon:SetClass(m and m.classFile)
     f.name:SetText(slot.entry.n)
-    f.name:SetTextColor(UI.Unpack(m and UI.ClassColor(m.classFile) or C.red))
+    f.name:SetTextColor(UI.Unpack(UI.MemberColor(m, C.red)))
     f:SetWidth(math.min(220, f.name:GetStringWidth() + 32))
     f:SetScale(slot:GetEffectiveScale() / UIParent:GetEffectiveScale())
     f:Show()
@@ -361,12 +361,8 @@ local function FillSlot(s, entry, editable)
     s.icon:SetClass(m and m.classFile)
     s.icon:SetDesaturated(not (m and m.online))
     s.name:SetText(entry.n)
-    local color = m and UI.ClassColor(m.classFile) or C.red
-    if m and m.online then
-        s.name:SetTextColor(UI.Unpack(color))
-    else
-        s.name:SetTextColor(color[1] * 0.55, color[2] * 0.55, color[3] * 0.55)
-    end
+    local color = UI.MemberColor(m, C.red)
+    s.name:SetTextColor(UI.Unpack(color))
     s.gs:SetText(ns.GS.Get(entry.n) and ns.GS.Text(entry.n) or "")
     local d = Selected()
     if d and St.ActiveCall(d) then
@@ -444,7 +440,7 @@ function view.UpdateDetail()
     view.dSub:SetText(table.concat(parts, " |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t "))
     local leader = d.leader and ns.Roster.Get(d.leader)
     view.dLeader:SetText((Tr["Лидер: %s   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   создал: %s%s"]):format(
-        d.leader and ("|c" .. UI.Hex(leader and UI.ClassColor(leader.classFile) or C.text) .. d.leader .. "|r") or Tr["не назначен"],
+        d.leader and ("|c" .. UI.Hex(UI.MemberColor(leader, C.text)) .. d.leader .. "|r") or Tr["не назначен"],
         d.owner, (d.note and d.note ~= "") and ("   |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t   |cffeee4cc" .. d.note .. "|r") or ""))
     local c = St.RoleCounts(d)
     local need = d.need or {}
@@ -694,11 +690,11 @@ local function BuildApps(parent)
                 .. (a.m.online and Tr["\n|cff999999Правый клик — написать в ЛС|r"] or "")
         end)
     end, function(row, a)
-        local color, k = UI.ClassColor(a.m.classFile), a.m.online and 1 or 0.55
+        local color = UI.MemberColor(a.m)
         row.icon:SetClass(a.m.classFile)
         row.icon:SetDesaturated(not a.m.online)
         row.name:SetText(a.name)
-        row.name:SetTextColor(color[1] * k, color[2] * k, color[3] * k)
+        row.name:SetTextColor(UI.Unpack(color))
         row.level:SetText(a.m.level)
         row.gs:SetText(ns.GS.Text(a.name))
         row.role:SetText(St.ROLE_NAMES[a.r])
@@ -1066,9 +1062,8 @@ local function BuildPicker(parent)
         row.icon:SetClass(m.classFile)
         row.icon:SetDesaturated(not m.online)
         row.name:SetText(m.name)
-        local color = UI.ClassColor(m.classFile)
-        if m.online then row.name:SetTextColor(UI.Unpack(color))
-        else row.name:SetTextColor(color[1] * 0.55, color[2] * 0.55, color[3] * 0.55) end
+        local color = UI.MemberColor(m)
+        row.name:SetTextColor(UI.Unpack(color))
         row.level:SetText(m.level)
         row.gs:SetText(ns.GS.Text(m.name))
         row.rank:SetText(m.rank)

@@ -195,7 +195,10 @@ function G.Valid(p)
     return type(p.t) == "number" and type(p.e) == "number"
 end
 
+-- openRelay, urgent: whoever logs in later gets the board from anyone (core/Events.lua).
 ns.Sync.Register(G.COLL, {
+    openRelay = true,
+    urgent = function(d) return type(d.e) == "number" and d.e > ns.Now() end,
     canWrite = function(author, data, _, id)
         if author ~= id or not ns.Roster.IsMember(author) then return false end
         return data == nil or G.Valid(data)

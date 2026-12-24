@@ -130,7 +130,7 @@ end
 -- A guild member's name in the colour of the class; other names stay as they are.
 function UI.ColorName(name)
     local m = name and ns.Roster.Get(name)
-    return m and m.classFile and ("|c%s%s|r"):format(UI.Hex(UI.ClassColor(m.classFile)), name) or name
+    return m and m.classFile and ("|c%s%s|r"):format(UI.Hex(UI.MemberColor(m)), name) or name
 end
 
 -- Players for a tooltip: how many, then a line for each class, the largest first:
@@ -520,6 +520,16 @@ function UI.ClassColor(classFile)
     local c = RAID_CLASS_COLORS and classFile and RAID_CLASS_COLORS[classFile]
     if c then return { c.r, c.g, c.b } end
     return C.text
+end
+
+-- The colour of a guild member's name: the class, darker while the player is offline.
+-- m: a roster entry; `fallback` is for a name that is not in the roster.
+local OFFLINE = 0.55
+function UI.MemberColor(m, fallback)
+    if not m then return fallback or C.text end
+    local c = UI.ClassColor(m.classFile)
+    if m.online then return c end
+    return { c[1] * OFFLINE, c[2] * OFFLINE, c[3] * OFFLINE }
 end
 
 function UI.GameIcon(parent, path, size)

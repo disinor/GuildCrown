@@ -58,7 +58,7 @@ local function FillRow(row, item)
     local m = ns.Roster.Get(item.name)
     local c = row.cells
     c.name:SetText(item.name)
-    c.name:SetTextColor(UI.Unpack(m and UI.ClassColor(m.classFile) or C.text))
+    c.name:SetTextColor(UI.Unpack(UI.MemberColor(m, C.text)))
     local e = r.ench
     if e.need == 0 then
         c.ench:SetText(Colored("-", C.faint))

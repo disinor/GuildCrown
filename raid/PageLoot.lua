@@ -77,7 +77,7 @@ local function FillLoot(row, item)
     row.link:SetText(d.lk)
     local m = ns.Roster.Get(d.w)
     row.who:SetText(d.w)
-    row.who:SetTextColor(UI.Unpack(m and UI.ClassColor(m.classFile) or C.text))
+    row.who:SetTextColor(UI.Unpack(UI.MemberColor(m, C.text)))
     row.answer:SetText(d.rv and tostring(d.rv) or L.ANSWER_TEXT[d.r] or "")
     local gpText = (d.gp or 0) > 0 and (d.gp .. " GP") or Tr["бесплатно"]
     if d.st == "pending" then gpText = Colored(Tr["не выдан"], C.red) end

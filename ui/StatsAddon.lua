@@ -37,7 +37,7 @@ end
 
 local function FillRow(row, item)
     local m, c = item.m, row.cells
-    local color = UI.ClassColor(m.classFile)
+    local color = UI.MemberColor(m)
     c[1]:SetText(m.name .. ns.Officer.Mark(m.name))
     c[1]:SetTextColor(UI.Unpack(color))
     c[2]:SetText(m.level)

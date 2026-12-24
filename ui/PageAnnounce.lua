@@ -156,11 +156,10 @@ local function MakePersonRow(row)
 end
 
 local function FillPersonRow(row, item)
-    local m, color = item.m, UI.ClassColor(item.m.classFile)
-    local k = m.online and 1 or 0.55
+    local m, color = item.m, UI.MemberColor(item.m)
     row.level:SetText(m.level)
     row.name:SetText(item.name)
-    row.name:SetTextColor(color[1] * k, color[2] * k, color[3] * k)
+    row.name:SetTextColor(UI.Unpack(color))
     local s = STATES[item.st]
     row.state:SetText(s and s[1] or NoMarkText(N.Get(view.selected), m))
     row.state:SetTextColor(UI.Unpack(s and s[2] or C.dim))

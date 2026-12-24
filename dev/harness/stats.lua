@@ -17,7 +17,7 @@ _G.GetRaidRosterInfo = function(i) local r = RAID[i]; return r.n, r.rank or 0, r
 FireEvent("ADDON_LOADED", "GuildCrown"); FireEvent("PLAYER_LOGIN"); FireEvent("GUILD_ROSTER_UPDATE")
 local S = ns.Stats
 RunTimers()  -- sample + compare (first snapshot)
-print("online day", ns.Sync.Get("online", date("!%Y%m%d", NOW)).h[tonumber(date("!%H", NOW)) + 1])
+print("online day", ns.Sync.Get("online", date("!%Y%m%d", NOW) .. "|Гм Фамилия").h[tonumber(date("!%H", NOW)) + 1])
 NOW = NOW + 200; S.CompareRoster(); print("snapshot first run, members recs:", ns.Sync.Count("members"))
 -- someone joins, someone leaves
 table.remove(R, 9); R[#R+1] = {"Новенький-Realm","Новичок",4,10,"Жрец","","","",true,0,"PRIEST",0,0,false,false,0,"Player-1-NEW"}

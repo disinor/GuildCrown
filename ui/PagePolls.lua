@@ -92,7 +92,7 @@ local function Selected()
 end
 
 local function CanVote(d)
-    return P.IsOpen(d) and ns.Audience.Includes(d.aud, ns.PlayerName())
+    return P.IsOpen(d) and P.IsFor(d, ns.PlayerName())
 end
 
 local function OnOption(i)
@@ -190,6 +190,8 @@ function view.UpdateDetail()
     view.q:SetText(d.q)
     local dot = "  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  "
     local meta = { Tr["для: "] .. ns.Audience.Text(d.aud) }
+    if d.on then meta[#meta + 1] = Tr["только кто был в сети"] end
+    if d.ad then meta[#meta + 1] = Tr["только с GuildCrown"] end
     if d.multi then meta[#meta + 1] = Tr["можно несколько ответов"] end
     if d.anon then meta[#meta + 1] = Tr["анонимный"] end
     if d.priv then meta[#meta + 1] = Tr["скрыт от остальных"] end
@@ -242,7 +244,8 @@ function view.UpdateDetail()
     view.close:SetShown(manage and P.IsOpen(d))
     view.delete:SetShown(manage)
     local _, silent = P.Silent(id, d)
-    view.again:SetShown(manage and #silent > 0)
+    local _, toAsk = P.Silent(id, d.on and P.NextRound(id, d) or d)
+    view.again:SetShown(manage and #toAsk > 0)
 
     -- Who answered what
     -- The hint may wrap to two lines; the list takes all the place left below it.
@@ -296,6 +299,18 @@ end
 local function UpdateClassText()
     local c = ns.Audience.ClassField(form.classSet)
     form.classes.text:SetText(c and ns.Audience.ClassText(c) or Tr["Все классы"])
+end
+
+local function UpdateNote()
+    local text = Tr["У игроков с GuildCrown появится окно с вопросом. "]
+    if form.addonValue == "with" then
+        text = text .. Tr["Остальных не спросим, автошёпот им не напишет. "]
+    else
+        text = text .. Tr["Остальных спросит автошёпот "]
+            .. Tr["(Настройки > Автошёпот): они ответят цифрой, в опросе с несколькими ответами — одним вариантом. "]
+    end
+    form.note:SetText(text .. (form.whenValue == "now" and Tr["Кто зайдёт позже, того не спросим."]
+        or Tr["Кто не в сети, того спросим, когда зайдёт, пока опрос открыт."]))
 end
 
 local function BuildForm(parent)
@@ -355,38 +370,50 @@ local function BuildForm(parent)
     form.dur = UI.Dropdown(f, 160, 26, function(v) form.durValue = v end)
     form.dur:SetPoint("TOPLEFT", x, -298)
     form.dur:SetItems(P.DURATIONS)
+    form.when = UI.Dropdown(f, w - 168, 26, function(v) form.whenValue = v UpdateNote() end)
+    form.when:SetPoint("TOPLEFT", x + 168, -298)
+    form.when:SetItems({
+        { value = "all", text = Tr["Всем, и тем, кто зайдёт позже"] },
+        { value = "now", text = Tr["Только тем, кто сейчас онлайн"] },
+    })
+
+    Label(-334, Tr["Аддон"])
+    form.addon = UI.Dropdown(f, w, 26, function(v) form.addonValue = v UpdateNote() end)
+    form.addon:SetPoint("TOPLEFT", x, -334)
+    form.addon:SetItems({
+        { value = "any", text = Tr["Без разницы"] },
+        { value = "with", text = Tr["Только тем, у кого есть GuildCrown"] },
+    })
 
     form.multi = UI.Check(f, 18)
-    form.multi:SetPoint("TOPLEFT", x, -338)
+    form.multi:SetPoint("TOPLEFT", x, -372)
     local t1 = Text(f, 13, C.text)
     t1:SetPoint("LEFT", form.multi, "RIGHT", 8, 0)
     t1:SetText(Tr["Можно выбрать несколько вариантов"])
     form.anon = UI.Check(f, 18)
-    form.anon:SetPoint("TOPLEFT", x, -364)
+    form.anon:SetPoint("TOPLEFT", x, -396)
     local t2 = Text(f, 13, C.text)
     t2:SetPoint("LEFT", form.anon, "RIGHT", 8, 0)
     t2:SetText(Tr["Анонимный: показывать только числа"])
     form.priv = UI.Check(f, 18)
-    form.priv:SetPoint("TOPLEFT", x, -390)
+    form.priv:SetPoint("TOPLEFT", x, -420)
     local t3 = Text(f, 13, C.text)
     t3:SetPoint("LEFT", form.priv, "RIGHT", 8, 0)
     t3:SetText(Tr["Скрыть от тех, кому опрос не адресован"])
 
     local note = Text(f, 11, C.dim)
-    note:SetPoint("TOPLEFT", 16, -420)
+    note:SetPoint("TOPLEFT", 16, -446)
     note:SetPoint("RIGHT", -16, 0)
     note:SetWordWrap(true)
     note:SetJustifyH("LEFT")
-    note:SetText(Tr["У игроков с GuildCrown появится окно с вопросом. Остальных спросит автошёпот "]
-        .. Tr["(Настройки > Автошёпот): они ответят цифрой, в опросе с несколькими ответами — одним вариантом. "]
-        .. Tr["Кто не в сети, того спросим, когда зайдёт, пока опрос открыт."])
+    form.note = note
 
     form.status = Text(f, 12, C.red)
-    form.status:SetPoint("TOPLEFT", 16, -464)
+    form.status:SetPoint("TOPLEFT", 16, -490)
     form.status:SetPoint("RIGHT", -16, 0)
 
     form.save = UI.Button(f, 180, 30, Tr["Создать опрос"], "green", "check")
-    form.save:SetPoint("TOPLEFT", 16, -488)
+    form.save:SetPoint("TOPLEFT", 16, -510)
     form.cancel = UI.Button(f, 140, 30, Tr["Отмена"], "dark", "close")
     form.cancel:SetPoint("LEFT", form.save, "RIGHT", 8, 0)
     form.cancel:SetScript("OnClick", function() f:Hide() end)
@@ -402,6 +429,7 @@ local function BuildForm(parent)
             q = form.q:GetText(), o = options, multi = form.multi.checked, anon = form.anon.checked,
             priv = form.priv.checked,
             aud = aud, dur = form.durValue,
+            online = form.whenValue == "now", addon = form.addonValue == "with",
         })
         if not ok then
             form.status:SetText(err or Tr["Не получилось создать опрос."])
@@ -430,6 +458,10 @@ function view.OpenForm()
     form.level:Set(nil)
     form.durValue = 86400
     form.dur:SetValue(86400)
+    form.whenValue, form.addonValue = "all", "any"
+    form.when:SetValue("all")
+    form.addon:SetValue("any")
+    UpdateNote()
     form.multi:SetChecked(false)
     form.anon:SetChecked(false)
     form.priv:SetChecked(true) -- changes nothing in a poll for the whole guild
@@ -499,12 +531,13 @@ ns.Pages.polls = {
         view.again:SetScript("OnClick", function()
             local id, dd = view.selected, Selected()
             if not dd then return end
-            local n = P.Silent(id, dd)
-            local text = (Tr["Повторить вопрос тем, кто не ответил?\nСейчас в сети: с аддоном %d (окно), без аддона %d (ЛС). Не в сети: %d — спросим, когда зайдут."])
+            local n = P.Silent(id, P.NextRound(id, dd))
+            local text = dd.on and (Tr["Повторить вопрос тем, кто сейчас в сети и не ответил?\nС аддоном: %d (окно), без аддона: %d (ЛС)."])
+                :format(n.popup, n.whisper) or (Tr["Повторить вопрос тем, кто не ответил?\nСейчас в сети: с аддоном %d (окно), без аддона %d (ЛС). Не в сети: %d — спросим, когда зайдут."])
                 :format(n.popup, n.whisper, n.offline)
             if n.out > 0 then text = text .. (Tr["\nПросили не писать: %d."]):format(n.out) end
             if not P.IsOpen(dd) then text = text .. Tr["\nОпрос завершён: он откроется ещё на сутки."] end
-            if not ns.Whisper.SenderFor(dd.by) then
+            if not dd.ad and not ns.Whisper.SenderFor(dd.by) then
                 text = text .. Tr["\nАвтошёпот выключен (Настройки > Автошёпот): без аддона никого не спросим."]
             end
             UI.Confirm(text, Tr["Спросить"], function() Done(Tr["Спрашиваем ещё раз."], P.Repeat(id)) end)
@@ -613,8 +646,7 @@ ns.Pages.polls = {
         end, function(row, item)
             local m = ns.Roster.Get(item.name)
             row.name:SetText(item.name)
-            row.name:SetTextColor(UI.Unpack(m and UI.ClassColor(m.classFile) or C.text))
-            row.name:SetAlpha(item.silent and 0.6 or 1)
+            row.name:SetTextColor(UI.Unpack(UI.MemberColor(m, C.text)))
             row.answer:SetText(item.text)
             row.level:SetText(m and m.level or "")
             row.level:SetAlpha(item.silent and 0.6 or 1)

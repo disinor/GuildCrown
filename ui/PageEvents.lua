@@ -434,9 +434,8 @@ ns.Pages.events = {
         end, function(row, item)
             local m = item.m
             row.name:SetText(item.name)
-            local color = UI.ClassColor(m.classFile)
-            if m.online then row.name:SetTextColor(UI.Unpack(color))
-            else row.name:SetTextColor(color[1] * 0.55, color[2] * 0.55, color[3] * 0.55) end
+            local color = UI.MemberColor(m)
+            row.name:SetTextColor(UI.Unpack(color))
             row.answer:SetText(item.r and Colored(item.r) or "—")
             row.level:SetText(m.level)
             row.info:SetText(ns.Sync.HasAddon(item.name) and Tr["с аддоном"]

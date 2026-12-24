@@ -122,7 +122,7 @@ local function FillAtt(row, p)
     row.p = p
     local m = ns.Roster.Get(p.name)
     row.cells.name:SetText(p.name)
-    row.cells.name:SetTextColor(UI.Unpack(m and UI.ClassColor(m.classFile) or C.dim))
+    row.cells.name:SetTextColor(UI.Unpack(UI.MemberColor(m, C.dim)))
     row.cells.raids:SetText(p.attended .. "/" .. p.raids)
     for _, key in ipairs({ "raidPct", "timePct", "bossPct" }) do
         row.cells[key]:SetText(H.Pct(p[key]))

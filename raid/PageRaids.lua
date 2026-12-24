@@ -174,7 +174,7 @@ local function FillPerson(row, p)
     row.p = p
     local m = ns.Roster.Get(p.name)
     row.name:SetText(p.name .. (m and "" or Colored(Tr["  не из гильдии"], C.faint)))
-    row.name:SetTextColor(UI.Unpack(m and UI.ClassColor(m.classFile) or C.text))
+    row.name:SetTextColor(UI.Unpack(UI.MemberColor(m, C.text)))
     row.time:SetText((p.sec > 0 or p.state == "in") and DurText(p.sec) or "—")
     row.share:SetText(p.sec > 0 and (math.floor(p.share * 100 + 0.5) .. "%") or "")
     local tags = {}

@@ -127,7 +127,7 @@ local function FillRow(row, e)
     row.tag:SetText(MODE_TAGS[p.m])
     row.tag:SetTextColor(UI.Unpack(MODE_COLORS[p.m]))
     row.where:SetText(G.BY_KEY[p.d] and G.DungeonText(p) or (p.x ~= "" and p.x or Tr["Другое"]))
-    local color = m and UI.ClassColor(m.classFile) or C.text
+    local color = UI.MemberColor(m, C.text)
     local parts = { ("|c%s%s|r %s"):format(UI.Hex(color), e.name, p.lv or (m and m.level) or "") }
     if p.m == "L" then
         parts[#parts + 1] = ("%d/%d"):format(p.n or 1, G.Size(p))
@@ -243,7 +243,7 @@ end
 
 local function FillReqRow(row, e)
     local m = ns.Roster.Get(e.name)
-    local color = m and UI.ClassColor(m.classFile) or C.text
+    local color = UI.MemberColor(m, C.text)
     row.name:SetText(("|c%s%s|r |cffa39780%s%s%s|r"):format(UI.Hex(color), e.name, m and m.level or "",
         e.r and (" |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t " .. G.ROLE_LOWER[e.r]) or "", e.g and Tr[" |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t в группе"] or e.whisper and Tr[" |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t «+» в шёпот"] or ""))
 end
@@ -408,6 +408,19 @@ ns.Pages.groups = {
     Build = function(page)
         UI.PageTitle(page, Tr["Группы"])
         local w, h = page:GetWidth(), page:GetHeight() - 38
+        view.notice = UI.Dropdown(page, 170, 26, function(v) ns.GroupAlerts.SetMode(v) end)
+        view.notice:SetPoint("TOPRIGHT", 0, -4)
+        view.notice:SetItems({
+            { value = "sound", text = Tr["Со звуком"] },
+            { value = "silent", text = Tr["Без звука"] },
+            { value = "off", text = Tr["Выключены"] },
+        })
+        view.notice:SetValue(ns.GroupAlerts.Mode())
+        UI.Tooltip(view.notice, Tr["Уведомления о сборе"],
+            Tr["Когда кто-то собирает группу для вашего уровня, вверху экрана на 4 секунды появится строка. В бою не показывается. Счётчик у мини-карты есть всегда."])
+        local noticeLabel = Text(page, 13, C.dim)
+        noticeLabel:SetPoint("RIGHT", view.notice, "LEFT", -8, 0)
+        noticeLabel:SetText(Tr["Уведомления о сборе"])
         BuildBoard(page, w - RIGHT_W - 8, h)
         BuildMine(page, w - RIGHT_W, RIGHT_W, h)
         LoadForm()

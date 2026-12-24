@@ -185,7 +185,7 @@ function UpdateCard()
     local A = ns.GuildActions
     card.icon:SetClass(m.classFile)
     card.name:SetText(m.name)
-    card.name:SetTextColor(UI.Unpack(UI.ClassColor(m.classFile)))
+    card.name:SetTextColor(UI.Unpack(UI.MemberColor(m)))
     local gs = ns.GS.Get(m.name)
     card.sub:SetText((Tr["%d ур. %s%s"]):format(m.level, m.className, gs and (Tr["  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  ГС "] .. ns.GS.Text(m.name)) or ""))
     card.rank:SetText(m.rank)
@@ -462,13 +462,13 @@ local function FillRow(row, m)
     row.icon:SetClass(m.classFile)
     local cells = row.cells
     cells.name:SetText(m.name)
-    cells.name:SetTextColor(UI.Unpack(UI.ClassColor(m.classFile)))
+    cells.name:SetTextColor(UI.Unpack(UI.MemberColor(m)))
     cells.level:SetText(m.level)
     cells.gs:SetText(ns.GS.Text(m.name))
     cells.online:SetText(ns.Stats.CanSee() and ns.Playtime.ShownText(m) or "")
     cells.month:SetText(ns.Stats.CanSee() and ns.Playtime.Text(m) or "")
     cells.class:SetText(m.className)
-    cells.class:SetTextColor(UI.Unpack(UI.ClassColor(m.classFile)))
+    cells.class:SetTextColor(UI.Unpack(UI.MemberColor(m)))
     local roleName, role = RoleName(m)
     cells.role:SetText(role and roleName or "—")
     cells.role:SetTextColor(UI.Unpack(role and ns.Roles.COLORS[role] or C.faint, m.online and 1 or 0.6))
@@ -528,16 +528,45 @@ local function ShowTab(key)
     end
     view.content:SetShown(key == "roster")
     ns.GuildProfessions.frame:SetShown(key == "prof")
-    if key == "prof" then ns.GuildProfessions.Update() else Update() end
+    ns.GuildInfoTab.frame:SetShown(key == "info")
+    if key == "prof" then ns.GuildProfessions.Update()
+    elseif key == "info" then ns.GuildInfoTab.Update()
+    else Update() end
 end
 view.ShowTab = ShowTab
+
+local function UpdateVoice()
+    if not view.voice then return end
+    local state, n = ns.Voice.State()
+    view.voice:SetLabel(state == "on" and (n and (Tr["Выйти из голосового (%d)"]):format(n) or Tr["Выйти из голосового"])
+        or state == "joining" and Tr["Подключение..."] or Tr["Голосовой чат"])
+    view.voice:SetActive(IsInGuild() and state ~= "joining")
+    view.voice.on:SetShown(state == "on")
+end
+ns.Listen("VOICE", UpdateVoice)
+
+local function BuildVoice(root, after)
+    local b = UI.Button(root, 210, 26, Tr["Голосовой чат"], "dark", "megaphone", C.gold)
+    b:SetPoint("LEFT", after, "RIGHT", 14, 0)
+    b.on = UI.Solid(b, "BORDER", 0.35, 0.9, 0.3, 0.22)
+    b.on:SetPoint("TOPLEFT", 2, -2)
+    b.on:SetPoint("BOTTOMRIGHT", -2, 2)
+    b:SetScript("OnClick", function()
+        if ns.Voice.State() == "on" then return ns.Voice.Leave() end
+        local ok, err = ns.Voice.Join()
+        if not ok then ns.Print(err) end
+    end)
+    UI.Tooltip(b, Tr["Голосовой чат гильдии"],
+        Tr["Подключиться к голосовому каналу гильдии в самой игре, ещё раз — выйти. Если вы в голосовом канале группы или рейда, игра переключит вас на канал гильдии. Микрофон и громкость — в настройках игры."])
+    view.voice = b
+end
 
 ns.Pages.guild = {
     Build = function(root)
         local title = UI.PageTitle(root, Tr["Гильдия"])
         view.tabs = {}
         local before = title
-        for _, t in ipairs({ { "roster", Tr["Состав"] }, { "prof", Tr["Профессии"] } }) do
+        for _, t in ipairs({ { "roster", Tr["Состав"] }, { "prof", Tr["Профессии"] }, { "info", Tr["О гильдии"] } }) do
             local b = UI.Button(root, 130, 26, t[2], "dark")
             b:SetPoint("LEFT", before, "RIGHT", before == title and 24 or 6, 0)
             b.sel = UI.Solid(b, "BORDER", 1, 0.75, 0.3, 0.22)
@@ -547,7 +576,9 @@ ns.Pages.guild = {
             view.tabs[t[1]] = b
             before = b
         end
+        BuildVoice(root, before)
         ns.GuildProfessions.Build(root, root:GetWidth(), root:GetHeight())
+        ns.GuildInfoTab.Build(root, root:GetWidth(), root:GetHeight())
         local page = CreateFrame("Frame", nil, root)
         page:SetPoint("TOPLEFT")
         page:SetSize(root:GetWidth(), root:GetHeight())
@@ -644,6 +675,7 @@ ns.Pages.guild = {
         ns.Roster.Request()
         Layout()
         ShowTab(view.tab or "roster")
+        UpdateVoice()
     end,
 }
 

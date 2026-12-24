@@ -211,7 +211,7 @@ function V.Build(parent, w, h)
     end, function(row, item)
         local m, c, t = item.m, row.cells, item.t
         c.name:SetText(m.name .. ns.Officer.Mark(m.name))
-        c.name:SetTextColor(UI.Unpack(UI.ClassColor(m.classFile)))
+        c.name:SetTextColor(UI.Unpack(UI.MemberColor(m)))
         c.level:SetText(m.level)
         c.role:SetText(item.role and ns.Statics.ROLE_NAMES[item.role] or NONE)
         c.role:SetTextColor(UI.Unpack(item.role and ns.Roles.COLORS[item.role] or C.faint))

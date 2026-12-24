@@ -41,11 +41,8 @@ local STATE_TEXT = {
     lost = Tr["|cfff24030не доставлено|r"],
 }
 
-local function ClassColor(name, dim)
-    local m = ns.Roster.Get(name)
-    local c = m and UI.ClassColor(m.classFile) or C.text
-    if dim then return c[1] * 0.6, c[2] * 0.6, c[3] * 0.6 end
-    return UI.Unpack(c)
+local function NameColor(name)
+    return UI.Unpack(UI.MemberColor(ns.Roster.Get(name), C.text))
 end
 
 ---------------------------------------------------------------------------
@@ -95,8 +92,7 @@ end
 local function FillRow(row, c)
     row.sel:SetShown(view.with ~= nil and ns.ShortName(view.with) == ns.ShortName(c.with))
     row.name:SetText(c.with)
-    local m = ns.Roster.Get(c.with)
-    row.name:SetTextColor(ClassColor(c.with, not (m and m.online)))
+    row.name:SetTextColor(NameColor(c.with))
     row.when:SetText(c.last and WhenText(c.last.t) or "")
     local text = c.last and c.last.text:gsub("\n", " ") or ""
     row.sub:SetText(c.last and ((c.last.out and Tr["Вы: "] or "") .. text) or "")
@@ -184,7 +180,7 @@ local function UpdateHeader()
     local with = view.with
     local m = with and ns.Roster.Get(with)
     view.who:SetText(with or "")
-    if with then view.who:SetTextColor(ClassColor(with)) end
+    if with then view.who:SetTextColor(NameColor(with)) end
     local parts = {}
     if not m then
         parts[#parts + 1] = Tr["|cfff24030не в гильдии|r"]
@@ -413,7 +409,7 @@ ns.Pages.messages = {
             row.icon:SetClass(m.classFile)
             row.icon:SetDesaturated(not m.online)
             row.name:SetText(m.name)
-            row.name:SetTextColor(ClassColor(m.name, not m.online))
+            row.name:SetTextColor(NameColor(m.name))
             local info = m.online and Tr["в сети"] or (Tr["был "] .. (m.lastOnlineText or "?"))
             if not M.HasAddon(m.name) then info = info .. "  " .. DOT .. Tr["  без GuildCrown"] end
             row.info:SetText(info)

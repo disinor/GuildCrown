@@ -81,8 +81,12 @@ local function IsMaster(name)
     return ns.Roster.RankIndex(name) == 0
 end
 
+-- openRelay: a newcomer gets events from whoever answers the greeting, mostly a
+-- member without the right; the author's own right is still checked.
 ns.Sync.Register(E.COLL, {
     retry = true,
+    openRelay = true,
+    urgent = function(d) return type(d.at) == "number" and d.at > ns.Now() end,
     canWrite = function(author, data, old)
         if not ns.Roster.IsMember(author) then return false end
         local od = old and not old.x and old.d or nil
@@ -91,7 +95,8 @@ ns.Sync.Register(E.COLL, {
             return od.by == author or IsMaster(author)
         end
         if not E.Valid(data) then return false end
-        if not od then return data.by == author and ns.Perms.Can(author, "events") end
+        -- The guild master may have changed an event this copy has never seen.
+        if not od then return IsMaster(author) or data.by == author and ns.Perms.Can(author, "events") end
         return data.by == od.by and (author == od.by or IsMaster(author))
     end,
 })
@@ -293,7 +298,10 @@ function E.AskAgain(id)
     if not E.CanManage(old) then return false, Tr["Объявить может автор события или глава гильдии."] end
     if old.at <= ns.Now() then return false, Tr["Событие уже началось."] end
     local wait = (old.c or 0) + ANNOUNCE_GAP - ns.Now()
-    if wait > 0 then return false, (Tr["Недавно спрашивали, подождите %d мин."]):format(math.ceil(wait / 60)) end
+    if wait > 0 then
+        ns.Sync.Resend(E.COLL, id) -- no second question, but whoever missed the event gets it
+        return false, (Tr["Недавно спрашивали, подождите %d мин."]):format(math.ceil(wait / 60))
+    end
     local d = {}
     for k, v in pairs(old) do d[k] = v end
     d.c = ns.Now()

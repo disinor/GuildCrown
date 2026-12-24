@@ -88,6 +88,29 @@ class GeneratorTest(unittest.TestCase):
         self.assertEqual(r[10]["size"], 20)
         self.assertEqual([b[0] for b in r[10]["bosses"]], [500, 501, 502])
 
+    def test_recipes(self):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "SkillLineAbility.csv"), "w", encoding="utf-8") as f:
+            f.write("ID,SkillLine,Spell,TradeSkillCategoryID\n1,171,2330,5\n2,171,2259,0\n3,171,2329,5\n4,6,116,5\n")
+        r = gcdata.build_recipes(d)
+        self.assertEqual(r[171], "1sp 1")                 # 2259 is the profession itself
+        self.assertNotIn(6, r)
+
+    def test_recipe_groups(self):
+        d, en = tempfile.mkdtemp(), tempfile.mkdtemp()
+        files = {
+            (d, "SkillLineAbility"): "ID,SkillLine,Spell,TradeSkillCategoryID\n1,333,100,5\n2,333,101,9\n3,333,102,9\n4,6,1,5",
+            (d, "SpellEffect"): "ID,SpellID,Effect\n1,100,53\n2,101,53\n3,102,24",
+            (d, "SpellEquippedItems"): "ID,SpellID,EquippedItemClass,EquippedItemInvTypes,EquippedItemSubclass\n1,100,4,512,0\n2,101,4,512,0",
+            (d, "TradeSkillCategory"): "ID,Name_lang,OrderIndex\n5,Наручи,70\n9,Сезон,9999",
+            (en, "TradeSkillCategory"): "ID,Name_lang,OrderIndex\n5,Bracers,70\n9,SEASON OF DISCOVERY,9999"}
+        for (folder, name), text in files.items():
+            with open(os.path.join(folder, name + ".csv"), "w", encoding="utf-8") as f:
+                f.write(text + "\n")
+        # The season's bracer enchant is with the bracers, its other recipe stays.
+        self.assertEqual(gcdata.build_recipe_groups(d, en),
+                         {5: "70|Наручи|Bracers|2s 1", 9: "9999|Сезон|SEASON OF DISCOVERY|2u"})
+
     def test_no_errors(self):
         self.assertEqual(self.errors, [])
 

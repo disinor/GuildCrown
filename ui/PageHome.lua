@@ -238,7 +238,7 @@ local function UpdatePolls()
     p.button:SetShown(P.CanCreate())
     local list = {}
     for _, item in ipairs(P.List()) do
-        if item.open and ns.Audience.Includes(item.d.aud, me) then list[#list + 1] = item end
+        if item.open and ns.Polls.IsFor(item.d, me) then list[#list + 1] = item end
     end
     p:Fill(list, Tr["Открытых опросов нет."], function(row, item)
         local d = item.d

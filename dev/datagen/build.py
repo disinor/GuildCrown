@@ -59,6 +59,11 @@ def main(argv):
         total += gcdata.emit(os.path.join(DATA, name + ".lua"), name, meta, rows[name], comment)
     total += gcdata.emit(os.path.join(DATA, "Places.lua"), "Places", meta, gcdata.build_places(folder, folder_en),
                          "dungeons, raids and battlegrounds, mapID -> \"Russian|English\"")
+    total += gcdata.emit(os.path.join(DATA, "Recipes.lua"), "Recipes", meta, gcdata.build_recipes(folder),
+                         "skill line -> recipe spell IDs, each the difference from the one before in base 36")
+    total += gcdata.emit(os.path.join(DATA, "RecipeGroups.lua"), "RecipeGroups", meta,
+                         gcdata.build_recipe_groups(folder, folder_en),
+                         "groups of the profession window, category -> \"order|Russian|English|recipe spell IDs\"")
     os.makedirs(os.path.join(DATA, "en"), exist_ok=True)
     meta_en = dict(meta, source=meta["source"].replace(gcdata.LOCALE, gcdata.LOCALE_EN))
     rows_en = gcdata.compact(gcdata.in_english(data, folder_en))

@@ -105,7 +105,7 @@ local function FillCand(row, c)
     row.c = c
     local m = ns.Roster.Get(c.name)
     row.name:SetText(c.name)
-    row.name:SetTextColor(UI.Unpack(m and UI.ClassColor(m.classFile) or C.text))
+    row.name:SetTextColor(UI.Unpack(UI.MemberColor(m, C.text)))
     row.answer:SetText(L.ANSWER_TEXT[c.r] or c.r)
     row.answer:SetTextColor(UI.Unpack(c.r == "pass" and C.faint or (c.r == "bis" or c.r == "ms") and C.green or C.text))
     row.pr:SetText(c.below and Colored(("%.2f"):format(c.pr), C.faint) or ("%.2f"):format(c.pr))

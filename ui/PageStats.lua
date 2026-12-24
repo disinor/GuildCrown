@@ -567,7 +567,7 @@ ns.Pages.stats = {
             end)
         end, function(row, r)
             local m = r.m
-            local color = UI.ClassColor(m.classFile)
+            local color = UI.MemberColor(m)
             row.cells.name:SetText(r.name .. ns.Officer.Mark(r.name))
             row.cells.name:SetTextColor(UI.Unpack(color))
             row.cells.level:SetText(m.level)

@@ -1,5 +1,5 @@
 -- GuildCrown: a row of filters over guild members, for "Гильдия" and "Статистика":
--- level, class, role, time in the game for 30 days (with the right to see the
+-- level, classes (several at once), role, time in the game for 30 days (with the right to see the
 -- statistics), favourites and officers' notes (officers only).
 --
 --   f = UI.MemberFilter(parent, onChange, noLevel)
@@ -13,6 +13,63 @@ local UI = ns.UI
 local C = UI.C
 
 local H = 24
+
+local function Letters(text)
+    local n = 0
+    for _ in text:gmatch("[^\128-\191]") do n = n + 1 end
+    return n
+end
+
+-- A list of classes with ticks. SetValue("") — all of them, SetValue("MAGE") — only
+-- this one; Has(classFile) — does the class pass?
+local function ClassPick(parent, width, classes, onChange)
+    local chosen = {}
+    local d
+    local function Names()
+        local names = {}
+        for _, c in ipairs(classes) do if chosen[c.value] then names[#names + 1] = c.text end end
+        return names
+    end
+    local function Show()
+        local names = Names()
+        d.value = #names == 0 and "" or nil -- marks "all classes" in the open list
+        for _, b in ipairs(d.buttons) do
+            local item = b.item
+            if item and item.checked ~= nil then
+                item.checked = chosen[item.value] == true
+                b.box:SetChecked(item.checked)
+            end
+        end
+        local text = table.concat(names, ", ")
+        if #names == 0 then text = Tr["Все классы"]
+        elseif #names > 1 and Letters(text) > 15 then text = (Tr["Классов: %d"]):format(#names) end
+        d.text:SetText(text)
+    end
+    d = UI.Dropdown(parent, width, H, function(value, on)
+        if value ~= "" then
+            chosen[value] = on or nil
+            Show()
+        end
+        onChange()
+    end)
+    local items = { { value = "", text = Tr["Все классы"] } }
+    for _, c in ipairs(classes) do items[#items + 1] = { value = c.value, text = c.text, checked = false } end
+    d:SetItems(items)
+    function d:SetValue(value)
+        chosen = {}
+        if value ~= "" then chosen[value] = true end
+        Show()
+    end
+    function d:Has(classFile)
+        return next(chosen) == nil or chosen[classFile] == true
+    end
+    d:SetValue("")
+    UI.Tooltip(d, function() return #Names() > 1 and Tr["Класс"] or nil end, function()
+        local names = Names()
+        return #names > 1 and table.concat(names, ", ") or nil
+    end)
+    return d
+end
 
 function UI.MemberFilter(parent, onChange, noLevel)
     local f = CreateFrame("Frame", nil, parent)
@@ -55,8 +112,7 @@ function UI.MemberFilter(parent, onChange, noLevel)
     local classes = {}
     for _, cf in ipairs(ns.Audience.CLASSES) do classes[#classes + 1] = { value = cf, text = ns.Audience.ClassName(cf) } end
     table.sort(classes, function(a, b) return ns.Lower(a.text) < ns.Lower(b.text) end)
-    table.insert(classes, 1, { value = "", text = Tr["Все классы"] })
-    f.class = Pick(136, classes)
+    f.class = ClassPick(f, 136, classes, Changed)
     local roles = { { value = "", text = Tr["Все роли"] } }
     for _, r in ipairs(ns.Statics.ROLES) do roles[#roles + 1] = { value = r, text = ns.Statics.ROLE_NAMES[r] } end
     roles[#roles + 1] = { value = "none", text = Tr["Без роли"] }
@@ -92,8 +148,8 @@ function UI.MemberFilter(parent, onChange, noLevel)
 
     function f:Match(m)
         if not self.level:Has(m.level) then return false end
-        local class, role, mark = self.class.value, self.role.value, self.marks.value
-        if class ~= "" and m.classFile ~= class then return false end
+        local role, mark = self.role.value, self.marks.value
+        if not self.class:Has(m.classFile) then return false end
         if role ~= "" and (ns.Roles.Get(m) or "none") ~= role then return false end
         if ns.Stats.CanSee() and not self.time:Has(ns.Playtime.Minutes(m) / 60) then return false end
         if ns.Officer.CanSee() then

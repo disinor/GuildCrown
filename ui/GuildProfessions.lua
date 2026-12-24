@@ -44,7 +44,7 @@ local function UpdateDetail()
     if not row then return end
     V.icon:SetTexture(row.skill.icon)
     V.title:SetText(row.name)
-    V.title:SetTextColor(UI.Unpack(UI.ClassColor(row.m.classFile)))
+    V.title:SetTextColor(UI.Unpack(UI.MemberColor(row.m)))
     V.sub:SetText(("%s %d%s"):format(row.skill.name, row.r, row.max and "/" .. row.max or "")
         .. (row.ids and "   " .. (Tr["рецептов: %d"]):format(#row.ids) or ""))
     V.open:SetActive((P.CanOpen(row)))
@@ -84,8 +84,8 @@ local function UpdateDetail()
     V.recipes:SetItems(list)
     V.none:SetShown(#list == 0)
     V.none:SetText(row.shown and #row.shown > 0 and Tr["Таких рецептов у игрока нет."] or not row.skill.craft and Tr["У этой профессии нет рецептов."]
-        or ns.IsMe(row.name) and Tr["Откройте окно этой профессии один раз (кнопка выше), и вся гильдия увидит ваши рецепты."]
-        or Tr["Рецепты пока не известны: игроку нужен свежий GuildCrown и один раз открыть окно этой профессии."]
+        or ns.IsMe(row.name) and Tr["Аддон ещё не прочитал ваши рецепты. Откройте окно этой профессии один раз любым способом, и вся гильдия их увидит."]
+        or Tr["Рецепты пока не известны: игроку нужен свежий GuildCrown. Если они не появились сами, пусть один раз откроет окно этой профессии любым способом."]
             .. (P.CanOpen(row) and Tr[" Можно попробовать «Окно профессии»."] or ""))
 end
 
@@ -166,7 +166,7 @@ end
 local function FillRow(row, item)
     local alpha = item.m.online and 1 or 0.6
     row.name:SetText(item.name)
-    row.name:SetTextColor(UI.Unpack(UI.ClassColor(item.m.classFile), alpha))
+    row.name:SetTextColor(UI.Unpack(UI.MemberColor(item.m)))
     row.icon:SetTexture(item.skill.icon)
     row.skill:SetText(item.skill.name)
     row.skill:SetTextColor(UI.Unpack(C.text, alpha))
@@ -270,6 +270,43 @@ local function RecipeTooltip(self)
     GameTooltip:Show()
 end
 
+local function Money(copper)
+    copper = math.floor(copper + 0.5)
+    return GetMoneyString and GetMoneyString(copper, true) or ("%.2f"):format(copper / 10000)
+end
+
+local function CostTooltip(self)
+    local item = self:GetParent().item
+    if not item or item.header then return end
+    local cost = P.Cost(item.id)
+    GameTooltip:SetOwner(self, UI.TipAnchor(self))
+    GameTooltip:SetText(Tr["Стоимость реагентов"], 1, 0.82, 0.2)
+    for _, l in ipairs(cost.lines) do
+        local name = ("%s x%d"):format(P.Item(l[1]) or Tr["загружается..."], l[2])
+        if l[4] then name = name .. " |cff999999" .. Tr["(у торговца)"] .. "|r" end
+        if l[3] then
+            GameTooltip:AddDoubleLine(name, Money(l[3]), 1, 1, 1, 1, 1, 1)
+        else
+            GameTooltip:AddDoubleLine(name, Tr["нет цены"], 1, 1, 1, 0.6, 0.6, 0.6)
+        end
+    end
+    if cost.missing < #cost.lines then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddDoubleLine(cost.missing > 0 and Tr["Итого без реагентов, у которых нет цены"] or Tr["Итого"],
+            Money(cost.total), 1, 0.82, 0.2, 1, 1, 1)
+    end
+    if cost.old then
+        GameTooltip:AddLine(Tr["Есть цены Auctionator старше 3 недель."], 1, 0.5, 0.25)
+    elseif cost.age then
+        GameTooltip:AddLine(cost.age < 1 and Tr["Цены Auctionator: сегодня"]
+            or (Tr["Цены Auctionator: самой старой %d дн."]):format(cost.age), 0.6, 0.6, 0.6)
+    end
+    if cost.missing > 0 then
+        GameTooltip:AddLine(Tr["Цены появятся после сканирования аукциона в Auctionator."], 0.6, 0.6, 0.6, true)
+    end
+    GameTooltip:Show()
+end
+
 local function MakeRecipe(row)
     row.icon = UI.GameIcon(row, nil, 20)
     row.icon:SetPoint("LEFT", 4, 0)
@@ -320,6 +357,14 @@ local function MakeRecipe(row)
     end)
     UI.Tooltip(row.find, Tr["Найти реагенты на аукционе"],
         Tr["Поиск через Auctionator. Правый клик — сразу на несколько штук."])
+    row.cost = CreateFrame("Button", nil, row)
+    row.cost:SetSize(18, 18)
+    row.cost.icon = row.cost:CreateTexture(nil, "ARTWORK")
+    row.cost.icon:SetTexture("Interface\\MoneyFrame\\UI-GoldIcon")
+    row.cost.icon:SetSize(14, 14)
+    row.cost.icon:SetPoint("CENTER")
+    row.cost:SetScript("OnEnter", CostTooltip)
+    row.cost:SetScript("OnLeave", function() GameTooltip:Hide() end)
     row:SetScript("OnClick", function(self)
         local item = self.item
         if not item then return end
@@ -345,10 +390,18 @@ local function FillRecipe(row, item)
         row.name:SetWidth(V.recipeW - 48)
         if item.open then row.arrow:SetTexCoord(0, 1, 0, 1) else row.arrow:SetTexCoord(0, 1, 1, 0) end
         for _, t in ipairs(row.reagents) do t:Hide() end
+        row.cost:Hide()
         return
     end
     local edge = V.auction and 30 or 4 -- the button of the auction search
     local d = P.Recipe(item.id)
+    local priced = #d.reagents > 0 and P.HasPrices()
+    row.cost:SetShown(priced)
+    if priced then
+        row.cost:ClearAllPoints()
+        row.cost:SetPoint("RIGHT", -edge, 0)
+        edge = edge + 24
+    end
     row.icon:SetTexture(d.icon)
     row.name:SetText(item.name)
     local n = math.min(#d.reagents, REAGENTS)
@@ -404,7 +457,7 @@ function V.Build(parent, w, h)
     hint:SetPoint("RIGHT", -4, 0)
     hint:SetJustifyH("LEFT")
     hint:SetWordWrap(false)
-    hint:SetText(Tr["Рецепты видны у игроков с GuildCrown, которые хотя бы раз открыли окно своей профессии. «?» — рецепты не известны."])
+    hint:SetText(Tr["Рецепты видны у игроков с GuildCrown. «?» — рецепты не известны."])
 
     local panelH = h - TOP
     local left = UI.Panel(f, LEFT_W, panelH)

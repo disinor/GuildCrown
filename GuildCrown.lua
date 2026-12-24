@@ -1274,6 +1274,26 @@ local function CreateMinimapButton()
         badge:SetWidth(math.max(14, (badgeText:GetStringWidth() or 6) + 6))
     end
 
+    -- Groups being gathered in the guild (ui/GroupAlerts.lua): a green counter.
+    local groups = CreateFrame("Frame", nil, button)
+    groups:SetSize(16, 14)
+    groups:SetPoint("BOTTOMLEFT", -4, -2)
+    groups:SetFrameLevel(button:GetFrameLevel() + 2)
+    local groupsBg = groups:CreateTexture(nil, "ARTWORK")
+    groupsBg:SetAllPoints()
+    groupsBg:SetTexture("Interface\\Buttons\\WHITE8X8")
+    groupsBg:SetVertexColor(0.12, 0.42, 0.10, 1)
+    local groupsText = groups:CreateFontString(nil, "OVERLAY")
+    groupsText:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+    groupsText:SetPoint("CENTER", 0, 0)
+    groups:Hide()
+    button.groups = groups
+    function ns.SetMinimapGroups(n)
+        groups:SetShown(n > 0)
+        groupsText:SetText(n > 99 and "99+" or tostring(n))
+        groups:SetWidth(math.max(14, (groupsText:GetStringWidth() or 6) + 6))
+    end
+
     -- The page a click opens because someone waits there, or nil.
     local function WaitingPage()
         for _, a in ipairs((ns.Alerts.List())) do
@@ -1297,6 +1317,13 @@ local function CreateMinimapButton()
         GameTooltip:SetText("GuildCrown")
         GameTooltip:AddLine(Tr["Управление гильдией"], 1, 1, 1)
         for _, a in ipairs((ns.Alerts.List())) do GameTooltip:AddLine(a.text, 1, 0.45, 0.3) end
+        local gathering = ns.GroupAlerts.List()
+        if #gathering > 0 then
+            GameTooltip:AddLine((Tr["Собирают группы: %d"]):format(#gathering), 0.45, 0.9, 0.4)
+            for i = 1, math.min(5, #gathering) do
+                GameTooltip:AddLine("  " .. gathering[i].name .. ": " .. ns.GroupAlerts.Text(gathering[i].p), 0.8, 0.8, 0.8)
+            end
+        end
         local go = WaitingPage()
         GameTooltip:AddLine(go and (go.key == "messages" and Tr["Левый клик — открыть сообщения"]
             or Tr["Левый клик — открыть запросы в группу"]) or Tr["Левый клик — главное окно"])

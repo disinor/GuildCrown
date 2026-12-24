@@ -8,7 +8,8 @@
 --
 -- Protocol (core/Wire.lua turns messages into addon messages). HELLO, HI and MANIFEST
 -- also say what this copy can read: p = 2 the prefix for long transfers, z = 1
--- compressed messages; both are used only towards copies that said so.
+-- compressed messages; both are used only towards copies that said so. u = 1: takes
+-- events and polls from anyone, older copies only from someone with the right.
 --   HELLO {ver, dg}      guild  — I logged in; dg is a digest of my data;
 --                                  skip = who promised a manifest and did not send it
 --   HI {ver}             whisper — reply to HELLO: I have the addon too
@@ -105,6 +106,8 @@ end
 -- or the rights change (see Refuse).
 -- opts.openRelay: anyone may forward these records (only the author check
 -- applies) — for low-stakes data that should spread fast, like gear scores.
+-- opts.urgent(data) -> bool: what a newcomer needs first (coming events, open polls).
+-- Such records go before all others, and their author's copy hands them over itself.
 -- opts.canRead(name): a private collection, only these players' copies get it.
 function Sync.Register(name, opts)
     Sync.collections[name] = opts
@@ -500,6 +503,12 @@ local function NextPortion(target)
     Send({ t = "RECS", recs = recs }, "WHISPER", target, "BULK", Go)
 end
 
+local function IsUrgent(coll, id)
+    local opts = Sync.collections[coll]
+    local rec = opts and opts.urgent and Sync.Raw(coll, id)
+    return rec and not rec.x and opts.urgent(rec.d) or false
+end
+
 local function SendRecords(target, list)
     local box = outbox[target]
     local idle = box == nil
@@ -507,7 +516,15 @@ local function SendRecords(target, list)
         box = { pos = 1, step = 0 }
         outbox[target] = box
     end
-    for _, item in ipairs(list) do box[#box + 1] = { item.c, item.i } end
+    local first = box.pos
+    for _, item in ipairs(list) do
+        if IsUrgent(item.c, item.i) then
+            table.insert(box, first, { item.c, item.i })
+            first = first + 1
+        else
+            box[#box + 1] = { item.c, item.i }
+        end
+    end
     if idle then NextPortion(target) end
 end
 
@@ -520,6 +537,29 @@ function Sync.PushTo(name, coll, ids)
         if records[id] then list[#list + 1] = { c = coll, i = id, r = records[id] } end
     end
     if #list > 0 then SendRecords(name, list) end
+end
+
+-- The player's own urgent records straight to `name`: copies up to 1.46.0 take events
+-- and polls from their author only, whoever else answers the greeting.
+local function PushOwn(name)
+    local list = {}
+    for coll, opts in pairs(Sync.collections) do
+        if opts.urgent and not opts.canRead then
+            for id, _, rec in Sync.Each(coll) do
+                if rec.a == ns.PlayerName() and IsUrgent(coll, id) then list[#list + 1] = { c = coll, i = id } end
+            end
+        end
+    end
+    if #list > 0 then SendRecords(name, list) end
+end
+
+-- Do the urgent collections of a copy with digest `dg` differ from ours?
+local function UrgentDiffers(dg)
+    local colls = {}
+    for coll, opts in pairs(Sync.collections) do
+        if opts.urgent and not opts.canRead then colls[coll] = true end
+    end
+    return next(colls) ~= nil and not SameDigest(dg, Digest(colls), colls)
 end
 
 ---------------------------------------------------------------------------
@@ -560,7 +600,7 @@ end
 
 -- What this copy can read, added to the messages that introduce it.
 local function Introduce(msg)
-    msg.ver, msg.p, msg.z = ns.VERSION, PROTOCOL, Wire.CanCompress() and 1 or nil
+    msg.ver, msg.p, msg.z, msg.u = ns.VERSION, PROTOCOL, Wire.CanCompress() and 1 or nil, 1
     return msg
 end
 
@@ -594,6 +634,27 @@ local function WatchTaken(mine)
     end)
 end
 
+-- We asked `partner` for records: when none come, someone else is asked, not only the
+-- next greeting 20 minutes later.
+local ASK_QUIET, ASK_LIMIT = 60, 180
+local asked               -- { of = name, at = when }, until the first records come
+local askRetries = 0
+
+local function WatchAsked(mine)
+    C_Timer.After(20, function()
+        if asked ~= mine then return end
+        local now = ns.Now()
+        if now - mine.at < ASK_LIMIT and now - math.max(mine.at, Wire.HeardAt(mine.of)) < ASK_QUIET then
+            return WatchAsked(mine)
+        end
+        asked = nil
+        if askRetries >= TAKE_RETRIES then return end
+        askRetries = askRetries + 1
+        syncPartner = nil
+        Sync.SendHello(false, mine.of)
+    end)
+end
+
 -- Private records differ: offers ours, apart from the guild-wide exchange.
 local function OfferPrivate(sender, digest)
     if type(digest) ~= "table" then return end
@@ -615,6 +676,7 @@ function handlers.HELLO(msg, sender)
         Send(Introduce({ t = "HI" }), "WHISPER", sender)
     end
     OfferPrivate(sender, msg.pdg)
+    if UrgentDiffers(msg.dg) then PushOwn(sender) end
     local public = Collections(false)
     if SameDigest(msg.dg, Digest(public), public) or pendingOffers[sender] then return end
     -- One copy answers: after a random pause it tells the guild so, and the others drop
@@ -640,6 +702,7 @@ end
 
 function handlers.HI(msg, sender)
     SeePeer(sender, msg.ver, msg)
+    if not msg.u then PushOwn(sender) end
 end
 
 function handlers.BUSY(msg, sender)
@@ -694,7 +757,13 @@ function handlers.MANIFEST(msg, sender)
             end
         end
     end
-    if wanted > 0 then Send({ t = "REQ", r = want }, "WHISPER", sender) end
+    if wanted > 0 then
+        Send({ t = "REQ", r = want }, "WHISPER", sender)
+        if not private then
+            asked = { of = sender, at = now }
+            WatchAsked(asked)
+        end
+    end
     if #push > 0 then SendRecords(sender, push) end
     if private then return end
     Sync.lastSync = { with = sender, at = now, sent = #push, wanted = wanted }
@@ -717,6 +786,7 @@ end
 
 function handlers.RECS(msg, sender)
     if type(msg.recs) ~= "table" then return end
+    if asked and asked.of == sender then asked, askRetries = nil, 0 end
     local got = 0
     for _, item in ipairs(msg.recs) do
         if type(item) == "table" and Accept(item.c, item.i, item.r, sender) then got = got + 1 end
@@ -755,12 +825,28 @@ function handlers.PUT(msg, sender)
     Accept(msg.c, msg.i, msg.r, sender)
 end
 
-Wire.OnMessage(function(msg, distribution, sender, compressed, size, raw)
+-- Whispers are taken only from guild members. Whoever joined a moment ago is not in
+-- the roster yet: their messages wait for it, or their request would be lost.
+local strangers = {}       -- { at = when, sender = name, ... = the arguments of Receive }
+local STRANGER_KEEP, STRANGER_MAX, STRANGER_ASK = 60, 30, 15
+local strangerAskedAt = 0
+
+local function HoldStranger(sender, ...)
+    if #strangers >= STRANGER_MAX then table.remove(strangers, 1) end
+    strangers[#strangers + 1] = { at = ns.Now(), sender = sender, ... }
+    if ns.Now() - strangerAskedAt >= STRANGER_ASK then
+        strangerAskedAt = ns.Now()
+        ns.Roster.Request(true)
+    end
+end
+
+local function Receive(msg, distribution, sender, compressed, size, raw)
     sender = ns.ShortName(sender)
     if not sender or ns.IsMe(sender) then return end
     if distribution ~= "GUILD" and distribution ~= "WHISPER" then return end
-    -- Whispers are taken only from guild members.
-    if distribution == "WHISPER" and ns.Roster.loaded and not ns.Roster.IsMember(sender) then return end
+    if distribution == "WHISPER" and ns.Roster.loaded and not ns.Roster.IsMember(sender) then
+        return HoldStranger(sender, msg, distribution, sender, compressed, size, raw)
+    end
     Wire.CountReceived(msg, size, raw)
     gone[sender] = nil
     local handler = handlers[msg.t]
@@ -775,6 +861,20 @@ Wire.OnMessage(function(msg, distribution, sender, compressed, size, raw)
         SeePeer(sender, known and known.ver)
     end
     handler(msg, sender)
+end
+Wire.OnMessage(Receive)
+
+ns.Listen("ROSTER", function()
+    if #strangers == 0 or not ns.Roster.loaded then return end
+    local queue = strangers
+    strangers = {}
+    for _, item in ipairs(queue) do
+        if ns.Roster.IsMember(item.sender) then
+            Receive(unpack(item, 1, 6))
+        elseif ns.Now() - item.at < STRANGER_KEEP then
+            strangers[#strangers + 1] = item
+        end
+    end
 end)
 
 ---------------------------------------------------------------------------
