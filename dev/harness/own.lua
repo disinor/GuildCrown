@@ -102,9 +102,9 @@ f.level.gs:SetText("150"); f.save:GetScript("OnClick")(f.save)
 check(E.Get(d.ev).aud.gs == 150 and E.Get(d.ev).aud.lo == 60, "limits changed")
 -- the raid card follows sign-ups at once
 put(RY, "signup", d.ev .. "|" .. RY, { r = "Y", at = NOW })
-check(v.plan:GetText():find("будут 1", 1, true), "the card shows the new sign-up")
+check(v.signup.counts:GetText():find("Буду |cff59eb4d1|r", 1, true), "the card shows the new sign-up")
 put(GM, "signup", d.ev .. "|" .. NT, { r = "Y", at = NOW })
-check(v.plan:GetText():find("будут 2", 1, true), "also a player added by hand")
+check(v.signup.counts:GetText():find("Буду |cff59eb4d2|r", 1, true), "also a player added by hand")
 -- answers of players with long Cyrillic names reach the others, also to events with the old long ids
 check(#("%s|%s"):format(S.NewId(), "Осенний Первоцветов") <= 64, "new ids fit into what older copies accept")
 local long = "Иванко Петренко-6b29bbbd-c233"

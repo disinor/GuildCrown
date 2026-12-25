@@ -56,7 +56,7 @@ print("poll detail:", pv.q:GetText(), "|", pv.meta:GetText(), "|", pv.hint:GetTe
 pv.options[1]:GetScript("OnClick")(pv.options[1]); print("changed vote:", P.VoteOf(pid, "Гм Фамилия")[1])
 pv.OpenForm(); print("form aud items", #ns.Audience.Items())
 ns.OpenMain("events"); local ev = ns.EventsView; ev.selected = eid; ev.Refresh()
-print("event detail:", ev.title:GetText(), "|", ev.when:GetText(), "|", ev.counts:GetText())
+print("event detail:", ev.title:GetText(), "|", ev.when:GetText(), "|", ev.signup.counts:GetText())
 ev.OpenForm(eid); print("edit form day", ns.EventsView and "ok")
 do -- the level limit in the event and poll forms (levels in the guild: 60, 60, 24)
   local function check(label, cond) if cond then print("ok   " .. label) else print("FAIL " .. label) ERRORS = (ERRORS or 0) + 1 end end

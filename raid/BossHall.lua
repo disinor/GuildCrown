@@ -65,6 +65,20 @@ local function Round(def)
         local a = math.pi / 2 - i * 2 * math.pi / SECTORS -- clockwise from the north
         return { math.cos(a) * rx * k, math.sin(a) * ry * k, z }
     end
+    -- blocks of stone: { x1, y1, x2, y2, height }, only the sides turned to us are drawn
+    for _, b in ipairs(def.blocks or {}) do
+        local x1, y1, x2, y2, h = b[1], b[2], b[3], b[4], b[5]
+        local function Side(k, ax, ay, bx, by) -- from the left to the right, as seen from outside
+            local long = (math.abs(bx - ax) + math.abs(by - ay)) / 6
+            Face(-2, def.block, k, def.blockTint, { ax, ay, h }, { ax, ay, 0 }, { bx, by, h }, { bx, by, 0 }, { 0, 0, 0, h / 6, long, 0, long, h / 6 })
+        end
+        Side(0.8, x1, y1, x2, y1)
+        Side(0.65, x2, y1, x2, y2)
+        Side(0.5, x2, y2, x1, y2)
+        Side(0.65, x1, y2, x1, y1)
+        local a, b1, c, d = { x1, y2, h }, { x1, y1, h }, { x2, y2, h }, { x2, y1, h }
+        Face(-1, def.block, 1, def.blockTint, a, b1, c, d, Flat(6, a, b1, c, d))
+    end
     -- the floor in rings, so that its edge is round
     for i = 0, SECTORS - 1 do
         local from = 0.001
@@ -73,12 +87,16 @@ local function Round(def)
             Face(-4, def.floor, 0.92 + 0.08 * Rough(i, n), def.tint, a, b, c, d, Flat(def.scale or 12, a, b, c, d))
             from = k
         end
-        local disc = def.disc
-        if disc then
+        for _, disc in ipairs(def.discs or { def.disc }) do
             local k0, k1 = (disc.from or 0.001) / rx, disc.r / rx
+            local function In(j, k) -- a disc may lie aside of the middle
+                local v = At(j, k, 0)
+                v[1], v[2] = v[1] + (disc.x or 0), v[2] + (disc.y or 0)
+                return v
+            end
             for n = 1, 2 do
                 local p, q = k0 + (k1 - k0) * (n - 1) / 2, k0 + (k1 - k0) * n / 2
-                local a, b, c, d = At(i, q, 0), At(i, p, 0), At(i + 1, q, 0), At(i + 1, p, 0)
+                local a, b, c, d = In(i, q), In(i, p), In(i + 1, q), In(i + 1, p)
                 Face(-3, disc.tex, 1, disc.tint or def.tint, a, b, c, d, Flat(disc.scale or 10, a, b, c, d))
             end
         end
@@ -306,14 +324,90 @@ H.list.forest = { rx = 36, floor = 188549, scale = 12, out = { tex = 186836 }, d
     scatter = { { TREES, 13, 1.15, 1.9, 0.8 }, { STONES, 9, 1.05, 1.3, 1 } } }
 H.list.meadow = { rx = 35, floor = 186832, scale = 12, tint = { 0.85, 0.9, 0.8 }, disc = { r = 26, from = 20, tex = 188544, scale = 10, tint = { 1.5, 1.3, 1 } }, out = { tex = 186832, tint = { 0.8, 0.85, 0.75 } }, far = 2.2, sky = { 0.2, 0.27, 0.32 },
     scatter = { { OAKS, 11, 1.3, 1.95, 0.6 }, { STONES, 5, 1.05, 1.3, 0.8 } } }
+-- The Time-Lost Battalion: a wall in the west with a gap in it, a round path, a statue in the east
+H.list.labyrinth = { rx = 44, floor = 186832, scale = 12, tint = { 0.7, 0.85, 0.7 }, disc = { r = 26, from = 19, x = 24, y = 1, tex = 188544, scale = 10, tint = { 1.5, 1.35, 1.05 } },
+    block = 188553, blockTint = { 0.8, 0.95, 0.88 }, blocks = { { -39, 11, -36, 23, 6 }, { -39, -17, -36, -6, 6 }, { 27, -3, 35, 5, 3 }, { 29.5, -0.5, 32.5, 2.5, 9 } },
+    out = { tex = 186832, tint = { 0.6, 0.72, 0.58 } }, far = 2.2, sky = { 0.1, 0.14, 0.13 },
+    scatter = { { OAKS, 12, 1.12, 1.9, 0.6 }, { STONES, 6, 1.05, 1.25, 1 } } }
+-- Anara: a ring of stone in grass and snow, on a mountain (moonring)
+-- Sylvestris: bare ground in snow, a ruin of pale stone in the east
+H.list.moonring = { rx = 52, floor = 189051, scale = 14, tint = { 0.72, 0.8, 0.9 }, discs = { { r = 34, tex = 186836, scale = 12, tint = { 0.62, 0.7, 0.68 } }, { r = 20.5, from = 18, tex = 188556, scale = 6, tint = { 0.75, 0.85, 0.78 } } }, out = { tex = 189051, z = -6, tint = { 0.6, 0.7, 0.85 } }, far = 2, sky = { 0.07, 0.09, 0.14 },
+    block = 188553, blockTint = { 0.85, 0.9, 0.95 }, blocks = { { -42, 10, -27, 22, 2.5 }, { -16, -47, -12, -43, 8 }, { -3, -49, 1, -45, 8 } },
+    scatter = { { PINES, 9, 1.03, 1.3, 0.8 }, { COLD, 7, 1.03, 1.2, 1 } } }
+-- Elder Minderel: a field of ice in dark water, two bays in the north with an iceberg in each
+H.list.icebay = { rx = 48, floor = 189051, scale = 14, tint = { 0.72, 0.84, 0.95 }, discs = {
+        { r = 17, from = 8.5, x = -33, y = 31, tex = 189043, scale = 14, tint = { 0.15, 0.32, 0.45 } }, { r = 8.5, x = -33, y = 31, tex = 189037, scale = 10, tint = { 0.85, 0.95, 1.05 } },
+        { r = 15.5, from = 8.5, x = 33, y = 28, tex = 189043, scale = 14, tint = { 0.15, 0.32, 0.45 } }, { r = 8.5, x = 33, y = 28, tex = 189037, scale = 10, tint = { 0.85, 0.95, 1.05 } } },
+    block = 189049, blockTint = { 0.95, 1.05, 1.1 }, blocks = { { -28, 11, -24, 14, 2.5 }, { -18, 23, -14, 27, 3.5 }, { -17, 32, -13, 35, 2 }, { 16, 25, 19, 29, 3.5 }, { 19, 17, 22, 20, 2 }, { 36, 9, 40, 12, 2.5 } },
+    out = { tex = 189043, tint = { 0.15, 0.32, 0.45 } }, far = 2.1, sky = { 0.1, 0.14, 0.2 }, scatter = { { COLD, 9, 1.04, 1.3, 1 }, { PINES, 7, 1.35, 1.8, 0.7 } } }
+-- Tracker Stillwind: a bare snowy ridge, an abyss all around
+H.list.ridge = { rx = 48, floor = 189051, scale = 16, tint = { 0.68, 0.78, 0.8 }, discs = { { r = 5, x = -3, y = 36, tex = 188544, scale = 9, tint = { 0.6, 0.62, 0.5 } } }, rim = { tex = 189049, h = 0.4 }, out = { tex = 189051, z = -22, tint = { 0.3, 0.36, 0.42 } }, far = 2.6, sky = { 0.08, 0.1, 0.14 } }
+-- The Council of Thorns: a round of carved green stone, sand to the north and south, an old road to the east
+H.list.thorns = { rx = 48, floor = 188544, scale = 13, tint = { 1.15, 1, 0.68 }, discs = {
+    { r = 13, x = 36, y = 0, tex = 188556, scale = 8, tint = { 0.95, 0.85, 0.66 } },
+    { r = 25, x = 0, y = 0, tex = 186838, scale = 10, tint = { 0.62, 0.95, 0.72 } }, { r = 25.6, from = 23.4, x = 0, y = 0, tex = 188556, scale = 6, tint = { 0.6, 0.85, 0.66 } },
+    { r = 9, x = 0, y = 0, tex = 326942, scale = 8, tint = { 0.66, 0.95, 0.75 } } }, rim = { tex = 188553, h = 0.6, tint = { 0.6, 0.75, 0.55 } }, out = { tex = 188849, z = -20, tint = { 0.25, 0.3, 0.26 } }, far = 2.2, sky = { 0.06, 0.1, 0.1 },
+    scatter = { { STONES, 14, 45, 49, 1.2 }, { TREES, 12, 52, 70, 1.4 } } }
+-- Nythus the Dreambound: he stands in an abyss, the ground goes round him from the south over the east to the north
+H.list.dreamledge = { rx = 48, floor = 188549, scale = 13, tint = { 0.95, 1.1, 0.75 }, discs = {
+    { r = 24, x = 21, y = -2, tex = 186838, scale = 10, tint = { 0.62, 0.95, 0.72 } }, { r = 24.6, from = 22.4, x = 21, y = -2, tex = 188556, scale = 6, tint = { 0.6, 0.85, 0.66 } },
+    { r = 9, x = 21, y = -2, tex = 326942, scale = 8, tint = { 0.66, 0.95, 0.75 } },
+    { r = 15, x = -18, y = 0, tex = 188849, scale = 12, tint = { 0.09, 0.13, 0.12 } }, { r = 14, x = -34, y = 0, tex = 188849, scale = 12, tint = { 0.09, 0.13, 0.12 } } },
+    out = { tex = 188849, z = -20, tint = { 0.12, 0.18, 0.16 } }, far = 2.2, sky = { 0.05, 0.1, 0.09 }, scatter = { { OAKS, 12, 54, 72, 1.5 } } }
+-- The Wild King: a round floor of roots, pale stones in the four quarters, the moon in the north, the sun in the middle
+H.list.dreamtop = { rx = 46, floor = 188544, scale = 10, tint = { 1.25, 1.05, 0.62 }, discs = {
+    { r = 7.5, x = 0, y = 34, tex = 188556, scale = 7, tint = { 0.8, 0.95, 0.85 } }, { r = 7.5, x = 0, y = -36, tex = 188556, scale = 7, tint = { 0.8, 0.95, 0.85 } },
+    { r = 7.5, x = 35, y = 0, tex = 188556, scale = 7, tint = { 0.8, 0.95, 0.85 } }, { r = 7.5, x = -35, y = 0, tex = 188556, scale = 7, tint = { 0.8, 0.95, 0.85 } },
+    { r = 26, from = 24.6, x = 0, y = 0, tex = 186846, scale = 8, tint = { 0.95, 0.7, 0.4 } }, { r = 15, from = 13.8, x = 0, y = 0, tex = 186846, scale = 8, tint = { 0.95, 0.7, 0.4 } },
+    { r = 2.4, x = 0, y = 0, tex = 189043, scale = 9, tint = { 0.45, 1.1, 1.3 } } },
+    out = { tex = 188549, z = -4, tint = { 0.6, 0.9, 0.4 } }, far = 2.2, sky = { 0.06, 0.12, 0.08 }, scatter = { { TREES, 14, 50, 68, 1.4 }, { OAKS, 8, 54, 72, 1.4 } } }
+-- Chillhowl: a wide cave of snow, an old pit in the north-east, a black hole in the south-west
+H.list.frostcave = { rx = 48, floor = 189051, scale = 15, tint = { 0.82, 0.92, 1 }, discs = {
+    { r = 6.5, x = 38, y = 26, tex = 188556, scale = 7, tint = { 0.6, 0.6, 0.62 } }, { r = 5, x = 38, y = 26, tex = 188553, scale = 9, tint = { 0.12, 0.13, 0.15 } },
+    { r = 6, x = -36, y = -27, tex = 189037, scale = 9, tint = { 0.35, 0.5, 0.62 } } }, rim = { tex = 189049, h = 3 }, out = { tex = 188553, tint = { 0.3, 0.36, 0.45 } }, far = 2, sky = { 0.05, 0.08, 0.13 },
+    scatter = { { COLD, 14, 44, 48, 1.5 } } }
+-- Elder Tangleclaw: old slabs in the brown earth, the mouth of a furbolg hut in the north-east
+H.list.rootcave = { rx = 44, floor = 188556, scale = 9, tint = { 0.72, 0.62, 0.44 }, discs = { { r = 7, x = 26, y = 30, tex = 188544, scale = 7, tint = { 0.9, 0.7, 0.42 } }, { r = 4.4, x = 26, y = 30, tex = 188849, scale = 8, tint = { 0.12, 0.1, 0.08 } } },
+    rim = { tex = 188849, h = 5, tint = { 0.7, 0.55, 0.4 } }, out = { tex = 188849, tint = { 0.4, 0.32, 0.24 } }, far = 1.9, sky = { 0.05, 0.06, 0.05 }, scatter = { { STONES, 10, 41, 45, 1.4 } } }
+-- Amethrax: a round cave of snow; he is led along its north wall
+H.list.gemcave = { rx = 46, floor = 189051, scale = 15, tint = { 0.84, 0.84, 1 }, discs = { { r = 7, x = -4, y = -32, tex = 188479, scale = 7, tint = { 0.85, 0.45, 1.2 } } },
+    rim = { tex = 188479, h = 5, tint = { 0.8, 0.5, 1.2 } }, out = { tex = 188479, tint = { 0.3, 0.2, 0.45 } }, far = 1.9, sky = { 0.05, 0.04, 0.1 }, scatter = { { COLD, 12, 43, 47, 1.5 } } }
+-- Khalith and Arrax: a yellow den, webs at the walls
+H.list.webden = { rx = 44, floor = 188544, scale = 12, tint = { 1.35, 1.15, 0.6 }, discs = { { r = 7, x = -34, y = -22, tex = 188556, scale = 8, tint = { 1.1, 1.1, 1.05 } }, { r = 6, x = 28, y = 30, tex = 188556, scale = 8, tint = { 1.1, 1.1, 1.05 } } },
+    rim = { tex = 188849, h = 5, tint = { 0.9, 0.8, 0.5 } }, out = { tex = 188849, tint = { 0.34, 0.3, 0.2 } }, far = 1.9, sky = { 0.05, 0.05, 0.05 } }
+-- The Well of Sorrow: grey slabs, the well a little to the east, yellow earth in the north-west, great roots in the south
+H.list.sorrow = { rx = 44, floor = 188556, scale = 9, tint = { 0.62, 0.7, 0.66 }, discs = { { r = 15, x = -30, y = 24, tex = 188544, scale = 10, tint = { 1.3, 1.1, 0.6 } }, { r = 13, x = -22, y = -34, tex = 188849, scale = 9, tint = { 0.8, 0.72, 0.38 } },
+    { r = 6.4, x = 10, y = 6, tex = 188556, scale = 5, tint = { 1.05, 1.15, 1 } }, { r = 3.4, x = 10, y = 6, tex = 189043, scale = 7, tint = { 0.35, 0.95, 1.2 } } },
+    rim = { tex = 188849, h = 5, tint = { 0.75, 0.68, 0.4 } }, out = { tex = 188849, tint = { 0.34, 0.32, 0.2 } }, far = 1.9, sky = { 0.05, 0.07, 0.07 } }
+-- Del'lynar: a paved hall, a carved round in the middle, a great arc in the south
+H.list.vault = { rx = 48, floor = 188556, scale = 9, tint = { 0.66, 0.64, 0.54 }, discs = { { r = 9, x = 0, y = 8, tex = 326942, scale = 8, tint = { 0.85, 0.92, 0.85 } }, { r = 27, from = 24.8, x = 0, y = -34, tex = 326942, scale = 7, tint = { 0.75, 0.74, 0.64 } }, { r = 16, x = 0, y = -36, tex = 326942, scale = 8, tint = { 0.78, 0.84, 0.8 } } },
+    rim = { tex = 188553, h = 3 }, out = { tex = 188553, tint = { 0.3, 0.3, 0.3 } }, far = 1.7, sky = { 0.04, 0.05, 0.07 } }
+-- Ravus and Darlissa: a paved hall, a pale platform with a stone rim at the west and at the east wall
+H.list.lovers = { rx = 48, floor = 188556, scale = 9, tint = { 0.72, 0.66, 0.54 }, discs = { { r = 23, x = -38, tex = 188544, scale = 9, tint = { 1.05, 0.9, 0.68 } }, { r = 23, x = 38, tex = 188544, scale = 9, tint = { 1.05, 0.9, 0.68 } },
+    { r = 24.4, from = 22.6, x = -38, tex = 326942, scale = 7, tint = { 0.74, 0.7, 0.58 } }, { r = 24.4, from = 22.6, x = 38, tex = 326942, scale = 7, tint = { 0.74, 0.7, 0.58 } }, { r = 13, x = -38, tex = 326942, scale = 8, tint = { 0.95, 0.94, 0.86 } }, { r = 13, x = 38, tex = 326942, scale = 8, tint = { 0.95, 0.94, 0.86 } } },
+    rim = { tex = 188553, h = 5 }, out = { tex = 188553, tint = { 0.3, 0.3, 0.3 } }, far = 1.7, sky = { 0.04, 0.05, 0.06 } }
+-- Sonya: a round pit of brown earth inside a stone ring, a pale carved round in the middle
+H.list.ravens = { rx = 39, floor = 188544, scale = 13, tint = { 1.15, 1, 0.72 }, discs = { { r = 14, x = 4, tex = 188556, scale = 9, tint = { 0.85, 0.84, 0.72 } }, { r = 9.4, x = 4, tex = 326942, scale = 7, tint = { 0.95, 0.94, 0.86 } }, { r = 39, from = 36.6, tex = 326942, scale = 7, tint = { 0.74, 0.72, 0.62 } } },
+    rim = { tex = 188553, h = 5 }, out = { tex = 188556, tint = { 0.42, 0.4, 0.34 } }, far = 1.7, sky = { 0.04, 0.04, 0.06 } }
+-- Umbrinoth: a paved hall split by glowing green cracks, three portals: north, east and west
+H.list.felhall = { rx = 46, floor = 188556, scale = 9, tint = { 0.72, 0.72, 0.56 }, discs = {
+    { r = 34, from = 33.2, x = -34, y = 20, tex = 188463, scale = 8, tint = { 0.35, 1.5, 0.3 } }, { r = 26, from = 25.3, x = 36, y = 34, tex = 188463, scale = 8, tint = { 0.35, 1.5, 0.3 } }, { r = 40, from = 39.2, x = 6, y = -50, tex = 188463, scale = 8, tint = { 0.35, 1.5, 0.3 } },
+    { r = 3.4, x = 0, y = 41.5, tex = 188463, scale = 6, tint = { 0.35, 1.5, 0.3 } }, { r = 3.4, x = 41.5, y = 4, tex = 188463, scale = 6, tint = { 0.35, 1.5, 0.3 } }, { r = 3.4, x = -41.5, y = 4, tex = 188463, scale = 6, tint = { 0.35, 1.5, 0.3 } } },
+    rim = { tex = 188553, h = 5 }, out = { tex = 188553, tint = { 0.26, 0.34, 0.24 } }, far = 1.7, sky = { 0.03, 0.07, 0.04 } }
+H.list.ruin = { rx = 46, floor = 189051, scale = 14, tint = { 0.85, 0.9, 0.92 }, discs = { { r = 24, x = -20, y = -2, tex = 188544, scale = 12, tint = { 1.2, 1, 0.8 } } }, out = { tex = 189051 }, far = 2.2, sky = { 0.16, 0.18, 0.22 },
+    block = 188553, blockTint = { 1.05, 1.02, 0.95 }, blocks = { { 29, -8, 41, 12, 8 }, { 26, -1, 29, 6, 3 }, { 24, -20, 32, -14, 3 } },
+    scatter = { { PINES, 12, 1.12, 1.9, 0.8 }, { COLD, 7, 1.05, 1.25, 1 } } }
 H.list.clearing = { rx = 35, floor = 188544, scale = 12, tint = { 1.4, 1.2, 1 }, out = { tex = 189051 }, far = 2.2, sky = { 0.16, 0.18, 0.22 },
     scatter = { { PINES, 12, 1.15, 1.9, 0.8 }, { COLD, 7, 1.05, 1.3, 1 } } }
 H.list.swamp = { rx = 38, floor = 188840, scale = 12, tint = { 0.42, 0.48, 0.32 }, disc = { r = 16, tex = 188849, scale = 12 }, rim = { tex = 188852, h = 2, tint = { 0.6, 0.6, 0.5 } }, out = { tex = 188840, tint = { 0.3, 0.36, 0.24 } }, far = 2, sky = { 0.1, 0.12, 0.07 },
     scatter = { { TREES, 11, 1.15, 1.8, 0.8 }, { { 190375, 190376 }, 9, 1.05, 1.5, 1.4 }, { STONES, 5, 1.05, 1.2, 1 } } }
-H.list.lakeplat = { rx = 37, floor = 189043, scale = 16, tint = { 0.2, 0.42, 0.45 }, disc = { r = 24, tex = 186840, scale = 11 }, out = { tex = 189043, tint = { 0.16, 0.34, 0.38 } }, far = 2.2, sky = { 0.1, 0.14, 0.15 },
+H.list.lakeplat = { rx = 38, floor = 189043, scale = 16, tint = { 0.2, 0.42, 0.45 }, disc = { r = 31, tex = 186840, scale = 11 }, out = { tex = 189043, tint = { 0.16, 0.34, 0.38 } }, far = 2.2, sky = { 0.1, 0.14, 0.15 },
     scatter = { { TREES, 11, 1.35, 1.95, 0.8 }, { { 342692, 342693 }, 9, 1.02, 1.4, 1 } } }
 H.list.tiles = { rx = 35, floor = 326942, scale = 10, tint = { 0.8, 0.85, 0.85 }, disc = { r = 12, tex = 327692, scale = 9, tint = { 0.7, 0.72, 0.85 } }, rim = { tex = 188553, h = 2 }, out = { tex = 188549 }, wall = { tex = 326940, h = 22 }, far = 1.3,
     light = { 0.75, 0.8, 0.88 }, sky = { 0.05, 0.06, 0.09 } }
+-- Kathris: a mossy circle with a stone ring, open ground behind it to the north
+H.list.hauntcave = { rx = 42, floor = 188553, scale = 12, tint = { 0.72, 0.88, 0.82 }, discs = { { r = 21, y = -15, tex = 186836, scale = 12, tint = { 0.8, 0.85, 0.7 } }, { r = 23, from = 21, y = -15, tex = 188556, scale = 6, tint = { 0.8, 0.86, 0.86 } } },
+    rim = { tex = 188553, h = 3 }, wall = { tex = 188553, h = 22, tint = { 0.6, 0.75, 0.72 } }, far = 1.3, light = { 0.75, 0.85, 0.85 }, sky = { 0.04, 0.07, 0.07 } }
 H.list.snowtemple = { rx = 36, floor = 327692, scale = 10, tint = { 0.8, 0.82, 0.95 }, disc = { r = 15, tex = 189043, scale = 10, tint = { 0.75, 0.8, 1 } }, rim = { tex = 188553, h = 2 }, out = { tex = 189051, z = -2 }, far = 2.2, sky = { 0.13, 0.16, 0.25 },
     scatter = { { PINES, 11, 1.35, 1.95, 0.8, -2 }, { COLD, 7, 1.2, 1.5, 1, -2 } } }
 H.list.icewater = { rx = 36, floor = 189051, scale = 14, disc = { r = 13, tex = 189037, scale = 12 }, out = { tex = 189043, tint = { 0.15, 0.32, 0.45 }, z = -1 }, rim = { tex = 189049, h = 1 }, far = 2.2, sky = { 0.12, 0.17, 0.25 },

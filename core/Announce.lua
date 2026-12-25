@@ -10,6 +10,9 @@
 --        "keep" until deleted, newcomers get it too (e is years ahead),
 --        nil — until e. Any copy hands announcements on: the author is not
 --        always online when a newcomer comes.
+--   o  — true: once for every player, now or at the next login, within ONCE; goes with
+--        l = "keep", which is what copies older than this field go by. An account
+--        that has seen it on one character does not get it on the others.
 --   f  — nil: everyone | "with" / "without": only players with / without the
 --        addon.  ch — "guild" | "pm" | nil: also written to guild chat / in
 --        whispers.  pm — true: whispers besides guild chat (ch = "guild").
@@ -53,7 +56,8 @@ N.INSTANT = 120
 -- long: messages wait while the chat is locked during a boss fight.
 local INSTANT_LATE = 1800
 local FOREVER = 10 * 365 * 86400
-N.LIVES = { "now", 3600, 3 * 3600, 12 * 3600, 86400, 3 * 86400, 7 * 86400, "keep" }
+local ONCE = 30 * 86400
+N.LIVES = { "now", "once", 3600, 3 * 3600, 12 * 3600, 86400, 3 * 86400, 7 * 86400, "keep" }
 N.MAX = 200
 local KEEP_DAYS = 7
 local startedAt = ns.Now()
@@ -78,6 +82,7 @@ ns.Sync.Register(N.COLL, {
             and type(data.t) == "number" and type(data.e) == "number"
             and (data.cat == nil or (type(data.cat) == "string" and #data.cat <= 16))
             and (data.ng == nil or data.ng == true)
+            and (data.o == nil or data.o == true)
             and (data.l == nil or data.l == "now" or data.l == "keep")
     end,
 })
@@ -299,7 +304,7 @@ C_Timer.NewTicker(WHISPER_GAP, function() N.Tick() end)
 
 -- channel: "guild" | "pm" | "both" | nil (only the window);  filter: "with" | "without" | nil.
 -- opts: cat — category key, noGroup — not to players in a party or raid,
--- life — one of N.LIVES: "now" (default), seconds or "keep".
+-- life — one of N.LIVES: "now" (default), "once", seconds or "keep".
 -- Returns ok, err, id.
 function N.Send(text, aud, channel, filter, opts)
     local cat = opts and opts.cat ~= "" and opts.cat or nil
@@ -319,11 +324,13 @@ function N.Send(text, aud, channel, filter, opts)
     local now = ns.Now()
     local life = opts and opts.life or "now"
     if filter == "without" then life = "now" end -- no window at all
-    local lasts = life == "keep" and FOREVER or life == "now" and N.INSTANT or math.min(tonumber(life) or 0, KEEP_DAYS * 86400)
+    local once = life == "once" or nil
+    if once then life = "keep" end
+    local lasts = once and ONCE or life == "keep" and FOREVER or life == "now" and N.INSTANT or math.min(tonumber(life) or 0, KEEP_DAYS * 86400)
     local id = ns.Sync.NewId()
     local ok, err = ns.Sync.Put(N.COLL, id,
         { text = text, aud = ns.Audience.Copy(aud), by = ns.PlayerName(), t = now,
-            e = filter == "without" and now or now + lasts, l = type(life) == "string" and life or nil, f = filter, ch = guild and "guild" or channel, pm = pm and guild or nil, cat = cat, ng = ng })
+            e = filter == "without" and now or now + lasts, l = type(life) == "string" and life or nil, o = once, f = filter, ch = guild and "guild" or channel, pm = pm and guild or nil, cat = cat, ng = ng })
     if not ok then return false, err end
     if pm then
         local said = cat and CATEGORY[cat] and (CATEGORY[cat] .. ": " .. text) or text
@@ -419,11 +426,18 @@ local function Seen()
     return GuildCrownDB.annSeen
 end
 
+-- "Once" announcements shown on any character of this account: [id] = until.
+local function SeenByAccount()
+    GuildCrownSync = type(GuildCrownSync) == "table" and GuildCrownSync or {}
+    GuildCrownSync.annOnce = GuildCrownSync.annOnce or {}
+    return GuildCrownSync.annOnce
+end
+
 -- Shows announcements the player has not seen yet (and that are still on).
 function N.ShowNew()
     if not ns.Roster.loaded then return end
     local me, now = ns.PlayerName(), ns.Now()
-    local seen = Seen()
+    local seen, once = Seen(), SeenByAccount()
     local list = N.List()
     for i = #list, 1, -1 do
         local item = list[i]
@@ -433,7 +447,10 @@ function N.ShowNew()
             seen[item.id] = d.e
             if d.ng and d.by ~= me and IsInGroup() then
                 Mark(item.id, "G")
+            elseif d.o and once[item.id] then
+                Mark(item.id, "S") -- the same player, on another character
             else
+                if d.o then once[item.id] = d.e end
                 Mark(item.id, "S")
                 ns.Fire("ANNOUNCE", d, item.id) -- the author too: so they see what the guild sees
             end
@@ -441,6 +458,9 @@ function N.ShowNew()
     end
     for id, e in pairs(seen) do
         if type(e) ~= "number" or e < now - KEEP_DAYS * 86400 then seen[id] = nil end
+    end
+    for id, e in pairs(once) do
+        if type(e) ~= "number" or e < now then once[id] = nil end
     end
 end
 

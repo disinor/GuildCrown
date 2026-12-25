@@ -106,8 +106,10 @@ end
 -- or the rights change (see Refuse).
 -- opts.openRelay: anyone may forward these records (only the author check
 -- applies) — for low-stakes data that should spread fast, like gear scores.
--- opts.urgent(data) -> bool: what a newcomer needs first (coming events, open polls).
+-- opts.urgent(data, id) -> bool: what a newcomer needs first (coming events, open polls).
 -- Such records go before all others, and their author's copy hands them over itself.
+-- opts.attached(id) -> { [coll] = ids }: records that go along when the author's copy hands over
+-- its urgent record `id` (the answers to an event, whose authors may be offline).
 -- opts.canRead(name): a private collection, only these players' copies get it.
 function Sync.Register(name, opts)
     Sync.collections[name] = opts
@@ -506,7 +508,7 @@ end
 local function IsUrgent(coll, id)
     local opts = Sync.collections[coll]
     local rec = opts and opts.urgent and Sync.Raw(coll, id)
-    return rec and not rec.x and opts.urgent(rec.d) or false
+    return rec and not rec.x and opts.urgent(rec.d, id) or false
 end
 
 local function SendRecords(target, list)
@@ -542,11 +544,24 @@ end
 -- The player's own urgent records straight to `name`: copies up to 1.46.0 take events
 -- and polls from their author only, whoever else answers the greeting.
 local function PushOwn(name)
-    local list = {}
+    local list, added = {}, {}
+    local function Add(coll, id)
+        local key = coll .. "\n" .. id
+        if added[key] then return end
+        added[key] = true
+        list[#list + 1] = { c = coll, i = id }
+    end
     for coll, opts in pairs(Sync.collections) do
         if opts.urgent and not opts.canRead then
             for id, _, rec in Sync.Each(coll) do
-                if rec.a == ns.PlayerName() and IsUrgent(coll, id) then list[#list + 1] = { c = coll, i = id } end
+                if rec.a == ns.PlayerName() and IsUrgent(coll, id) then
+                    Add(coll, id)
+                    if opts.attached then
+                        for other, ids in pairs(opts.attached(id)) do
+                            for _, i in ipairs(ids) do Add(other, i) end
+                        end
+                    end
+                end
             end
         end
     end

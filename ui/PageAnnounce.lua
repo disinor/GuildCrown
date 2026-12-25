@@ -28,6 +28,7 @@ local STATES = {
 
 local LIFE_TEXT = {
     now = Tr["Сразу: только тем, кто сейчас в игре"],
+    once = Tr["Один раз каждому: сейчас или при следующем входе"],
     [3600] = Tr["1 час: и тем, кто зайдёт за это время"],
     [3 * 3600] = Tr["3 часа"],
     [12 * 3600] = Tr["12 часов"],
@@ -41,7 +42,8 @@ local LIFE_TEXT = {
 local function ShownText(d)
     if d.f == "without" then return nil end
     if d.l == "now" then return Tr["показ: только тем, кто был в игре"] end
-    if d.l == "keep" then return Tr["показ: постоянно, и новым игрокам"] end
+    if d.o and N.IsOn(d) then return (Tr["показ: каждому один раз, до %s"]):format(E.WhenText(d.e)) end
+    if d.l == "keep" and not d.o then return Tr["показ: постоянно, и новым игрокам"] end
     return N.IsOn(d) and (Tr["показ до %s"]):format(E.WhenText(d.e)) or Tr["показ окончен"]
 end
 
@@ -81,7 +83,7 @@ local function FillListRow(row, item)
     local d = item.d
     row.sel:SetShown(item.id == view.selected)
     row.text:SetText(d.text)
-    row.sub:SetText(N.CategoryText(d) .. DOT .. E.WhenText(d.t) .. (d.l == "keep" and DOT .. Tr["постоянное"] or ""))
+    row.sub:SetText(N.CategoryText(d) .. DOT .. E.WhenText(d.t) .. (d.l == "keep" and not d.o and DOT .. Tr["постоянное"] or ""))
     row.by:SetText(Tr["автор "] .. d.by)
 end
 
@@ -188,6 +190,7 @@ function form.Update()
         local life = form.lifeValue
         parts[1] = Tr["Игроки с GuildCrown увидят окно посреди экрана, оно висит до «Понятно»; "]
             .. (life == "now" and Tr["кто зайдёт позже — окна не увидит."]
+                or life == "once" and Tr["остальные увидят его один раз при следующем входе в течение 30 дней. На других персонажах того же игрока оно не повторится."]
                 or life == "keep" and Tr["остальные, и новые игроки тоже, увидят при входе, пока вы не удалите объявление."]
                 or Tr["кто зайдёт до конца срока — увидит при входе."])
     end

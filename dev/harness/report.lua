@@ -28,19 +28,17 @@ check(not Rep.CreateEvent(id), "only one event")
 E.Answer(ev, OF, "L"); E.Answer(ev, "Рядовой", "N")
 local pl = Rep.Plan(R.Get(id))
 check(pl[OF] == "L" and pl["Рядовой"] == "N" and pl[GM] == "S", "answers in plan")
--- UI before start: plan states
+-- UI before start: the sign-up
 ns.OpenMain("raids"); ns.RaidsView.ShowTab("sessions"); ns.RaidsView.OpenRaid(id)
 local v = ns.RaidsView
-print("plan line:", v.plan:GetText())
-for _, row in ipairs(v.people.rows) do if row:IsShown() and row.p then print("  ", row.name:GetText(), row.state:GetText()) end end
--- order of a planned raid: coming, late, no answer, refused
+-- order of a planned raid, as in the event: coming, late, refused, no answer
 local function Order()
     v.OpenRaid(id)
     local out = {}
-    for _, p in ipairs(v.people.items) do out[#out + 1] = p.name end
+    for _, p in ipairs(v.signup.list.items) do out[#out + 1] = p.name end
     return table.concat(out, ",")
 end
-check(Order() == table.concat({ OF, GM, "Рядовой" }, ","), "refused last: " .. Order())
+check(Order() == table.concat({ OF, "Рядовой", GM }, ","), "no answer last: " .. Order())
 E.Answer(ev, "Рядовой", "Y")
 check(Order() == table.concat({ "Рядовой", OF, GM }, ","), "coming first: " .. Order())
 E.Answer(ev, "Рядовой", "N")

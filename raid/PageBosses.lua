@@ -36,6 +36,10 @@ local function ShowModel(boss)
     local turn = v.modelTurn
     local m = v.model
     m:ClearModel()
+    -- models share one depth buffer whatever their frame level: this one would cut its outline
+    -- out of the 3D scene above it, so it is away while the fight window is open
+    local sim = ns.BossSimWindow.win
+    m:SetShown(not (sim and sim:IsShown()))
     local display = boss.guide and boss.guide.display
     local function Ask(left)
         if turn ~= v.modelTurn then return end
@@ -334,6 +338,7 @@ function v.OpenMap(map)
     return v.OpenBoss(first.id)
 end
 
+ns.Listen("BOSS_SIM", function() if v.model and v.boss then ShowModel(v.boss) end end)
 ns.Listen("BOSS_OFFER", function() if v.offer then v.offer:SetOn(ns.BossOffer.IsOn()) end end)
 
 -- /gcrown scene: the fight at once.

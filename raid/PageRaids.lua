@@ -49,6 +49,43 @@ local function Done(okText, ok, err)
 end
 
 ---------------------------------------------------------------------------
+-- Raids made on the "События" page: an event of the kind "raid" that no raid record is
+-- linked to. It is only shown here, nothing is stored; its id in the list is "ev:<event>".
+---------------------------------------------------------------------------
+
+local function EventRaid(id)
+    local ev = type(id) == "string" and id:match("^ev:(.+)$")
+    local e = ev and ns.Events.Get(ev)
+    if not e or e.kind ~= "raid" or ns.Events.IsPast(e) then return nil end
+    return { event = true, n = e.title, m = R.MapForName(e.title), z = "", st = "plan", ps = e.at, pe = e.at,
+        by = e.by, lead = ns.Events.LeadOf(ev), note = e.note, ev = ev, p = {}, bench = {}, k = {} }
+end
+
+-- A raid record, or a raid that is only an event so far (field event).
+local function Find(id)
+    return R.Get(id) or EventRaid(id)
+end
+
+-- The raids, and among the planned ones the events without a record.
+local function Items()
+    local items, linked = R.List(), {}
+    for _, d in ns.Sync.Each(R.COLL) do
+        if d.ev then linked[d.ev] = true end
+    end
+    for _, it in ipairs(ns.Events.List()) do
+        local id = "ev:" .. it.id
+        local d = not linked[it.id] and EventRaid(id)
+        if d then
+            local pos = 1
+            while items[pos] and (items[pos].d.st == "live" or items[pos].d.st == "pause"
+                or items[pos].d.st == "plan" and items[pos].d.ps <= d.ps) do pos = pos + 1 end
+            table.insert(items, pos, { id = id, d = d })
+        end
+    end
+    return items
+end
+
+---------------------------------------------------------------------------
 -- List of raids
 ---------------------------------------------------------------------------
 
@@ -79,7 +116,7 @@ local function MakeListRow(row)
     row.sub:SetWordWrap(false)
     row.tactics = UI.Button(row, 72, 18, Tr["Тактики"], "dark")
     row.tactics:SetPoint("BOTTOMRIGHT", -4, 3)
-    row.tactics:SetScript("OnClick", function() ns.BossesView.OpenMap(R.Get(row.item.id).m) end)
+    row.tactics:SetScript("OnClick", function() ns.BossesView.OpenMap(row.item.d.m) end)
     UI.Tooltip(row.tactics, Tr["Посмотреть тактики"], Tr["Открыть вкладку «Тактики» на боссах этого рейда."])
     row:SetScript("OnClick", function(self)
         view.selected = self.item.id
@@ -136,10 +173,11 @@ local function People(id, d)
         p.upcoming = d.st == "plan"
     end
     local order = { ["in"] = 0, was = 1, left = 1, bench = 2, excused = 3, none = 4 }
-    -- Those who are coming first, then late, static members without an answer, no answer, refused.
-    local answer = { Y = 0, L = 1, S = 2, M = 2.5, N = 4 }
+    -- Coming, late, not sure, refused, static members without an answer, no answer: the
+    -- order of the "События" page.
+    local answer = { Y = 0, L = 1, M = 2, N = 3, S = 4 }
     table.sort(list, function(a, b)
-        local pa, pb = answer[a.plan] or 3, answer[b.plan] or 3
+        local pa, pb = answer[a.plan] or 5, answer[b.plan] or 5
         if a.upcoming and pa ~= pb then return pa < pb end
         if order[a.state] ~= order[b.state] then return order[a.state] < order[b.state] end
         if a.sec ~= b.sec then return a.sec > b.sec end
@@ -160,8 +198,9 @@ local PLAN_TAG = { N = Tr["предупредил"], L = Tr["обещал опо
 -- The status with what the plan said, e.g. "не пришёл, предупредил".
 local function StateText(p)
     if p.upcoming then
-        local color = ns.Events.ANSWER_COLORS[p.plan] or C.dim
-        return Colored(p.plan and ns.RaidReport.PLAN_TEXT[p.plan] or Tr["нет ответа"], color)
+        if p.plan == "S" then return Colored(Tr["в составе"], C.dim) end
+        if p.bench and not p.plan then return STATE_TEXT.bench end
+        return ns.Events.AnswerText(p.plan)
     end
     local text = STATE_TEXT[p.state]
     if p.state == "none" and p.plan == "N" then
@@ -190,11 +229,10 @@ local function FillPerson(row, p)
     row.state:SetText(StateText(p) .. (#tags > 0 and Colored(", " .. table.concat(tags, ", "), C.dim) or ""))
 end
 
-local function PersonMenu(row)
+-- What the lead can do with a player of the raid, added to `items`.
+local function PersonItems(name, items)
     local id, d = view.selected, view.selected and R.Get(view.selected)
-    if not (d and row.p and R.CanRun(d)) then return end
-    local name = row.p.name
-    local items = {}
+    if not (d and R.CanRun(d)) then return end
     if R.IsBench(d, name) then
         items[#items + 1] = { text = Tr["Убрать из резерва"], func = function()
             Done(name .. Tr[" убран из резерва."], R.SetBench(id, name, false))
@@ -219,7 +257,13 @@ local function PersonMenu(row)
                 Tr["Передать"], function() Done(Tr["Рейд передан: "] .. name .. ".", R.SetLead(id, name)) end)
         end }
     end
-    UI.ContextMenu(name, items)
+end
+
+local function PersonMenu(row)
+    if not row.p then return end
+    local items = {}
+    PersonItems(row.p.name, items)
+    if #items > 0 then UI.ContextMenu(row.p.name, items) end
 end
 
 ---------------------------------------------------------------------------
@@ -244,9 +288,11 @@ local function BossText(d)
 end
 
 local function UpdateButtons(id, d)
-    local can = d and R.CanRun(d)
+    local can = d and not d.event and R.CanRun(d)
     local st = d and d.st
     local show = {
+        -- The named lead; anybody with the right while nobody is named.
+        run = d and d.event and R.CanCreate() and (d.lead or ns.PlayerName()) == ns.PlayerName(),
         start = can and st == "plan", pause = can and st == "live", resume = can and st == "pause",
         finish = can and (st == "live" or st == "pause"), cancel = can and st == "plan",
         edit = can and (st == "plan" or st == "live" or st == "pause"),
@@ -257,59 +303,45 @@ local function UpdateButtons(id, d)
         award = st == "done" and ns.EPGP.ICan() and not ns.EPGP.RaidAwarded(id),
     }
     local x = 0
-    for _, key in ipairs({ "start", "pause", "resume", "finish", "edit", "event", "cancel", "award", "export", "chat", "delete" }) do
+    for _, key in ipairs({ "run", "start", "pause", "resume", "finish", "edit", "event", "cancel", "award", "export", "chat", "delete" }) do
         local b = view.buttons[key]
         b:SetShown(show[key] and true or false)
         if show[key] then
             b:ClearAllPoints()
-            b:SetPoint("TOPLEFT", view.detail, "TOPLEFT", 12 + x, -96)
+            b:SetPoint("TOPLEFT", view.under, "TOPLEFT", 12 + x, 0)
             x = x + b:GetWidth() + 6
         end
     end
 end
 
--- "Записаться" of a planned raid: the answers of its event, or why the player
--- cannot sign up.
+-- A planned raid with a sign-up shows the block of the "События" page (ui/SignupList.lua)
+-- in place of the raid's own list, which is about who came. Returns true when it does.
 local function UpdateSignup(d)
     local plan = d.st == "plan"
-    local ev = plan and d.ev and ns.Events.Get(d.ev)
-    local me = ns.PlayerName()
-    local why = ev and ns.Events.WhyNot(d.ev, me)
-    local mine = ev and ns.Events.AnswerOf(d.ev, me)
-    for r, b in pairs(view.signup) do
-        b:SetShown(ev ~= nil and ev ~= false and (r == "Y" or not why))
-        b.sel:SetShown(mine == r)
-    end
-    view.signup.Y:SetActive(not why)
-    view.signup.Y:SetLabel(mine == "Y" and Tr["Вы записаны"] or Tr["Записаться"])
-    local text = ""
-    if why then
-        text = Colored((Tr["Вы не подходите: %s."]):format(why), C.red)
-    elseif ev then
-        local need = ns.Audience.NeedText(ev.aud)
-        text = need and Colored(Tr["Требования: "] .. need, C.dim) or ""
-    elseif plan and not R.CanRun(d) then
-        text = Colored(Tr["Запись на этот рейд не открыта."], C.dim)
-    end
-    view.signText:SetText(text)
-    view.signText:ClearAllPoints()
-    view.signText:SetPoint("LEFT", ev and (why and view.signup.Y or view.signup.N) or view.signup.Y,
-        ev and "RIGHT" or "LEFT", ev and 10 or 0, 0)
-    view.signText:SetPoint("RIGHT", view.detailBody, "RIGHT", -12, 0)
-    -- A planned raid has no bosses yet: their line gives its place to the sign-up.
+    local open = plan and d.ev ~= nil and ns.Events.Get(d.ev) ~= nil
+    view.signup:SetShown(open)
+    view.facts:SetShown(not open)
+    view.search:SetShown(not open)
+    view.counts:SetShown(not plan)
+    view.signText:SetText(plan and not open and not R.CanRun(d) and Tr["Запись на этот рейд не открыта."] or "")
+    -- A planned raid has no bosses and nobody in it yet: the note takes the place of the counts.
     view.note:ClearAllPoints()
     if plan then
         view.bosses:SetText("")
-        view.note:SetPoint("TOPLEFT", view.detailBody, "TOPLEFT", 12, -156)
+        view.note:SetPoint("TOPLEFT", view.detailBody, "TOPLEFT", 12, -76)
     else
         view.note:SetPoint("TOPLEFT", view.bosses, "BOTTOMLEFT", 0, -4)
     end
-    view.note:SetPoint("RIGHT", view.detailBody, "RIGHT", -12, 0)
+    view.note:SetPoint("RIGHT", view.detailBody, "RIGHT", plan and not open and -160 or -12, 0)
+    if open then view.signup:SetEvent(d.ev) end
+    return open
 end
+
+local NOTE_LINES, NOTE_LINE_H, NOTE_EXTRA = 3, 14, 30
 
 local function UpdateDetail()
     local id = view.selected
-    local d = id and R.Get(id)
+    local d = id and Find(id)
     if view.award:IsShown() and (view.award.id ~= id or not d or ns.EPGP.RaidAwarded(id)) then view.award:Hide() end
     view.detailBody:SetShown(d ~= nil)
     view.detailEmpty:SetShown(d == nil)
@@ -318,11 +350,17 @@ local function UpdateDetail()
     view.title:SetText(d.n)
     local st = d.s and ns.Statics.Get(d.s)
     view.sub:SetText((Tr["%s%s  |  лидер: %s"]):format(d.z ~= "" and ns.Data.PlaceName(d.z) or Tr["Рейд не выбран"],
-        st and (Tr["  |  статик «"] .. st.name .. "»") or "", d.lead))
+        st and (Tr["  |  статик «"] .. st.name .. "»") or "", d.lead or ""))
+    if d.event then view.sub:SetText(Tr["Из событий  |  создал: "] .. d.by .. Tr["  |  лидер: "] .. (d.lead or Tr["не назначен"])) end
+    local change = (d.st == "plan" or d.st == "live" or d.st == "pause")
+    if d.event then change = ns.Events.CanSetLead(d.ev) else change = change and R.CanSetLead(d) end
+    view.setLead:SetShown(change)
+    view.sub:SetPoint("RIGHT", change and -130 or -12, 0)
     local stateText = Colored(R.STATUS[d.st], STATUS_COLOR[d.st])
     local timing
     if d.st == "plan" or d.st == "cancel" then
         timing = (Tr["план: %s - %s"]):format(WhenText(d.ps), date("%H:%M", d.pe))
+        if d.event then timing = WhenText(d.ps) end
     else
         timing = (Tr["начат %s, идёт %s"]):format(WhenText(d.t0), DurText(R.Duration(d)))
         if d.t1 then timing = ("%s - %s, %s"):format(WhenText(d.t0), date("%H:%M", d.t1), DurText(R.Duration(d))) end
@@ -350,17 +388,18 @@ local function UpdateDetail()
         view.counts:SetText((Tr["В рейде сейчас: %d   Было всего: %d   В резерве: %d"]):format(inNow, ever, #d.bench))
     end
     view.bosses:SetText(BossText(d))
-    UpdateSignup(d)
+    local open = UpdateSignup(d)
     view.note:SetText((d.note or "") ~= "" and (Tr["Заметка: "] .. d.note) or "")
+    -- The note of a planned raid takes up to three lines and moves what is under it.
+    local planned = d.st == "plan"
+    view.note:SetWordWrap(planned)
+    view.note:SetMaxLines(planned and NOTE_LINES or 1)
+    local extra = planned and d.note and d.note ~= "" and (view.note:GetStringHeight() or 0) - NOTE_LINE_H or 0
+    view.under:SetPoint("TOPLEFT", 0, -96 - math.max(0, math.min(extra, NOTE_EXTRA)))
     view.people:SetItems(view.search:Filter(people))
-    view.peopleEmpty:SetShown(#view.people.items == 0 and view.search:Active())
-    local ev = d.ev and ns.Events.Get(d.ev)
+    view.peopleEmpty:SetShown(not open and #view.people.items == 0 and view.search:Active())
     local planLine = d.st ~= "plan" and ns.RaidReport.PlanLine(d)
-    if d.st == "plan" and ev then
-        local n = ns.Events.Signups(d.ev, ev)
-        planLine = (Tr["Запись: будут %d, опоздают %d, не уверены %d, не смогут %d, не ответили %d"]):format(n.Y, n.L, n.M, n.N, n.none)
-    end
-    view.plan:SetText(planLine or (d.st == "plan" and R.CanRun(d) and ns.Events.CanCreate() and Colored(Tr["Записи нет: нажмите «Открыть запись», чтобы игроки отметились."], C.dim) or ""))
+    view.plan:SetText(planLine or (d.st == "plan" and not open and R.CanRun(d) and ns.Events.CanCreate() and Colored(Tr["Записи нет: нажмите «Открыть запись», чтобы игроки отметились."], C.dim) or ""))
     local live = d.st == "live" and d.lead == ns.PlayerName()
     view.hint:SetText(live and Tr["Учёт ведёт ваш клиент: держите игру открытой до конца рейда."]
         or (d.st == "live" and (Tr["Учёт ведёт клиент "] .. d.lead .. ".") or ""))
@@ -368,8 +407,11 @@ end
 
 function view.Refresh()
     if not view.list then return end
-    local items = R.List()
-    if view.selected and not R.Get(view.selected) then view.selected = nil end
+    local items = Items()
+    -- Somebody has taken the event's raid: its record takes the place of the event.
+    local ev = view.selected and view.selected:match("^ev:(.+)$")
+    view.selected = ev and R.OfEvent(ev) or view.selected
+    if view.selected and not Find(view.selected) then view.selected = nil end
     if not view.selected and items[1] then view.selected = items[1].id end
     view.list:SetItems(items)
     view.listEmpty:SetShown(#items == 0)
@@ -791,6 +833,18 @@ local function BuildSessions(page)
         view.sub:SetPoint("TOPLEFT", 12, -36)
         view.sub:SetPoint("RIGHT", -12, 0)
         view.sub:SetWordWrap(false)
+        view.setLead = UI.Button(body, 112, 22, Tr["Сменить РЛ"], "dark")
+        view.setLead:SetPoint("TOPRIGHT", -12, -32)
+        UI.Tooltip(view.setLead, Tr["Рейд-лидер"], Tr["Выбрать другого лидера из тех, у кого есть право «Проводить рейды»."])
+        view.setLead:SetScript("OnClick", function()
+            local id = view.selected
+            local rd = id and Find(id)
+            if not rd then return end
+            if rd.event then return UI.PickLead(rd.ev, Done) end
+            UI.PickPlayer(Tr["Рейд-лидер"], UI.PlayerItems(function(name) return ns.Events.CanLead("raid", name) end), function(name)
+                if name ~= rd.lead then Done(Tr["Рейд передан: "] .. name .. ".", R.SetLead(id, name)) end
+            end)
+        end)
         view.state = Text(body, 13, C.text)
         view.state:SetPoint("TOPLEFT", 12, -56)
         view.counts = Text(body, 12, C.text)
@@ -802,8 +856,20 @@ local function BuildSessions(page)
         view.search:SetPoint("TOPRIGHT", -12, -72)
         view.peopleEmpty = UI.EmptyText(body, Tr["Никого не найдено."], -200)
 
+        view.under = CreateFrame("Frame", nil, body) -- the buttons and the sign-up hang on it
+        view.under:SetSize(1, 1)
+        view.under:SetPoint("TOPLEFT", 0, -96)
         view.award = BuildAward(d)
         view.buttons = {}
+        ActionButton("run", 150, Tr["Провести рейд"], "green", "check", function()
+            local rd = EventRaid(view.selected)
+            local e = rd and ns.Events.Get(rd.ev)
+            if not e then return end
+            local ok, err, id = R.Save(nil, { name = rd.n, map = rd.m, ps = rd.ps, pe = rd.ps + 3 * 3600, note = rd.note,
+                static = e.aud.k == "static" and e.aud.s or nil, event = rd.ev })
+            if ok then view.selected = id end
+            Done(Tr["Вы лидер рейда. Подземелье и длительность: кнопка «Изменить»."], ok, err)
+        end)
         ActionButton("start", 110, Tr["Начать"], "green", "check", function()
             Done(Tr["Рейд начат: учёт присутствия идёт."], R.Start(view.selected))
         end)
@@ -854,39 +920,46 @@ local function BuildSessions(page)
         view.note:SetPoint("TOPLEFT", view.bosses, "BOTTOMLEFT", 0, -4)
         view.note:SetPoint("RIGHT", -12, 0)
         view.note:SetWordWrap(false)
+        view.note:SetJustifyH("LEFT")
+        local noteTip = CreateFrame("Frame", nil, body) -- all of it, when it is cut
+        noteTip:SetAllPoints(view.note)
+        noteTip:EnableMouse(true)
+        UI.Tooltip(noteTip, function()
+            local rd = view.selected and Find(view.selected)
+            return rd and (rd.note or "") ~= "" and Tr["Заметка"] or nil
+        end, function()
+            local rd = view.selected and Find(view.selected)
+            return rd and rd.note
+        end)
 
-        view.signup = {}
-        local before
-        for _, a in ipairs({ { "Y", Tr["Записаться"], C.green, Tr["Вы записаны на рейд."] },
-            { "L", Tr["Опоздаю"], C.yellow, Tr["Записано: вы опоздаете."] },
-            { "M", Tr["Не уверен"], ns.Events.ANSWER_COLORS.M, Tr["Записано: вы не уверены."] }, { "N", Tr["Не смогу"], C.red, Tr["Записано: вас не будет."] } }) do
-            local b = UI.Button(body, a[1] == "Y" and 130 or 90, 24, a[2], a[1] == "Y" and "green" or "dark")
-            if before then b:SetPoint("LEFT", before, "RIGHT", 6, 0) else b:SetPoint("TOPLEFT", 12, -126) end
-            if a[1] ~= "Y" then b.text:SetTextColor(UI.Unpack(a[3])) end
-            b.sel = UI.Solid(b, "BORDER", 1, 0.75, 0.3, 0.3)
-            b.sel:SetPoint("TOPLEFT", 2, -2)
-            b.sel:SetPoint("BOTTOMRIGHT", -2, 2)
-            b:SetScript("OnClick", function()
-                local rd = R.Get(view.selected)
-                if rd and rd.ev then Done(a[4], ns.Events.Answer(rd.ev, ns.PlayerName(), a[1])) end
-            end)
-            view.signup[a[1]] = b
-            before = b
-        end
+        view.signup = UI.SignupList(body, h - top - 132 - 30 - NOTE_EXTRA, {
+            done = Done, menu = PersonItems, needs = true,
+            tag = function(name)
+                local rd = view.selected and R.Get(view.selected)
+                if not rd then return nil end
+                return R.IsBench(rd, name) and Tr["резерв"] or R.IsExcused(rd, name) and Tr["уважительно"] or nil
+            end,
+        })
+        view.signup:SetPoint("TOPLEFT", view.under, "TOPLEFT", 0, -36)
+        view.signup:SetPoint("RIGHT")
         view.signText = Text(body, 12, C.text)
         view.signText:SetJustifyH("LEFT")
         view.signText:SetWordWrap(true)
-        view.signText:SetMaxLines(2)
+        view.signText:SetPoint("TOPLEFT", view.under, "TOPLEFT", 12, -36)
+
+        -- Who came: the column titles and the list.
+        view.facts = CreateFrame("Frame", nil, body)
+        view.facts:SetAllPoints()
 
         local cols = { { Tr["Игрок"], 8 }, { Tr["Время"], 205 }, { Tr["Доля"], 285 }, { Tr["Статус"], 335 } }
         for _, c in ipairs(cols) do
-            local t = Text(body, 11, C.gold)
+            local t = Text(view.facts, 11, C.gold)
             t:SetPoint("TOPLEFT", 6 + c[2], -176)
             t:SetText(c[1])
             if c[1] == Tr["Доля"] then UI.HelpText(t, "SHARE") end
         end
         local prow = math.max(4, math.floor((h - top - 194 - 60) / 22))
-        view.people = UI.ScrollList(body, prow, 22, function(row)
+        view.people = UI.ScrollList(view.facts, prow, 22, function(row)
             row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
             row.name = Text(row, 13, C.text)
             row.name:SetPoint("LEFT", 6, 0)
@@ -990,7 +1063,7 @@ ns.Pages.raids = {
 local function Changed(coll)
     if coll and coll ~= R.COLL and coll ~= ns.Statics.COLL and coll ~= ns.Attendance.CFG
         and coll ~= ns.EPGP.LEDGER and coll ~= ns.EPGP.ALTS and coll ~= ns.Events.COLL
-        and coll ~= ns.Events.SIGNUP and coll ~= ns.Statics.RSVP and coll ~= ns.GS.COLL then return end
+        and coll ~= ns.Events.SIGNUP and coll ~= ns.Events.LEAD and coll ~= ns.Statics.RSVP and coll ~= ns.GS.COLL then return end
     if not ns.IsPageShown("raids") or not view.subs then return end
     if view.tab == "sessions" or not view.tab then
         view.Refresh()

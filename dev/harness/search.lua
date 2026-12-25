@@ -114,14 +114,14 @@ do -- levels
 end
 local _, _, eid = E.Save(nil, { title = "Обитель", kind = "raid", at = NOW + 7200, note = "", aud = { k = "all" } })
 ns.OpenMain("events"); v = ns.EventsView; v.selected = eid; v.Refresh()
-search("events", v.search, v.signups)
-for _, r in ipairs(v.signups.rows) do if r.item and r.item.name == NT then check(tostring(r.level:GetText()) == "30", "events: level shown") end end
-check(not v.signupsEmpty:IsShown(), "events: no note without a search")
+search("events", v.signup.search, v.signup.list)
+for _, r in ipairs(v.signup.list.rows) do if r.item and r.item.name == NT then check(tostring(r.level:GetText()) == "30", "events: level shown") end end
+check(not v.signup.empty:IsShown(), "events: no note without a search")
 local ps = NOW + 7200
 local _, _, rid = ns.Raids.Save(nil, { name = "Обитель", map = 3052, ps = ps, pe = ps + 7200, note = "", event = eid })
 E.Answer(eid, VET, "Y"); E.Answer(eid, RY, "N")
 ns.OpenMain("raids"); ns.RaidsView.ShowTab("sessions"); ns.RaidsView.OpenRaid(rid); v = ns.RaidsView
-search("raids", v.search, v.people)
+search("raids", v.signup.search, v.signup.list)
 -- a finished raid for the attendance, points for EPGP
 ns.EPGP.Award("ep", { GM, VET, RY }, 100, "Старт")
 ns.RaidsView.ShowTab("epgp"); v = ns.RaidEPGPView

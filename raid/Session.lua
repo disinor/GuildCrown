@@ -95,22 +95,32 @@ local function IsMaster(name)
     return ns.Roster.RankIndex(name) == 0
 end
 
+-- openRelay, urgent: whoever logs in later gets the raid from anyone, not only from
+-- its lead (core/Events.lua); the author's own right is still checked.
 ns.Sync.Register(R.COLL, {
     retry = true,
+    openRelay = true,
+    urgent = function(d) return d.st == "plan" and type(d.ps) == "number" and d.ps > ns.Now() end,
     canWrite = function(author, data, old)
         if not ns.Roster.IsMember(author) then return false end
         local od = old and not old.x and old.d or nil
         if data == nil then
-            return od ~= nil and od.st ~= "live" and od.st ~= "pause" and (od.lead == author or IsMaster(author))
+            if not od then return ns.Perms.Can(author, "raids") end
+            return od.st ~= "live" and od.st ~= "pause" and (od.lead == author or IsMaster(author))
         end
         if not R.Valid(data) then return false end
         if not od then
-            return data.by == author and data.lead == author and ns.Perms.Can(author, "raids")
+            -- This copy may have missed that the raid was handed over or changed by the master.
+            return IsMaster(author) or ns.Perms.Can(data.lead, "raids")
+                and (data.lead == author or ns.Perms.Can(author, "officer"))
         end
         if data.by ~= od.by or data.t ~= od.t then return false end
         -- The lead (or the guild master) may hand the raid to someone with the right.
         if data.lead ~= od.lead and not ns.Perms.Can(data.lead, "raids") then return false end
-        return author == od.lead or IsMaster(author)
+        if author == od.lead or IsMaster(author) then return true end
+        if data.lead == od.lead then return false end
+        -- An officer names another lead; or the new lead writes and this copy missed that.
+        return ns.Perms.Can(author, "officer") or data.lead == author
     end,
 })
 
@@ -277,6 +287,17 @@ function R.MyActive()
     end
 end
 
+-- The raid linked to an event: id, d; or nil.
+function R.OfEvent(ev)
+    for id, d in ns.Sync.Each(R.COLL) do
+        if d.ev == ev then return id, d end
+    end
+end
+
+function R.CanSetLead(d)
+    return R.CanRun(d) or ns.Perms.ICan("officer")
+end
+
 function R.CanCreate()
     return ns.Perms.ICan("raids")
 end
@@ -425,7 +446,7 @@ end
 
 function R.SetLead(id, name)
     local d = R.Get(id)
-    if not d or not R.CanRun(d) then return false, Tr["Передать рейд может только его лидер или глава гильдии."] end
+    if not d or not R.CanSetLead(d) then return false, Tr["Сменить лидера может он сам, офицер или глава гильдии."] end
     if not ns.Perms.Can(name, "raids") then return false, name .. Tr[" не может проводить рейды: нет права."] end
     d = Editable(id, d)
     d.lead = name

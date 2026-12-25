@@ -6,6 +6,11 @@
 --   c — last asked again (E.AskAgain), nil if never
 -- Sign-ups are records of "signup", id "<event>|<name>": { r = "Y" | "L" | "N", at }
 -- written by the player, the event's author, or the auto-whisper sender.
+-- Who leads the event is a record of "evlead", id = the event: { n = name }: the raid leader
+-- of a raid (must be named, needs the "raids" right), the one in charge of any other event
+-- (may be nobody). Apart from the event, because officers may change it too, and copies
+-- older than 1.49.0 would refuse an event written by them. Once a raid record is linked
+-- to the event (raid/Session.lua), its lead counts instead.
 -- Create: the "events" right. Edit / delete: the author or the guild master.
 --
 -- Reminders an hour and 15 minutes before the start are shown by every copy
@@ -19,6 +24,7 @@ ns.Events = E
 
 E.COLL = "events"
 E.SIGNUP = "signup"
+E.LEAD = "evlead"
 E.KINDS = {
     { key = "raid", text = Tr["Рейд"] },
     { key = "dungeon", text = Tr["Подземелье"] },
@@ -31,6 +37,19 @@ for _, k in ipairs(E.KINDS) do E.KIND_NAMES[k.key] = k.text end
 E.ANSWERS = { "Y", "L", "M", "N" } -- in the order of the buttons
 E.ANSWER_NAMES = { Y = Tr["Буду"], L = Tr["Опоздаю"], M = Tr["Не уверен"], N = Tr["Не смогу"] }
 E.ANSWER_COLORS = { Y = { 0.35, 0.92, 0.30 }, L = { 1, 0.80, 0.18 }, M = { 0.45, 0.75, 1 }, N = { 0.95, 0.25, 0.18 } }
+
+-- The words of the sign-up list, the same on the "События" and "Рейды" pages.
+function E.AnswerText(r)
+    local c = E.ANSWER_COLORS[r] or { 0.64, 0.59, 0.50 }
+    local function Byte(v) return math.floor(v * 255 + 0.5) end
+    return ("|cff%02x%02x%02x%s|r"):format(Byte(c[1]), Byte(c[2]), Byte(c[3]), E.ANSWER_NAMES[r] or Tr["Нет ответа"])
+end
+
+function E.CountsText(n)
+    return (Tr["Буду |cff59eb4d%d|r   Опоздаю |cffffcc2e%d|r   Не уверены |cff73bfff%d|r   Не смогу |cfff24030%d|r   Нет ответа %d"])
+        :format(n.Y, n.L, n.M, n.N, n.none)
+end
+
 E.REMINDERS = { 3600, 900 }
 local KEEP_DAYS = 7
 local ANNOUNCE_GAP = 5 * 60 -- at least this long between two repeated questions about an event
@@ -87,6 +106,9 @@ ns.Sync.Register(E.COLL, {
     retry = true,
     openRelay = true,
     urgent = function(d) return type(d.at) == "number" and d.at > ns.Now() end,
+    attached = function(id)
+        return { [E.SIGNUP] = E.SignupIds(id), [E.LEAD] = ns.Sync.Raw(E.LEAD, id) and { id } or {} }
+    end,
     canWrite = function(author, data, old)
         if not ns.Roster.IsMember(author) then return false end
         local od = old and not old.x and old.d or nil
@@ -102,16 +124,39 @@ ns.Sync.Register(E.COLL, {
 })
 
 
+-- urgent: whoever logs in later must see the answers together with the event, not
+-- after everything else the guild has stored.
 ns.Sync.Register(E.SIGNUP, {
     retry = true,
     openRelay = true,
+    urgent = function(_, id)
+        local d = ns.Sync.Get(E.COLL, id:match("^(.+)|[^|]+$") or "")
+        return d ~= nil and d.at > ns.Now()
+    end,
     canWrite = function(author, data, _, id)
         if type(id) ~= "string" or not ns.Roster.IsMember(author) then return false end
         local eid, name = id:match("^(.+)|([^|]+)$")
         if not eid then return false end
         if data ~= nil and (not E.ANSWER_NAMES[data.r] or type(data.at) ~= "number") then return false end
-        if author == name or ns.Perms.Can(author, "announce") then return true end
+        -- "raids": whoever runs raids marks the players who answered in another way.
+        if author == name or ns.Perms.Can(author, "announce") or ns.Perms.Can(author, "raids") then return true end
         local d = ns.Sync.Get(E.COLL, eid)
+        return d ~= nil and d.by == author
+    end,
+})
+
+ns.Sync.Register(E.LEAD, {
+    retry = true,
+    openRelay = true,
+    urgent = function(_, id)
+        local d = ns.Sync.Get(E.COLL, id)
+        return d ~= nil and d.at > ns.Now()
+    end,
+    canWrite = function(author, data, _, id)
+        if type(id) ~= "string" or not ns.Roster.IsMember(author) then return false end
+        if data ~= nil and not Str(data.n, 60) then return false end
+        if IsMaster(author) or ns.Perms.Can(author, "officer") then return true end
+        local d = ns.Sync.Get(E.COLL, id)
         return d ~= nil and d.by == author
     end,
 })
@@ -135,6 +180,16 @@ end
 
 function E.IsPast(d)
     return ns.Now() > d.at + 3 * 3600
+end
+
+-- May the players no longer answer? A raid that starts late stays open until it is begun,
+-- for a day at most.
+function E.IsClosed(id)
+    local d = E.Get(id)
+    if not d then return true end
+    if not E.IsPast(d) then return false end
+    local _, raid = ns.Raids.OfEvent(id)
+    return not (raid and raid.st == "plan" and ns.Now() < d.at + 86400)
 end
 
 -- Coming events by start time, then past ones (last week), newest first.
@@ -180,6 +235,118 @@ function E.Signups(id, d)
 end
 
 ---------------------------------------------------------------------------
+-- Who leads the event
+---------------------------------------------------------------------------
+
+function E.LeadTitle(kind)
+    return kind == "raid" and Tr["Рейд-лидер"] or Tr["Ответственный"]
+end
+
+function E.CanLead(kind, name)
+    if not ns.Roster.IsMember(name) then return false end
+    return kind ~= "raid" or ns.Perms.Can(name, "raids")
+end
+
+-- The name, or nil. Whoever left the guild leads nothing.
+function E.LeadOf(id)
+    local _, raid = ns.Raids.OfEvent(id)
+    if raid then return raid.lead end
+    local r = ns.Sync.Get(E.LEAD, id)
+    return r and ns.Roster.IsMember(r.n) and r.n or nil
+end
+
+-- The author, the guild master and the officers; for a raid record also its lead.
+function E.CanSetLead(id)
+    local d = E.Get(id)
+    if not d then return false end
+    local _, raid = ns.Raids.OfEvent(id)
+    if raid then return ns.Raids.CanSetLead(raid) end
+    if E.IsPast(d) then return false end
+    return E.CanManage(d) or ns.Perms.ICan("officer")
+end
+
+-- name = nil: nobody (not for a raid). Returns ok, err.
+function E.SetLead(id, name)
+    local d = E.Get(id)
+    if not d then return false, Tr["Событие не найдено."] end
+    if name == E.LeadOf(id) then return true end
+    if not E.CanSetLead(id) then return false, Tr["Недостаточно прав."] end
+    if not name then
+        if d.kind == "raid" then return false, Tr["Выберите рейд-лидера."] end
+        return ns.Sync.Delete(E.LEAD, id)
+    end
+    if not E.CanLead(d.kind, name) then return false, name .. Tr[" не может проводить рейды: нет права."] end
+    local rid = ns.Raids.OfEvent(id)
+    if rid then return ns.Raids.SetLead(rid, name) end
+    return ns.Sync.Put(E.LEAD, id, { n = name })
+end
+
+---------------------------------------------------------------------------
+-- Catching up on the answers of one event: the copy that shows it asks the guild,
+-- and the copies that have other answers send theirs.
+--   su_ask  {e = event, h = hash of the answers here}   guild
+--   su_take {e, to, h}   guild: I send mine to `to`; whoever has the same stays quiet
+---------------------------------------------------------------------------
+
+local ASK_GAP = 3 * 60     -- one question about an event per this long
+local TAKERS = 3           -- at most so many copies answer one question
+local askedAt = {}         -- [event] = when this copy asked
+local offers = {}          -- [event \n player] = { h = our hash, takers = n }
+
+-- Ids of all answers to the event, sorted.
+function E.SignupIds(id)
+    local ids, prefix = {}, id .. "|"
+    for sid in ns.Sync.Each(E.SIGNUP) do
+        if sid:sub(1, #prefix) == prefix then ids[#ids + 1] = sid end
+    end
+    table.sort(ids)
+    return ids
+end
+
+local function SignupHash(ids)
+    local h = 5381
+    for _, sid in ipairs(ids) do
+        local rec = ns.Sync.Raw(E.SIGNUP, sid)
+        local text = sid .. ":" .. rec.v .. ":" .. rec.a
+        for i = 1, #text do h = (h * 33 + text:byte(i)) % 4294967296 end
+    end
+    return h
+end
+
+-- Called whenever a page shows the event.
+function E.CatchUp(id)
+    local d = E.Get(id)
+    if not d or E.IsPast(d) or not ns.Roster.loaded then return end
+    if askedAt[id] and ns.Now() - askedAt[id] < ASK_GAP then return end
+    askedAt[id] = ns.Now()
+    ns.Sync.SendGuild("su_ask", { e = id, h = SignupHash(E.SignupIds(id)) })
+end
+
+ns.Sync.OnDirect("su_ask", function(sender, p)
+    if type(p) ~= "table" or type(p.e) ~= "string" then return end
+    local id, key = p.e, p.e .. "\n" .. sender
+    local ids = E.SignupIds(id)
+    if #ids == 0 or offers[key] or SignupHash(ids) == p.h then return end
+    local offer = { h = SignupHash(ids), takers = 0 }
+    offers[key] = offer
+    C_Timer.After(0.3 + math.random() * 4, function()
+        if offers[key] ~= offer then return end
+        offers[key] = nil
+        ns.Sync.SendGuild("su_take", { e = id, to = sender, h = offer.h })
+        ns.Sync.PushTo(sender, E.SIGNUP, E.SignupIds(id))
+    end)
+end)
+
+ns.Sync.OnDirect("su_take", function(_, p)
+    if type(p) ~= "table" or type(p.e) ~= "string" or type(p.to) ~= "string" then return end
+    local key = p.e .. "\n" .. p.to
+    local offer = offers[key]
+    if not offer then return end
+    offer.takers = offer.takers + 1
+    if offer.h == p.h or offer.takers >= TAKERS then offers[key] = nil end
+end)
+
+---------------------------------------------------------------------------
 -- Writing
 ---------------------------------------------------------------------------
 
@@ -196,7 +363,8 @@ local function Trim(text, limit)
     return text:sub(1, cut)
 end
 
--- fields: title, kind, at, note, aud. id = nil creates. Returns ok, err, id.
+-- fields: title, kind, at, note, aud, lead. id = nil creates. Returns ok, err, id.
+-- lead: a name, "" for nobody; nil keeps the old one, a new raid gets the player.
 function E.Save(id, fields)
     local old = id and E.Get(id)
     if id and not old then return false, Tr["Событие не найдено."] end
@@ -206,6 +374,14 @@ function E.Save(id, fields)
     if not E.KIND_NAMES[fields.kind] then return false, Tr["Выберите вид события."] end
     if type(fields.at) ~= "number" then return false, Tr["Выберите день и время."] end
     if not old and fields.at < ns.Now() then return false, Tr["Это время уже прошло."] end
+    local me, lead = ns.PlayerName(), fields.lead
+    if lead == nil then
+        lead = old and E.LeadOf(id) or not old and fields.kind == "raid" and me or ""
+    end
+    if fields.kind == "raid" and not (old and lead == E.LeadOf(id)) then
+        if lead == "" then return false, Tr["Выберите рейд-лидера."] end
+        if not E.CanLead("raid", lead) then return false, lead .. Tr[" не может проводить рейды: нет права."] end
+    end
     local d = {
         title = title, kind = fields.kind, at = fields.at, note = Trim(fields.note, 200),
         aud = ns.Audience.Copy(fields.aud), by = old and old.by or ns.PlayerName(), t = old and old.t or ns.Now(),
@@ -213,6 +389,7 @@ function E.Save(id, fields)
     }
     id = id or ns.Sync.NewId()
     local ok, err = ns.Sync.Put(E.COLL, id, d)
+    if ok then ok, err = E.SetLead(id, lead ~= "" and lead or nil) end
     return ok, err, id
 end
 
@@ -225,7 +402,7 @@ end
 function E.WhyNot(id, name)
     local d = E.Get(id)
     if not d then return Tr["событие удалено"] end
-    if E.IsPast(d) then return Tr["событие уже прошло"] end
+    if E.IsClosed(id) then return Tr["событие уже прошло"] end
     if E.AnswerOf(id, name) then return nil end
     return ns.Audience.WhyNot(d.aud, name)
 end
@@ -233,8 +410,27 @@ end
 function E.Answer(id, name, r)
     local d = E.Get(id)
     if not d then return false, Tr["Событие не найдено."] end
-    if E.IsPast(d) then return false, Tr["Событие уже прошло."] end
+    if E.IsClosed(id) then return false, Tr["Событие уже прошло."] end
     if not E.AnswerOf(id, name) and not ns.Audience.Includes(d.aud, name) then return false, Tr["Это событие не для этого игрока."] end
+    return ns.Sync.Put(E.SIGNUP, id .. "|" .. name, { r = r, at = ns.Now() })
+end
+
+-- May this player write down the answers of others? Also after the event, while it is kept:
+-- to put the record right.
+function E.CanMark(id)
+    local d = E.Get(id)
+    if not d or ns.Now() > d.at + KEEP_DAYS * 86400 then return false end
+    return E.CanManage(d) or ns.Perms.ICan("announce") or ns.Perms.ICan("raids")
+end
+
+-- Writes down the answer of `name` by hand, also when the limits of the event do not
+-- fit them; r = nil takes the answer away. Returns ok, err.
+function E.Mark(id, name, r)
+    local d = E.Get(id)
+    if not d then return false, Tr["Событие не найдено."] end
+    if not E.CanMark(id) then return false, Tr["Недостаточно прав."] end
+    if not ns.Roster.IsMember(name) then return false, Tr["Игрок не в гильдии."] end
+    if not r then return ns.Sync.Delete(E.SIGNUP, id .. "|" .. name) end
     return ns.Sync.Put(E.SIGNUP, id .. "|" .. name, { r = r, at = ns.Now() })
 end
 

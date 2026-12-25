@@ -19,6 +19,9 @@ local BADGE = { tank = 0, healer = 1, melee = 2, ranged = 3 } -- places in the p
 local VIEW_W, VIEW_H = 900, 500
 local LEGEND_W = 212
 local SOON, HIT = { 1, 0.55, 0.1 }, { 1, 0.2, 0.05 } -- a place that will be hit, and is hit now
+local SAFE = { 0.35, 0.85, 0.55 }
+local HURT = { 1, 0.5, 0.4 } -- words about damage
+local HELD = { 0.3, 1, 0.45 } -- cannot move
 local COLOR = {
     boss = { 1, 0.25, 0.15 }, tank = { 0.35, 0.6, 1 }, healer = { 0.3, 0.95, 0.4 }, melee = { 0.95, 0.65, 0.25 }, ranged = { 0.65, 0.47, 0.95 },
 }
@@ -34,7 +37,7 @@ local SCALE = { tank = 2.3, healer = 2, melee = 2.1, ranged = 2 }
 -- Whose place in the raid the player takes, by class.
 local PLACE = { WARRIOR = "m1", ROGUE = "m1", PALADIN = "h1", PRIEST = "h1", SHAMAN = "h1", DRUID = "h1", MAGE = "r1", WARLOCK = "r1", HUNTER = "r1" }
 -- Numbers of AnimationData: the usual ones of every creature.
-local ANIM = { stand = 0, death = 1, walk = 4, run = 5, fly = 135, breath = 53, roar = 55, attack = 16, aim = 51, heal = 52 }
+local ANIM = { stand = 0, death = 1, walk = 4, run = 5, fly = 135, breath = 53, roar = 55, attack = 16, aim = 51, heal = 52, ride = 91 }
 
 local win
 
@@ -310,8 +313,9 @@ local function Fit(a)
 end
 
 local function ActorFor(u)
-    local a = win.actors[u.id]
-    local about = u.role == "boss" and win.sim.def.boss or u.kind
+    local key = u.shape and u.id .. u.shape or u.id -- another shape of the boss is another figure
+    local a = win.actors[key]
+    local about = u.shape and win.sim.def.boss.shapes[u.shape] or u.role == "boss" and win.sim.def.boss or u.kind
     if a then
         if a.npc and not a.real then -- the stand-in gives place to the true model
             local id = DisplayOf(a.npc)
@@ -348,7 +352,7 @@ local function ActorFor(u)
     a.late = n * 0.23
     a.scale = SCALE[u.role] or about and about.scale or 1
     a:SetScale(a.scale)
-    win.actors[u.id] = a
+    win.actors[key] = a
     return a
 end
 
@@ -372,10 +376,12 @@ local function Animate(a, u)
     local cast = win.sim.casting[u.id]
     if u.role == "boss" then
         if u.dead then want = ANIM.death
+        elseif u.ride then want = ANIM.ride
         elseif cast and cast.all then want = ANIM.roar
         elseif cast then want = ANIM.breath
         elseif u.air or u.z > 0.5 then want = ANIM.fly
         elseif u.moving then want = ANIM.walk end
+    elseif u.kind and u.z > 0.5 then want = ANIM.fly
     elseif u.moving then want = ANIM.run
     elseif cast then want = ANIM.breath
     elseif u.lead and win.sim.t < 5 or win.sim.boss.dead then want = ANIM.stand
@@ -438,12 +444,17 @@ local function Draw()
         Fill({ "circle", 0, 0, room }, -6, 0.13, 0.11, 0.10, 1)
     end
     for _, z in ipairs(sim.zones) do
-        if z.heal then Fill(z.shape, 0, 0.35, 0.85, 0.55, 0.4)
+        if z.heal then Fill(z.shape, 0, SAFE[1], SAFE[2], SAFE[3], 0.4)
+        elseif z.faint then Fill(z.shape, 0, HIT[1], HIT[2], HIT[3], 0.22)
         elseif z.pool then Fill(z.shape, 0, HIT[1], HIT[2], HIT[3], 0.35)
         elseif z.lit then Fill(z.shape, 2, HIT[1], HIT[2], HIT[3], 0.5)
         else Fill(z.shape, 1, SOON[1], SOON[2], SOON[3], 0.3 + 0.3 * z.p) end
     end
-    if not sim.boss.dead and not sim.boss.away then Arrow(sim.boss) end
+    for _, dash in ipairs(sim.rings) do
+        local c = dash.held and HELD or C.gold
+        Fill(dash, 2, c[1], c[2], c[3], 0.9)
+    end
+    if not sim.boss.dead and not sim.boss.away and not sim.boss.calm then Arrow(sim.boss) end
     if W.deep then
         for _, u in ipairs(sim.units) do
             if u.role ~= "boss" then spots = Spot(spots, u.x, u.y, u.kind and u.kind.spot or 1.5, ColorOf(u)) end
@@ -529,6 +540,8 @@ local function DrawPlates(sim)
         local p = Plate(n)
         p.text:SetText(text)
         p.dot:SetVertexColor(c[1], c[2], c[3])
+        local t = c == HIT and HURT or C.text
+        p.text:SetTextColor(t[1], t[2], t[3])
         local w = (p.text:GetStringWidth() or 60) + 28
         p:SetWidth(w)
         if u then
@@ -544,16 +557,17 @@ local function DrawPlates(sim)
     local boss, me = sim.boss, win.meShown and sim.byId[win.me]
     -- the bar of a cast stands where the name was
     if not boss.dead and not boss.away then
-        if sim.casting.boss then stack.boss = 24 else Add(sim.def.boss.name or win.name or "", COLOR.boss, boss, Over(boss)) end
+        if sim.casting.boss then stack.boss = 24 else Add(boss.name or sim.def.boss.name or win.name or "", COLOR.boss, boss, Over(boss)) end
     end
     for _, u in ipairs(sim.units) do if sim.casting[u.id] and u ~= boss then stack[u.id] = 24 end end
     for _, u in ipairs(sim.units) do
-        if u.kind and u.kind.plate and not sim.casting[u.id] then Add(u.kind.plate, ColorOf(u), u, Over(u)) end
+        if u.kind and u.kind.plate and u.id ~= boss.ride and not sim.casting[u.id] then Add(u.kind.plate, ColorOf(u), u, Over(u)) end
     end
     if me and W.deep then Add(Tr["Вы"], { 1, 1, 1 }, me, me.x, me.y, 8) end
     for _, note in ipairs(sim.notes) do
         local u = note.on and sim.byId[note.on]
-        if u then Add(note.text, C.gold, u, Over(u)) elseif note.x then Add(note.text, C.gold, nil, note.x, note.y, 1) end
+        local c = note.hit and HIT or C.gold
+        if u then Add(note.text, c, u, Over(u)) elseif note.x then Add(note.text, c, nil, note.x, note.y, 1) end
     end
     for i = n + 1, #win.plates do win.plates[i]:Hide() end
 end
@@ -633,6 +647,15 @@ end
 
 local function Clock(t) return ("%d:%02d"):format(math.floor(t / 60), math.floor(t % 60)) end
 
+-- What to remember, in the middle of the picture when the boss is dead.
+local function DrawSummary(sim)
+    local list = sim.summary
+    win.sumBox:SetShown(list ~= nil)
+    if not list then return end
+    win.sum:SetText(table.concat(list, "\n"))
+    win.sumBox:SetHeight((win.sum:GetStringHeight() or 100) + 62)
+end
+
 local function Update()
     local sim = win.sim
     sim.boss.size = sim.def.boss.size
@@ -640,6 +663,7 @@ local function Update()
     DrawBadges(sim)
     DrawPlates(sim)
     DrawSteps(sim)
+    DrawSummary(sim)
     win.say:SetText(sim.text)
     win.sayBox:SetHeight(math.max(34, (win.say:GetStringHeight() or 16) + 18))
     win.sayBox:SetShown(sim.text ~= "")
@@ -715,8 +739,8 @@ local function BuildLegend()
         { head = Tr["Рейд"] },
         { COLOR.tank, DOT, Tr["Танки"], Tr["держат босса и его помощников"] },
         { COLOR.healer, DOT, Tr["Лекари"], Tr["лечат рейд"] },
-        { COLOR.melee, DOT, Tr["Ближний бой"], Tr["бьют сбоку, не у морды и не у хвоста"] },
-        { COLOR.ranged, DOT, Tr["Дальний бой"], Tr["стоят в стороне, расходятся в воздухе"] },
+        { COLOR.melee, DOT, Tr["Ближний бой"], Tr["бьют сбоку, не у морды и не у хвоста"], look = "melee" },
+        { COLOR.ranged, DOT, Tr["Дальний бой"], Tr["стоят в стороне, расходятся в воздухе"], look = "ranged" },
         { head = Tr["Враги"] },
         { COLOR.boss, DOT, Tr["Босс"], Tr["стрелка на полу показывает, куда он смотрит"] },
         { ADD_COLOR[1], DOT, add = 1 },
@@ -726,6 +750,8 @@ local function BuildLegend()
         { head = Tr["Пол"] },
         { SOON, WHITE, Tr["Скоро ударит"], Tr["уйдите отсюда, пока полоска заклинания не заполнилась"] },
         { HIT, WHITE, Tr["Удар"], Tr["кто стоит здесь, получает урон или страх"] },
+        { SAFE, WHITE, Tr["Безопасно"], Tr["рейд стоит здесь: не спереди и не сзади"], safe = true },
+        { HELD, WHITE, Tr["В корнях"], Tr["зелёное кольцо у ног: игрок не может двигаться"], held = true },
     }
     for i, d in ipairs(rows) do
         local row = CreateFrame("Frame", nil, p)
@@ -764,11 +790,13 @@ end
 
 local function FillLegend()
     local adds, y = {}, -8
-    for _, k in pairs(win.guide.sim.adds or {}) do adds[k.color or 1] = k end
+    -- same: a kind without a row of its own, it goes with another of its color
+    for _, k in pairs(win.guide.sim.adds or {}) do if not k.same then adds[k.color or 1] = k end end
     for _, row in ipairs(win.legend.rows) do
         local d = row.def
         local add = d.add and adds[d.add]
-        row:SetShown(not d.add or add ~= nil)
+        row:SetShown((not d.add or add ~= nil) and (not d.safe or win.guide.sim.safe == true) and (not d.held or win.guide.sim.held == true))
+        if d.look then row.info:SetText((win.guide.sim.looks or {})[d.look] or d[4]) end
         if add then
             row.name:SetText(add[1])
             row.info:SetText(add[2])
@@ -898,6 +926,22 @@ local function Build()
     win.say:SetJustifyH("LEFT")
     win.say:SetWordWrap(true)
 
+    win.sumBox = CreateFrame("Frame", nil, top)
+    win.sumBox:SetPoint("CENTER", 0, 20)
+    win.sumBox:SetWidth(560)
+    UI.Solid(win.sumBox, "BACKGROUND", 0.05, 0.04, 0.03, 0.92):SetAllPoints()
+    UI.Border(win.sumBox, C.gold[1], C.gold[2], C.gold[3], 0.8, 0)
+    local head = Text(win.sumBox, 18, C.gold)
+    head:SetPoint("TOPLEFT", 20, -16)
+    head:SetText(Tr["Главное"])
+    win.sum = Text(win.sumBox, 14, C.text)
+    win.sum:SetPoint("TOPLEFT", 20, -44)
+    win.sum:SetWidth(520)
+    win.sum:SetJustifyH("LEFT")
+    win.sum:SetWordWrap(true)
+    win.sum:SetSpacing(6)
+    win.sumBox:Hide()
+
     win.play = UI.Button(win, 90, 26, Tr["Пауза"], "gold")
     win.play:SetPoint("BOTTOMLEFT", 12, 12)
     win.play:SetScript("OnClick", function()
@@ -979,9 +1023,10 @@ local function Build()
             Update()
         end
     end)
-    win:SetScript("OnHide", function() win.grab = nil Play(false) end)
     tinsert(UISpecialFrames, "GuildCrownBossSimFrame")
     win:Hide()
+    win:SetScript("OnShow", function() ns.Fire("BOSS_SIM") end) -- the tab puts its model away
+    win:SetScript("OnHide", function() win.grab = nil Play(false) ns.Fire("BOSS_SIM") end)
 end
 
 -- Opens the fight of an encounter; false when there is none.

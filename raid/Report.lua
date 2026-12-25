@@ -73,7 +73,6 @@ function Rep.HasPlan(d)
     return next(Rep.Plan(d)) ~= nil
 end
 
-Rep.PLAN_TEXT = { S = Tr["в составе"], Y = Tr["записался"], L = Tr["обещал опоздать"], M = Tr["не уверен"], N = Tr["отказался"] }
 
 -- Plan against fact.
 -- rows: { name, plan, came, cat } where cat is
@@ -272,7 +271,7 @@ function Rep.CreateEvent(id, aud)
     if not ns.Raids.CanRun(d) then return false, Tr["Это может только лидер рейда."] end
     if d.ev and ns.Events.Get(d.ev) then return false, Tr["У рейда уже есть событие."] end
     aud = aud or Rep.EventAudience(d.s)
-    local ok, err, ev = ns.Events.Save(nil, { title = d.n, kind = "raid", at = d.ps, note = d.note or "", aud = aud })
+    local ok, err, ev = ns.Events.Save(nil, { title = d.n, kind = "raid", at = d.ps, note = d.note or "", aud = aud, lead = d.lead })
     if not ok then return false, err end
     local ok2, err2 = ns.Raids.SetEvent(id, ev)
     if not ok2 then return false, err2 end

@@ -159,6 +159,13 @@ do -- how long it lives
   local function send(life) ns.OpenAnnounceForm(); f.text:SetText("Срок"); for _, b in ipairs(f.life.buttons) do if b.item.value == life then b:GetScript("OnClick")(b) end end f.send:GetScript("OnClick")(f.send) return N.Get(v.selected) end
   r = send(86400); check("a day", r.l == nil and r.e == r.t + 86400 and v.meta:GetText():find("показ до", 1, true))
   r = send("keep"); check("permanent", r.l == "keep" and N.IsOn(r)); print(f.about:GetText())
+  r = send("once"); check("once to everyone: a month, read as permanent by old copies", r.o and r.l == "keep" and r.e == r.t + 30 * 86400 and v.meta:GetText():find("один раз", 1, true) and f.about:GetText():find("30 дней", 1, true))
+  local function once(i, age) recv({ t = "PUT", c = "ann", i = i, r = { v = NOW * 1000 + 30, a = OF, d = { text = i, aud = { k = "all" }, by = OF, t = NOW - age, e = NOW - age + 30 * 86400, l = "keep", o = true } } }) timers() end
+  timers(); local was = banners; once("o1", 20 * 86400); check("once: 20 days later at the login", banners == was + 1 and mine("o1") == "S" and GuildCrownSync.annOnce.o1)
+  N.ShowNew(); check("not twice", banners == was + 1)
+  GuildCrownDB.annSeen.o1 = nil; N.ShowNew(); check("not on another character of the account", banners == was + 1 and GuildCrownDB.annSeen.o1)
+  once("o2", 31 * 86400); check("once: not after a month", banners == was + 1)
+  send("keep")
   local kid = v.selected
   recv({ t = "PUT", c = "ann", i = kid, r = { v = (NOW + 50) * 1000, a = OF, x = true } }); check("another officer cannot delete it", N.Get(kid))
   v.delete:GetScript("OnClick")(v.delete); local c = ns.UI.ConfirmFrame(); c.yes:GetScript("OnClick")(c.yes)

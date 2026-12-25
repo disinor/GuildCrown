@@ -79,55 +79,30 @@ local function Selected()
     return view.selected and E.Get(view.selected)
 end
 
-local function SignupMenu(item)
-    local id, d = view.selected, Selected()
-    if not d then return end
-    local items = {}
-    local m = item.m
-    if m and m.online and not ns.IsMe(item.name) then
-        items[#items + 1] = { text = Tr["Написать в ЛС"], func = function() ns.GuildActions.Whisper(m) end }
-    end
-    if E.CanManage(d) and not E.IsPast(d) then
-        if #items > 0 then items[#items + 1] = { separator = true } end
-        for _, r in ipairs(E.ANSWERS) do
-            items[#items + 1] = {
-                text = Tr["Ответ: "] .. E.ANSWER_NAMES[r], checked = item.r == r, color = ANSWER_COLORS[r],
-                func = function() Result(E.Answer(id, item.name, r)) end,
-            }
-        end
-    end
-    if #items > 0 then UI.ContextMenu(item.name, items) end
-end
-
 function view.UpdateDetail()
     local d = Selected()
     view.detail:SetShown(d ~= nil)
     view.noSelection:SetShown(d == nil)
     if not d then return end
-    local id, me = view.selected, ns.PlayerName()
     view.title:SetText(d.title)
     view.when:SetText(("%s  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  %s  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  %s"):format(E.KIND_NAMES[d.kind], E.DateText(d.at), E.LeftText(d.at)))
     view.meta:SetText((Tr["Для: %s  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  создал %s"]):format(ns.Audience.Text(d.aud), d.by))
+    local lead = E.LeadOf(view.selected)
+    if lead or d.kind == "raid" then
+        view.meta:SetText(view.meta:GetText() .. "  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  "
+            .. (d.kind == "raid" and Tr["РЛ: "] or Tr["ответственный: "]) .. (lead or Tr["не назначен"]))
+    end
+    local change = E.CanSetLead(view.selected)
+    view.setLead:SetShown(change)
+    view.setLead:SetLabel(d.kind == "raid" and Tr["Сменить РЛ"] or Tr["Ответственный"])
+    view.title:SetPoint("RIGHT", change and -214 or -90, 0)
     view.note:SetText(d.note ~= "" and d.note or "")
     local manage = E.CanManage(d)
     view.edit:SetShown(manage)
     view.delete:SetShown(manage)
     view.again:SetShown(manage and d.at > ns.Now())
 
-    local mine = E.AnswerOf(id, me)
-    local can = not E.IsPast(d) and ns.Audience.Includes(d.aud, me)
-    for r, b in pairs(view.answerButtons) do
-        b:SetShown(can)
-        b.sel:SetShown(mine == r)
-    end
-    local n, list = E.Signups(id, d)
-    view.counts:SetText((Tr["Буду |cff59eb4d%d|r   Опоздаю |cffffcc2e%d|r   Не уверены |cff73bfff%d|r   Не смогу |cfff24030%d|r   Молчат %d"])
-        :format(n.Y, n.L, n.M, n.N, n.none))
-    local wait = ns.Whisper.Waiting("event|" .. id)
-    view.countsNote:SetText(wait > 0 and (Tr["спрошены шёпотом: "] .. wait) or "")
-    local found = view.search:Filter(list)
-    view.signups:SetItems(found)
-    view.signupsEmpty:SetShown(#found == 0 and view.search:Active())
+    view.signup:SetEvent(view.selected)
 end
 
 ---------------------------------------------------------------------------
@@ -180,6 +155,7 @@ local function BuildForm(parent)
         local t = Text(f, 13, C.dim)
         t:SetPoint("TOPLEFT", 16, y - 5)
         t:SetText(text)
+        return t
     end
 
     Label(-52, Tr["Название"])
@@ -188,7 +164,10 @@ local function BuildForm(parent)
     form.title:SetMaxLetters(60)
 
     Label(-88, Tr["Вид"])
-    form.kind = UI.Dropdown(f, 180, 26, function(v) form.kindValue = v end)
+    form.kind = UI.Dropdown(f, 180, 26, function(v)
+        form.kindValue = v
+        form.SetLead(form.lead, true)
+    end)
     form.kind:SetPoint("TOPLEFT", x, -88)
     local kinds = {}
     for _, k in ipairs(E.KINDS) do kinds[#kinds + 1] = { value = k.key, text = k.text } end
@@ -226,13 +205,32 @@ local function BuildForm(parent)
     form.level = UI.LevelLimit(f, x, -220, function() return ns.Audience.FromValue(form.audValue) end, true)
     Label(-256, Tr["ГС"])
 
-    Label(-292, Tr["Заметка"])
+    form.leadLabel = Label(-292, Tr["Рейд-лидер"])
+    form.leadPick = UI.Button(f, w, 26, "", "dark")
+    form.leadPick:SetPoint("TOPLEFT", x, -292)
+    form.leadPick:SetScript("OnClick", function()
+        UI.PickPlayer(E.LeadTitle(form.kindValue), UI.PlayerItems(function(name) return E.CanLead(form.kindValue, name) end),
+            function(name) form.SetLead(name) end, form.kindValue ~= "raid" and Tr["Без ответственного"] or nil)
+    end)
+    -- newKind: another kind was chosen. A raid gets the player by default, other events nobody.
+    function form.SetLead(name, newKind)
+        local raid, me = form.kindValue == "raid", ns.PlayerName()
+        if newKind then
+            if not raid and name == me then name = nil end
+            if raid and not (name and E.CanLead("raid", name)) then name = E.CanLead("raid", me) and me or nil end
+        end
+        form.lead = name
+        form.leadLabel:SetText(E.LeadTitle(form.kindValue))
+        form.leadPick:SetLabel(name or (raid and Tr["Выберите рейд-лидера"] or Tr["Не указан (необязательно)"]))
+    end
+
+    Label(-328, Tr["Заметка"])
     form.note = UI.EditBox(f, w, 26, Tr["сбор, требования, что взять с собой..."])
-    form.note:SetPoint("TOPLEFT", x, -292)
+    form.note:SetPoint("TOPLEFT", x, -328)
     form.note:SetMaxLetters(200)
 
     local about = Text(f, 11, C.dim)
-    about:SetPoint("TOPLEFT", 16, -332)
+    about:SetPoint("TOPLEFT", 16, -366)
     about:SetPoint("RIGHT", -16, 0)
     about:SetWordWrap(true)
     about:SetJustifyH("LEFT")
@@ -240,11 +238,11 @@ local function BuildForm(parent)
         .. Tr["до начала — напоминание в центре экрана. Остальных спросит автошёпот (Настройки > Автошёпот)."])
 
     form.status = Text(f, 12, C.red)
-    form.status:SetPoint("TOPLEFT", 16, -378)
+    form.status:SetPoint("TOPLEFT", 16, -406)
     form.status:SetPoint("RIGHT", -16, 0)
 
     form.save = UI.Button(f, 180, 30, Tr["Сохранить"], "green", "check")
-    form.save:SetPoint("TOPLEFT", 16, -402)
+    form.save:SetPoint("TOPLEFT", 16, -428)
     form.cancel = UI.Button(f, 140, 30, Tr["Отмена"], "dark", "close")
     form.cancel:SetPoint("LEFT", form.save, "RIGHT", 8, 0)
     form.cancel:SetScript("OnClick", function() f:Hide() end)
@@ -256,7 +254,7 @@ local function BuildForm(parent)
         end
         local ok, err, id = E.Save(form.id, {
             title = form.title:GetText(), kind = form.kindValue, at = FormTime(),
-            note = form.note:GetText(), aud = aud,
+            note = form.note:GetText(), aud = aud, lead = form.lead or "",
         })
         if not ok then
             form.status:SetText(err or Tr["Не получилось сохранить."])
@@ -276,6 +274,8 @@ function view.OpenForm(id)
     form.title:SetText(d and d.title or "")
     form.kindValue = d and d.kind or "raid"
     form.kind:SetValue(form.kindValue)
+    form.SetLead(d and E.LeadOf(id) or nil, d == nil)
+    form.leadPick:SetActive(d == nil or E.CanSetLead(id))
     local offset, hour, min = 0, 20, 0
     if d then
         local t = date("*t", d.at)
@@ -357,6 +357,7 @@ ns.Pages.events = {
         view.meta = Text(d, 11, C.dim)
         view.meta:SetPoint("TOPLEFT", 12, -56)
         view.meta:SetPoint("RIGHT", -12, 0)
+        view.meta:SetWordWrap(false)
         view.note = Text(d, 12, C.text)
         view.note:SetPoint("TOPLEFT", 12, -74)
         view.note:SetPoint("RIGHT", -12, 0)
@@ -364,6 +365,11 @@ ns.Pages.events = {
         view.note:SetJustifyH("LEFT")
         view.note:SetHeight(30)
         view.note:SetJustifyV("TOP")
+        local noteTip = CreateFrame("Frame", nil, d) -- all of it, when it is cut
+        noteTip:SetAllPoints(view.note)
+        noteTip:EnableMouse(true)
+        UI.Tooltip(noteTip, function() return (view.note:GetText() or "") ~= "" and Tr["Заметка"] or nil end,
+            function() return view.note:GetText() end)
 
         view.delete = UI.Button(d, 32, 28, nil, "danger", "trash")
         view.delete:SetPoint("TOPRIGHT", -10, -10)
@@ -381,6 +387,11 @@ ns.Pages.events = {
         UI.Tooltip(view.edit, Tr["Изменить событие"])
         view.edit:SetScript("OnClick", function() view.OpenForm(view.selected) end)
 
+        view.setLead = UI.Button(d, 118, 28, Tr["Сменить РЛ"], "dark")
+        view.setLead:SetPoint("RIGHT", view.edit, "LEFT", -6, 0)
+        UI.Tooltip(view.setLead, Tr["Кто проводит событие"], Tr["Рейду нужен лидер с правом «Проводить рейды». Менять его могут автор события и офицеры."])
+        view.setLead:SetScript("OnClick", function() UI.PickLead(view.selected, Done) end)
+
         view.again = UI.Button(d, 106, 28, Tr["Объявить"], "gold", "megaphone")
         view.again:SetPoint("TOPRIGHT", -10, -110)
         UI.Tooltip(view.again, Tr["Объявить ещё раз"],
@@ -390,65 +401,10 @@ ns.Pages.events = {
             Done(Tr["Не ответивших спросили ещё раз."], E.AskAgain(view.selected)) -- no right to announce
         end)
 
-        view.answerButtons = {}
-        local x = 12
-        for _, r in ipairs(E.ANSWERS) do
-            local b = UI.Button(d, 110, 28, E.ANSWER_NAMES[r], "dark")
-            b:SetPoint("TOPLEFT", x, -110)
-            b.text:SetTextColor(UI.Unpack(ANSWER_COLORS[r]))
-            b.sel = UI.Solid(b, "BORDER", 1, 0.75, 0.3, 0.25)
-            b.sel:SetPoint("TOPLEFT", 2, -2)
-            b.sel:SetPoint("BOTTOMRIGHT", -2, 2)
-            b:SetScript("OnClick", function()
-                Done(Tr["Ваш ответ: "] .. E.ANSWER_NAMES[r] .. ".", E.Answer(view.selected, ns.PlayerName(), r))
-            end)
-            view.answerButtons[r] = b
-            x = x + 116
-        end
-
-        view.counts = Text(d, 13, C.text)
-        view.counts:SetPoint("TOPLEFT", 12, -150)
-        view.countsNote = Text(d, 11, C.dim)
-        view.countsNote:SetPoint("LEFT", view.counts, "RIGHT", 12, 0)
-
-        local srows = math.max(3, math.floor((h - 38 - 200 - 10) / 22))
-        view.signups = UI.ScrollList(d, srows, 22, function(row)
-            row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-            row.name = Text(row, 12, C.text)
-            row.name:SetPoint("LEFT", 28, 0)
-            row.name:SetWidth(178)
-            row.name:SetWordWrap(false)
-            row.answer = Text(row, 12, C.dim)
-            row.answer:SetPoint("LEFT", 210, 0)
-            row.level = Text(row, 12, C.dim)
-            row.level:SetPoint("LEFT", 6, 0)
-            row.level:SetWidth(20)
-            row.level:SetWordWrap(false)
-            row.info = Text(row, 11, C.dim)
-            row.info:SetPoint("LEFT", 320, 0)
-            row.info:SetPoint("RIGHT", -4, 0)
-            row.info:SetWordWrap(false)
-            row:SetScript("OnClick", function(self, button)
-                if button == "RightButton" and self.item then SignupMenu(self.item) end
-            end)
-        end, function(row, item)
-            local m = item.m
-            row.name:SetText(item.name)
-            local color = UI.MemberColor(m)
-            row.name:SetTextColor(UI.Unpack(color))
-            row.answer:SetText(item.r and Colored(item.r) or "—")
-            row.level:SetText(m.level)
-            row.info:SetText(ns.Sync.HasAddon(item.name) and Tr["с аддоном"]
-                or (m.online and Tr["в сети"] or (m.lastOnlineText or "")))
-        end)
-        view.search = UI.NameSearch(d, 200, 22, function()
-            view.signups.offset = 0
-            view.UpdateDetail()
-        end)
-        view.search:SetPoint("TOPLEFT", 12, -172)
-        view.signupsEmpty = UI.EmptyText(d, Tr["Никого не найдено."], -206)
-        view.signups:SetPoint("TOPLEFT", 8, -200)
-        view.signups:SetPoint("RIGHT", -8, 0)
+        view.signup = UI.SignupList(d, h - 38 - 110 - 10, { done = Done })
+        view.signup:SetPoint("TOPLEFT", 0, -110)
+        view.signup:SetPoint("RIGHT")
+        view.again:SetFrameLevel(view.signup:GetFrameLevel() + 5)
 
         BuildForm(right)
         view.Refresh()
@@ -460,7 +416,7 @@ ns.Pages.events = {
 }
 
 local function Changed(coll)
-    if coll and coll ~= E.COLL and coll ~= E.SIGNUP and coll ~= ns.Whisper.LOG then return end
+    if coll and coll ~= E.COLL and coll ~= E.SIGNUP and coll ~= E.LEAD and coll ~= ns.Raids.COLL and coll ~= ns.Whisper.LOG then return end
     if ns.IsPageShown("events") then view.Refresh() end
 end
 ns.Listen("SYNC_CHANGED", Changed)

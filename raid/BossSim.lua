@@ -57,14 +57,15 @@ local DO = {}
 function DO.note(sim, e)
     local on = type(e[5]) == "string" and e[5]
     if sim.t < e[1] + e[3] then
-        sim.notes[#sim.notes + 1] = { text = e[4], on = on, x = not on and e[5], y = not on and e[6] }
+        sim.notes[#sim.notes + 1] = { text = e[4], on = on, x = not on and e[5], y = not on and e[6], hit = e.hit }
     end
 end
 function DO.say(sim, e) sim.text, sim.line = e[3], sim.line + 1 end
 function DO.move(sim, e)
     for id, p in pairs(e) do
-        if type(id) == "string" then
-            for _, u in ipairs(sim.groups[id]) do Go(u, e[1], e[3], p[1] + u.ax, p[2] + u.ay) end
+        if type(p) == "table" then
+            local k = e.tight or 1 -- how close to each other a group stands
+            for _, u in ipairs(sim.groups[id]) do Go(u, e[1], e[3], p[1] + u.ax * k, p[2] + u.ay * k) end
         end
     end
 end
@@ -88,23 +89,26 @@ end
 function DO.boss(sim, e)
     local b = sim.boss
     Go(b, e[1], e[3], e[4], e[5], e[7])
-    b.air = (e[7] or 0) > 0
+    b.ride = e.ride -- sits on another one's back: { ..., z, ride = id of that one, name = both names }
+    b.name, b.calm = e.name, e.calm -- calm: fights nobody now, no arrow before her
+    b.air = (e[7] or 0) > 0 and not e.ride
     -- she turns the short way round, in a second
     Turn(b, e[1], e[6])
 end
--- Another enemy walks: { t, "go", seconds, id, x, y, face }
+-- Another enemy walks: { t, "go", seconds, id, x, y, face }; z = height - he flies up there
 function DO.go(sim, e)
     local u = sim.byId[e[4]]
     if u then
-        Go(u, e[1], e[3], e[5], e[6])
+        Go(u, e[1], e[3], e[5], e[6], e.z)
         u.look = e[7]
     end
 end
 -- Whom the raid looks at: { t, "focus", kind } or nothing - the boss again.
 function DO.focus(sim, e) sim.focus = e[3] end
--- Burning ground: { t, "pool", seconds, zone, spell }
+-- Burning ground: { t, "pool", seconds, zone, spell }; heal - a good place, faint - not a hit,
+-- only where nobody may stand
 function DO.pool(sim, e)
-    sim.casts[#sim.casts + 1] = { spell = e[5], from = e[1], to = e[1], till = e[1] + e[3], zone = e[4], hits = e.hits or {}, pool = true, heal = e.heal, stay = e.heal, key = e }
+    sim.casts[#sim.casts + 1] = { spell = e[5], from = e[1], to = e[1], till = e[1] + e[3], zone = e[4], hits = e.hits or {}, pool = true, heal = e.heal, faint = e.faint, stay = e.heal, key = e }
 end
 -- Marks on players: { t, "mark", spell, seconds, { ids }, radius }: the circle goes with them.
 function DO.mark(sim, e)
@@ -120,45 +124,96 @@ function DO.bolt(sim, e)
     Place(u, e[1])
     sim.casts[#sim.casts + 1] = { spell = e[3], from = e[1], to = e[1] + 3, zone = { "circle", u.tx, u.ty, e[5] }, hits = { [e[4]] = true }, bolt = e[4], by = e.from or "boss", key = e }
 end
+-- Helpers come: e.first - the number of the first one, when others of the kind are there already;
+-- e.at - whom they look at (one for all, or a list); e.z - they come down from that height.
 function DO.add(sim, e)
     local kind, n, from = e[3], e[4], e[5]
+    local before = (e.first or 1) - 1
     for i = 1, n do
         local to = e[5 + i] or e[6]
         local a = rad(360 / n * i)
         local r = e[5 + n] and 0 or 4
-        local u = Unit(sim, kind .. i, kind, from[1] + (i % 3) * 2, from[2] + i, nil, 90)
+        local u = Unit(sim, kind .. (before + i), kind, from[1] + (i % 3) * 2, from[2] + i, nil, 90)
+        u.fz, u.tz = e.z or 0, e.z or 0
         Go(u, e[1], e.dur or 5, to[1] + cos(a) * r, to[2] + sin(a) * r)
         u.kind = sim.def.adds and sim.def.adds[kind]
+        u.at = type(e.at) == "table" and e.at[i] or e.at
     end
 end
+-- Helpers rise out of the floor one after another, each at his place, and later all walk:
+-- { t, "grow", kind, { places }, seconds between }, { t, "walk", kind, seconds, { places } }
+function DO.grow(sim, e)
+    for i, p in ipairs(e[4]) do
+        if e[1] + (i - 1) * e[5] <= sim.t then
+            Unit(sim, e[3] .. i, e[3], p[1], p[2]).kind = sim.def.adds[e[3]]
+        end
+    end
+end
+function DO.walk(sim, e)
+    for i, p in ipairs(e[5]) do Go(sim.byId[e[3] .. i], e[1], e[4], p[1], p[2]) end
+end
+-- Players who cannot move: { t, "hold", { id = seconds } }; drawn as a small ring at their feet.
+function DO.hold(sim, e)
+    for id, long in pairs(e[3]) do
+        if sim.t < e[1] + long then sim.byId[id].held = true end
+    end
+end
+-- All of a kind are dead, or one of them: { t, "gone", kind, id }
 function DO.gone(sim, e)
     for i = #sim.units, 1, -1 do
         local u = sim.units[i]
-        if u.role == e[3] then table.remove(sim.units, i) sim.byId[u.id] = nil end
+        if u.role == e[3] and (not e[4] or u.id == e[4]) then table.remove(sim.units, i) sim.byId[u.id] = nil end
     end
 end
--- Everybody but one runs about; at the end each is back where he stood.
+-- Everybody but one runs about; at the end each is back where he stood. With a radius - only
+-- those who stand that near to the boss. { t, "fear", seconds, who is not afraid, radius }
 function DO.fear(sim, e)
     local i = 0
+    Place(sim.boss, e[1])
     for _, u in ipairs(sim.units) do
-        if u.lead and u.id ~= e[4] then
+        local near = not e.only or e.only[u.id] -- { only = { id = true } }: just these run
+        if near and e[5] and u.lead then
+            Place(u, e[1])
+            near = (u.x - sim.boss.x) ^ 2 + (u.y - sim.boss.y) ^ 2 <= e[5] ^ 2
+        end
+        if u.lead and u.id ~= e[4] and near then
             i = i + 1
             u.fear = { from = e[1], to = e[1] + e[3], a = i * 77 }
         end
     end
+end
+-- A broken line on the floor around a place, only to measure: { t, "ring", seconds, x, y, radius }
+function DO.ring(sim, e)
+    if sim.t >= e[1] + e[3] then return end
+    local n = math.max(18, math.floor(e[6] * 0.7))
+    for i = 1, n do
+        local a = 360 / n * i
+        sim.rings[#sim.rings + 1] = { "lane", e[4] + cos(rad(a)) * e[6], e[5] + sin(rad(a)) * e[6], a + 90, e[6] * rad(360 / n) * 0.55, 0.7 }
+    end
+end
+-- A thin broken line on the floor from one to another: { t, "link", seconds, id, id } - who
+-- heals, shoots or drains whom. Goes with both of them.
+function DO.link(sim, e)
+    if sim.t < e[1] + e[3] then sim.links[#sim.links + 1] = e end
 end
 -- The boss leaves, others go on.
 function DO.away(sim)
     sim.boss.away = true
     for i, u in ipairs(sim.units) do if u == sim.boss then table.remove(sim.units, i) break end end
 end
+-- And is here again: { t, "back" }, where the last "boss" event put him.
+function DO.back(sim)
+    if sim.boss.away then sim.boss.away = nil sim.units[#sim.units + 1] = sim.boss end
+end
+-- He takes another shape: { t, "shape", name } from boss.shapes, or nothing - his own again.
+function DO.shape(sim, e) sim.boss.shape = e[3] end
 function DO.dead(sim) sim.boss.dead = true end
 
 function M:Seek(t)
     local def = self.def
     t = math.max(0, math.min(def.len, t))
     self.t, self.text, self.line, self.focus = t, "", 0, nil
-    self.units, self.byId, self.casts, self.zones, self.notes, self.groups = {}, {}, {}, {}, {}, {}
+    self.units, self.byId, self.casts, self.zones, self.notes, self.groups, self.rings, self.links = {}, {}, {}, {}, {}, {}, {}, {}
     local b = def.boss
     self.boss = Unit(self, "boss", "boss", b.x, b.y, b.display, b.face)
     for _, r in ipairs(def.raid) do
@@ -196,7 +251,8 @@ function M:Seek(t)
     for _, u in ipairs(self.units) do
         if u.role ~= "boss" then
             local at = self.boss
-            if u.kind and u.kind.at then at = self.byId[u.kind.at] or at
+            if u.at then at = self.byId[u.at] or at
+            elseif u.kind and u.kind.at then at = self.byId[u.kind.at] or at
             elseif u.role == "whelp" then at = self.byId.t3
             elseif u.lead and self.focus then
                 local near
@@ -217,6 +273,23 @@ function M:Seek(t)
             u.face = f.a + p * 300 + 90
         end
     end
+    for _, u in ipairs(self.units) do
+        for i = 1, u.held and 8 or 0 do
+            local a = i * 45
+            self.rings[#self.rings + 1] = { "lane", u.x + cos(rad(a)) * 1.5, u.y + sin(rad(a)) * 1.5, a + 90, 0.8, 0.4, held = u.id }
+        end
+    end
+    for _, e in ipairs(self.links) do
+        local a, b = self.byId[e[4]], self.byId[e[5]]
+        if a and b then
+            local dx, dy = b.x - a.x, b.y - a.y
+            local long = sqrt(dx * dx + dy * dy)
+            local face = math.deg((math.atan2 or math.atan)(dy, dx))
+            for d = 3, long - 3, 3 do
+                self.rings[#self.rings + 1] = { "lane", a.x + dx / long * d, a.y + dy / long * d, face, 1.5, 0.35, link = true }
+            end
+        end
+    end
     self.casting = {} -- by the id of the caster
     for _, c in ipairs(self.casts) do
         if c.on and self.byId[c.on] then
@@ -225,10 +298,12 @@ function M:Seek(t)
         end
         if t <= (c.till or c.to + AFTER) then
             local lit = t >= c.to
-            self.zones[#self.zones + 1] = { shape = c.zone, lit = lit, pool = c.pool, heal = c.heal, p = lit and 1 or (t - c.from) / math.max(0.01, c.to - c.from) }
+            self.zones[#self.zones + 1] = { shape = c.zone, lit = lit, pool = c.pool, heal = c.heal, faint = c.faint, p = lit and 1 or (t - c.from) / math.max(0.01, c.to - c.from) }
             if not lit and c.by then self.casting[c.by] = c end
         end
     end
+    -- the main things in short, once the fight is won
+    self.summary = def.summary and t >= def.summary.from and def.summary or nil
     self.step = 1
     for i, p in ipairs(def.steps or {}) do if t >= p[1] then self.step = i end end
     self.phase = 1
