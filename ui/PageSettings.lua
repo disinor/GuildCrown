@@ -79,7 +79,7 @@ local function UpdateMatrix()
     local from = ns.Perms.Source()
     local source = from == "info" and Tr["Действуют права из информации о гильдии."]
         or from == "kept" and Tr["Действуют последние сохранённые права."]
-        or Tr["Действуют права по умолчанию: всё могут глава гильдии и следующий за ним ранг."]
+        or Tr["Действуют права по умолчанию: всё могут глава гильдии и следующий за ним ранг (кроме союзов: их решает глава)."]
     if not IsInGuild() then
         view.status:SetText(Tr["Персонаж не состоит в гильдии."])
     elseif view.message then
@@ -212,6 +212,13 @@ local function BuildSyncPanel(page, y, w, h)
         ns.Sync.SendHello()
     end)
     UI.Tooltip(b, Tr["Сверить сейчас"], Tr["Спросить у игроков с аддоном, нет ли у них более свежих данных."])
+    local carry = UI.Toggle(p, ns.Allies.CarryOn(), function(on) ns.Allies.SetCarry(on) end)
+    carry:SetPoint("TOPRIGHT", -12, -9)
+    local carryLabel = Text(p, 13, C.text)
+    carryLabel:SetPoint("RIGHT", carry, "LEFT", -8, 0)
+    carryLabel:SetText(Tr["Помогать гильдии со связью"])
+    UI.Tooltip(carry, Tr["Помогать гильдии со связью"], Tr["Когда никого из послов нет в сети, ваш аддон может сам передавать другим гильдиям карточку вашей гильдии, предложения союза и заявки на вступление. Делать ничего не нужно. В каталоге вашего имени не будет, но другие аддоны его получают."])
+    view.carry = carry
     local auto = UI.Toggle(p, ns.AutoInspect.IsOn(), function(on) ns.AutoInspect.SetOn(on) end)
     auto:SetPoint("BOTTOMRIGHT", -12, 14)
     local autoLabel = Text(p, 13, C.text)

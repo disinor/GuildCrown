@@ -8,6 +8,11 @@ _G.C_ChatInfo.SendChatMessage = function(text, kind, _, target) table.insert(WHI
 _G.SendChatMessage = _G.C_ChatInfo.SendChatMessage
 NOW = os.time()
 _G.GetServerTime = function() return NOW end
+-- For tests where the login exchange is not the point (dev/harness/settle.lua tests it).
+function SETTLED(ns)
+  ns.Sync.Settled = function() return true end
+  ns.Events.AnswersFresh = function() return true end
+end
 local ns = {}
 for line in io.lines(root .. "/GuildCrown.toc") do
   if not line:match("^##") and line:match("%S") then

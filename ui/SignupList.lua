@@ -45,7 +45,9 @@ local function Menu(block, item)
     if m and m.online and not ns.IsMe(item.name) then
         items[1] = { text = Tr["Написать в ЛС"], func = function() ns.GuildActions.Whisper(m) end }
     end
-    if E.CanMark(block.id) then Section(function(more) MarkItems(block, item, more) end) end
+    if item.guild then
+        items[#items + 1] = { text = Tr["Пригласить в группу"], func = function() ns.GuildActions.InviteToGroup(m) end }
+    elseif E.CanMark(block.id) then Section(function(more) MarkItems(block, item, more) end) end
     if block.opts.menu then Section(function(more) block.opts.menu(item.name, more) end) end
     if #items > 0 then UI.ContextMenu(item.name, items) end
 end
@@ -67,7 +69,11 @@ local function MakeRow(block, row)
     row.info:SetWordWrap(false)
     row.info:SetPoint("RIGHT", -4, 0)
     UI.Tooltip(row, function(self) return block.canMark and self.item and self.item.name end,
-        function() return block.canMark and Tr["Правый клик: поставить ответ за игрока."] or nil end)
+        function(self)
+            if not block.canMark or not self.item then return nil end
+            return self.item.guild and Tr["Игрок союзной гильдии. Правый клик: написать или пригласить в группу."]
+                or Tr["Правый клик: поставить ответ за игрока."]
+        end)
     row:SetScript("OnClick", function(self, button)
         if button == "RightButton" and self.item then Menu(block, self.item) end
     end)
@@ -82,6 +88,9 @@ local function FillRow(block, row, item)
     local info = ns.Sync.HasAddon(item.name) and Tr["с аддоном"]
         or (m.online and Tr["в сети"] or (m.lastOnlineText or ""))
     local tag = block.opts.tag and block.opts.tag(item.name)
+    if item.guild then -- whether they are in the game is not known
+        info = "«" .. item.guild .. "»" .. (item.score > 0 and Tr[", ГС "] .. item.score or "")
+    end
     if item.outside then tag = Tr["не подходит по условиям"] end
     row.info:SetText(tag and (tag .. ", " .. info) or info)
 end

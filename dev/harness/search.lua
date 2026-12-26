@@ -1,5 +1,6 @@
 -- Replies with other words around the digit; search by player name on the pages.
 local ns = dofile((arg[0]:match("^(.*/)") or "./") .. "run2.lua")
+SETTLED(ns)
 local Ser = LibStub("AceSerializer-3.0")
 local GM, VET, RY, NT = "Гм Фамилия", "Ветеран Третий", "Рядовой", "Новичок Тест"
 local R = {

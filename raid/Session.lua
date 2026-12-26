@@ -162,13 +162,20 @@ end
 
 -- The guild member a bare first name stands for ("Иван" -> "Иван Петров"),
 -- when exactly one member has it. Nil when unknown or ambiguous.
-function R.FullName(short)
+-- d: a raid; players of allies in its plan are looked through too.
+function R.FullName(short, d)
     if type(short) ~= "string" or short:find(" ") then return nil end
     local found
     for _, m in ipairs(ns.Roster.list or {}) do
         if m.name:sub(1, #short + 1) == short .. " " then
             if found then return nil end
             found = m.name
+        end
+    end
+    for name in pairs(d and ns.RaidReport.Plan(d) or {}) do
+        if name ~= found and name:sub(1, #short + 1) == short .. " " and not ns.Roster.IsMember(name) then
+            if found then return nil end
+            found = name
         end
     end
     return found
@@ -407,11 +414,23 @@ function R.Save(id, fields)
     return true, nil, id
 end
 
+-- The event of the raid that is still ahead: without the raid it would be on the "Рейды"
+-- page again by itself. Returns its id and whether the player may delete it.
+function R.OpenEvent(id)
+    local d = R.Get(id)
+    local e = d and d.ev and ns.Events.Get(d.ev)
+    if e and e.kind == "raid" and not ns.Events.IsPast(e) then return d.ev, ns.Events.CanManage(e) end
+end
+
+-- Deletes the raid together with that event.
 function R.Delete(id)
     local d = R.Get(id)
     if not d then return false, Tr["Рейд не найден."] end
     if d.st == "live" or d.st == "pause" then return false, Tr["Сначала завершите рейд."] end
-    return ns.Sync.Delete(R.COLL, id)
+    local ev, may = R.OpenEvent(id)
+    local ok, err = ns.Sync.Delete(R.COLL, id)
+    if ok and ev and may then return ns.Events.Delete(ev) end
+    return ok, err
 end
 
 function R.SetBench(id, name, on)
@@ -514,7 +533,7 @@ local function FixNames(d)
     local changed = false
     local renames = {}
     for name in pairs(d.p) do
-        local full = not ns.Roster.IsMember(name) and R.FullName(name)
+        local full = not ns.Roster.IsMember(name) and R.FullName(name, d)
         if full then renames[name] = full end
     end
     for name, full in pairs(renames) do
@@ -524,7 +543,7 @@ local function FixNames(d)
     end
     for _, list in ipairs({ d.bench, d.ex or {} }) do
         for i = #list, 1, -1 do
-            local full = not ns.Roster.IsMember(list[i]) and R.FullName(list[i])
+            local full = not ns.Roster.IsMember(list[i]) and R.FullName(list[i], d)
             if full then
                 local dup = false
                 for _, n in ipairs(list) do if n == full then dup = true end end

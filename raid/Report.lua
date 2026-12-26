@@ -43,7 +43,7 @@ function Rep.Snapshot(d)
     local n = 0
     for name in pairs(pl) do
         n = n + 1
-        if n > 80 then pl[name] = nil end
+        if n > 80 or #name > 60 then pl[name] = nil end -- else the whole raid would be refused
     end
     return next(pl) and pl or nil
 end
@@ -265,13 +265,14 @@ function Rep.EventAudience(static)
 end
 
 -- aud: the audience with limits; without it the raid's static or the whole guild.
-function Rep.CreateEvent(id, aud)
+-- allies: who else sees it (core/AllyEvents.lua).
+function Rep.CreateEvent(id, aud, allies)
     local d = ns.Raids.Get(id)
     if not d then return false, Tr["Рейд не найден."] end
     if not ns.Raids.CanRun(d) then return false, Tr["Это может только лидер рейда."] end
     if d.ev and ns.Events.Get(d.ev) then return false, Tr["У рейда уже есть событие."] end
     aud = aud or Rep.EventAudience(d.s)
-    local ok, err, ev = ns.Events.Save(nil, { title = d.n, kind = "raid", at = d.ps, note = d.note or "", aud = aud, lead = d.lead })
+    local ok, err, ev = ns.Events.Save(nil, { title = d.n, kind = "raid", at = d.ps, note = d.note or "", aud = aud, lead = d.lead, allies = allies })
     if not ok then return false, err end
     local ok2, err2 = ns.Raids.SetEvent(id, ev)
     if not ok2 then return false, err2 end

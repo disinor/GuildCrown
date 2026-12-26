@@ -5,7 +5,7 @@ local Tr = ns.Tr
 local UI = ns.UI
 local C = UI.C
 local Text = UI.Text
-local E = ns.Events
+local E, X = ns.Events, ns.AllyEvents
 local N = ns.Announce
 
 local LIST_W = 290
@@ -38,6 +38,11 @@ end
 -- List
 ---------------------------------------------------------------------------
 
+-- Events of the allies are in the list as "al:<id>".
+local function AllyId(id)
+    return id and id:match("^al:(.+)$")
+end
+
 local function MakeListRow(row)
     row:RegisterForClicks("LeftButtonUp")
     row.sel = UI.Solid(row, "BACKGROUND", 1, 0.75, 0.3, 0.14, 1)
@@ -63,6 +68,14 @@ end
 local function FillListRow(row, item)
     local d = item.d
     row.sel:SetShown(item.id == view.selected)
+    if item.guild then
+        row.title:SetText(E.KIND_NAMES[d.k] .. ": " .. d.x)
+        row.title:SetTextColor(UI.Unpack(C.gold))
+        local mine = X.AnswerOf(AllyId(item.id), ns.PlayerName())
+        row.mine:SetText(mine and Colored(mine) or "|cff40ff40" .. Tr["союз"] .. "|r")
+        row.sub:SetText(("«%s», %s, %s"):format(item.guild, E.WhenText(d.a), X.CountText(d)))
+        return
+    end
     row.title:SetText(("%s |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t %s"):format(E.KIND_NAMES[d.kind], d.title))
     row.title:SetTextColor(UI.Unpack(item.past and C.dim or C.gold))
     local a = E.AnswerOf(item.id, ns.PlayerName())
@@ -75,18 +88,31 @@ end
 -- Detail
 ---------------------------------------------------------------------------
 
+-- Ours, and among the coming ones those of the allies.
+local function Items()
+    local items = E.List()
+    for _, it in ipairs(X.List()) do
+        local pos = 1
+        while items[pos] and not items[pos].past and (items[pos].d.at or items[pos].d.a) <= it.d.a do pos = pos + 1 end
+        table.insert(items, pos, { id = "al:" .. it.id, d = it.d, guild = it.guild })
+    end
+    return items
+end
+
 local function Selected()
     return view.selected and E.Get(view.selected)
 end
 
 function view.UpdateDetail()
     local d = Selected()
+    local theirs = view.ally:SetEvent(AllyId(view.selected))
     view.detail:SetShown(d ~= nil)
-    view.noSelection:SetShown(d == nil)
+    view.noSelection:SetShown(d == nil and not theirs)
     if not d then return end
     view.title:SetText(d.title)
     view.when:SetText(("%s  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  %s  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  %s"):format(E.KIND_NAMES[d.kind], E.DateText(d.at), E.LeftText(d.at)))
-    view.meta:SetText((Tr["Для: %s  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  создал %s"]):format(ns.Audience.Text(d.aud), d.by))
+    view.meta:SetText((Tr["Для: %s  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  создал %s"]):format(ns.Audience.Text(d.aud)
+        .. (X.Text(d.al) and Tr[" и союзники: "] .. X.Text(d.al) or ""), d.by))
     local lead = E.LeadOf(view.selected)
     if lead or d.kind == "raid" then
         view.meta:SetText(view.meta:GetText() .. "  |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t  "
@@ -201,13 +227,17 @@ local function BuildForm(parent)
     end)
     form.aud:SetPoint("TOPLEFT", x, -184)
 
-    Label(-220, Tr["Уровень"])
-    form.level = UI.LevelLimit(f, x, -220, function() return ns.Audience.FromValue(form.audValue) end, true)
-    Label(-256, Tr["ГС"])
+    Label(-220, Tr["Союзникам"])
+    form.allies = UI.AllyPick(f, w, 26)
+    form.allies:SetPoint("TOPLEFT", x, -220)
 
-    form.leadLabel = Label(-292, Tr["Рейд-лидер"])
+    Label(-256, Tr["Уровень"])
+    form.level = UI.LevelLimit(f, x, -256, function() return ns.Audience.FromValue(form.audValue) end, true)
+    Label(-292, Tr["ГС"])
+
+    form.leadLabel = Label(-328, Tr["Рейд-лидер"])
     form.leadPick = UI.Button(f, w, 26, "", "dark")
-    form.leadPick:SetPoint("TOPLEFT", x, -292)
+    form.leadPick:SetPoint("TOPLEFT", x, -328)
     form.leadPick:SetScript("OnClick", function()
         UI.PickPlayer(E.LeadTitle(form.kindValue), UI.PlayerItems(function(name) return E.CanLead(form.kindValue, name) end),
             function(name) form.SetLead(name) end, form.kindValue ~= "raid" and Tr["Без ответственного"] or nil)
@@ -224,13 +254,13 @@ local function BuildForm(parent)
         form.leadPick:SetLabel(name or (raid and Tr["Выберите рейд-лидера"] or Tr["Не указан (необязательно)"]))
     end
 
-    Label(-328, Tr["Заметка"])
+    Label(-364, Tr["Заметка"])
     form.note = UI.EditBox(f, w, 26, Tr["сбор, требования, что взять с собой..."])
-    form.note:SetPoint("TOPLEFT", x, -328)
+    form.note:SetPoint("TOPLEFT", x, -364)
     form.note:SetMaxLetters(200)
 
     local about = Text(f, 11, C.dim)
-    about:SetPoint("TOPLEFT", 16, -366)
+    about:SetPoint("TOPLEFT", 16, -402)
     about:SetPoint("RIGHT", -16, 0)
     about:SetWordWrap(true)
     about:SetJustifyH("LEFT")
@@ -238,11 +268,11 @@ local function BuildForm(parent)
         .. Tr["до начала — напоминание в центре экрана. Остальных спросит автошёпот (Настройки > Автошёпот)."])
 
     form.status = Text(f, 12, C.red)
-    form.status:SetPoint("TOPLEFT", 16, -406)
+    form.status:SetPoint("TOPLEFT", 16, -442)
     form.status:SetPoint("RIGHT", -16, 0)
 
     form.save = UI.Button(f, 180, 30, Tr["Сохранить"], "green", "check")
-    form.save:SetPoint("TOPLEFT", 16, -428)
+    form.save:SetPoint("TOPLEFT", 16, -464)
     form.cancel = UI.Button(f, 140, 30, Tr["Отмена"], "dark", "close")
     form.cancel:SetPoint("LEFT", form.save, "RIGHT", 8, 0)
     form.cancel:SetScript("OnClick", function() f:Hide() end)
@@ -254,7 +284,7 @@ local function BuildForm(parent)
         end
         local ok, err, id = E.Save(form.id, {
             title = form.title:GetText(), kind = form.kindValue, at = FormTime(),
-            note = form.note:GetText(), aud = aud, lead = form.lead or "",
+            note = form.note:GetText(), aud = aud, lead = form.lead or "", allies = form.allies:Get() or "",
         })
         if not ok then
             form.status:SetText(err or Tr["Не получилось сохранить."])
@@ -294,6 +324,7 @@ function view.OpenForm(id)
     form.audValue = ns.Audience.ToValue(d and d.aud)
     form.aud:SetItems(ns.Audience.Items())
     form.aud:SetValue(form.audValue)
+    form.allies:Set(d and d.al)
     form.level:Set(d and d.aud)
     form.note:SetText(d and d.note or "")
     form.status:SetText("")
@@ -307,8 +338,8 @@ end
 
 function view.Refresh()
     if not view.list then return end
-    local items = E.List()
-    if view.selected and not E.Get(view.selected) then view.selected = nil end
+    local items = Items()
+    if view.selected and not E.Get(view.selected) and not X.Get(AllyId(view.selected)) then view.selected = nil end
     if not view.selected and items[1] then view.selected = items[1].id end
     view.list:SetItems(items)
     view.listEmpty:SetShown(#items == 0)
@@ -346,6 +377,7 @@ ns.Pages.events = {
         local d = CreateFrame("Frame", nil, right)
         d:SetAllPoints()
         view.detail = d
+        view.ally = UI.AllyEvent(right, Done)
 
         view.title = Text(d, 18, C.gold, UI.TITLE_FONT)
         view.title:SetPoint("TOPLEFT", 12, -10)
@@ -416,7 +448,7 @@ ns.Pages.events = {
 }
 
 local function Changed(coll)
-    if coll and coll ~= E.COLL and coll ~= E.SIGNUP and coll ~= E.LEAD and coll ~= ns.Raids.COLL and coll ~= ns.Whisper.LOG then return end
+    if coll and coll ~= E.COLL and coll ~= E.SIGNUP and coll ~= E.LEAD and coll ~= X.COLL and coll ~= X.ANSWERS and coll ~= X.GUESTS and coll ~= ns.Allies.COLL and coll ~= ns.Raids.COLL and coll ~= ns.Whisper.LOG then return end
     if ns.IsPageShown("events") then view.Refresh() end
 end
 ns.Listen("SYNC_CHANGED", Changed)

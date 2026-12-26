@@ -163,6 +163,8 @@ function ns.IsMe(name)
     if not name then return false end
     if name == ns.PlayerName() then return true end
     local first = UnitName("player")
+    -- The surname is known: another one with the same first name is not the player.
+    if ns.Roster and ns.Roster.selfName then return name == first end
     return type(first) == "string" and first ~= ""
         and (name == first or name:sub(1, #first + 1) == first .. " ")
 end

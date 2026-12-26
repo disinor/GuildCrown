@@ -9,6 +9,7 @@
 --        (letters T, H, D)
 --   x  — note,  lv — the author's level,  n — players in the group now ("L")
 --   t  — posted, e — expires
+--   al — the allied guilds who see it too (core/AllyGroups.lua)
 -- A post is shown while it has not expired and its author is online. The
 -- author's own copy removes it when the group is full, when the player joins
 -- a group, after an hour, or at the next login.
@@ -192,7 +193,7 @@ function G.Valid(p)
     for _, k in ipairs({ "lv", "n", "t", "e" }) do
         if p[k] ~= nil and type(p[k]) ~= "number" then return false end
     end
-    return type(p.t) == "number" and type(p.e) == "number"
+    return type(p.t) == "number" and type(p.e) == "number" and ns.AllyEvents.ValidChoice(p.al)
 end
 
 -- openRelay, urgent: whoever logs in later gets the board from anyone (core/Events.lua).
@@ -253,18 +254,22 @@ function G.FitsLevel(p, level)
     return false
 end
 
--- Live posts, newest first: { { name, p }, ... }.
+-- Live posts, newest first: { { name, p, guild }, ... }; guild: of an ally, nil for ours.
 -- filter: { mode = "L"/"S"/nil, kind = "dungeon"/"raid"/"bg"/nil, level = n/nil }
 function G.List(filter)
     filter = filter or {}
-    local list = {}
+    local list, all = {}, ns.AllyGroups.List()
     for name, p in ns.Sync.Each(G.COLL) do
+        if G.IsLive(name, p) then all[#all + 1] = { name = name, p = p } end
+    end
+    for _, item in ipairs(all) do
+        local p = item.p
         local d = G.BY_KEY[p.d]
         local kind = d and d.kind
-        if G.IsLive(name, p) and (not filter.mode or p.m == filter.mode)
+        if (not filter.mode or p.m == filter.mode)
             and (not filter.kind or kind == filter.kind)
             and (not filter.level or G.FitsLevel(p, filter.level)) then
-            list[#list + 1] = { name = name, p = p }
+            list[#list + 1] = item
         end
     end
     table.sort(list, function(a, b)
@@ -293,7 +298,7 @@ local function GroupSize()
     return math.max(1, n)
 end
 
--- fields: m, d — a place key or several ("dm,sfk"), r, x. Returns ok, err.
+-- fields: m, d — a place key or several ("dm,sfk"), r, x, al. Returns ok, err.
 function G.Post(fields)
     if fields.m ~= "L" and fields.m ~= "S" then return false, Tr["Выберите: собираю или ищу группу."] end
     if fields.r == "" then
@@ -311,7 +316,7 @@ function G.Post(fields)
         m = fields.m, d = d:match("^[^,]*"), l = d:find(",", 1, true) and d or nil, r = fields.r, x = x,
         lv = UnitLevel and UnitLevel("player") or nil,
         n = fields.m == "L" and GroupSize() or nil,
-        t = now, e = now + G.TTL,
+        t = now, e = now + G.TTL, al = fields.al,
     }
     if p.m == "L" and p.n >= G.Size(p) then return false, Tr["Группа уже собрана."] end
     return ns.Sync.Put(G.COLL, ns.PlayerName(), p)
@@ -378,10 +383,29 @@ end)
 ---------------------------------------------------------------------------
 
 G.requests = {}   -- to the player's "L" post: [name] = { r = role, at = time, whisper = bool, g = in another group }
+                  -- of a player of an ally also guild, to = name to whisper to, m = level and class, score
 G.sent = {}       -- requests the player sent: [leader] = time
 local sentInGroup = {} -- those sent while in another group: [leader] = { r = role }
 
--- Is guild member `name` in the player's own party or raid?
+G.GUEST_WAITS = 20 * 60 -- whether a player of an ally is still in the game is not known
+
+-- The live post of a player, ours or of an ally: p, and their guild when it is an ally.
+local function Find(name)
+    local p = ns.Sync.Get(G.COLL, name)
+    if G.IsLive(name, p) then return p end
+    if not ns.Roster.IsMember(name) then return ns.AllyGroups.Find(name) end
+end
+G.Find = Find
+
+-- The game may give a unit's first name alone, as ns.Roster.FindUnit knows.
+local function IsUnit(unit, name)
+    local full = GetUnitName and GetUnitName(unit, true) or UnitName(unit)
+    if (issecretvalue and issecretvalue(full)) or type(full) ~= "string" then return false end
+    local short = ns.ShortName(full)
+    return short ~= nil and (short == name or name:sub(1, #short + 1) == short .. " ")
+end
+
+-- Is `name` in the player's own party or raid?
 local function InMyGroup(name)
     if not IsInGroup() then return false end
     if UnitInParty(name) or UnitInRaid(name) then return true end
@@ -390,18 +414,24 @@ local function InMyGroup(name)
         local unit = (raid and "raid" or "party") .. i
         if UnitExists(unit) then
             local m = ns.Roster.FindUnit(unit)
-            if m and m.name == name then return true end
+            if m and m.name == name or not m and not ns.Roster.IsMember(name) and IsUnit(unit, name) then return true end
         end
     end
     return false
 end
 
+local NOT_NOW = Tr["Сейчас сообщение отправить не удалось. Попробуйте позже."]
+
 function G.Want(leader, role)
-    local p = ns.Sync.Get(G.COLL, leader)
-    if not G.IsLive(leader, p) or p.m ~= "L" then return false, Tr["Объявление уже снято."] end
+    local p, guild = Find(leader)
+    if not p or p.m ~= "L" then return false, Tr["Объявление уже снято."] end
     if InMyGroup(leader) then return false, Tr["Вы уже в этой группе."] end
     local grouped = IsInGroup() and true or nil
-    ns.Sync.SendTo(leader, "lfg_want", { r = role, g = grouped })
+    if guild then
+        if not ns.AllyGroups.Want(p.a, role, grouped) then return false, NOT_NOW end
+    else
+        ns.Sync.SendTo(leader, "lfg_want", { r = role, g = grouped })
+    end
     G.sent[leader] = ns.Now()
     sentInGroup[leader] = grouped and { r = role } or nil
     ns.Fire("LFG")
@@ -418,9 +448,9 @@ local function CheckSent()
     end
     for leader, req in pairs(sentInGroup) do
         sentInGroup[leader] = nil
-        local p = ns.Sync.Get(G.COLL, leader)
-        if G.IsLive(leader, p) and p.m == "L" then
-            ns.Sync.SendTo(leader, "lfg_want", { r = req.r })
+        local p, guild = Find(leader)
+        if p and p.m == "L" then
+            if guild then ns.AllyGroups.Want(p.a, req.r) else ns.Sync.SendTo(leader, "lfg_want", { r = req.r }) end
         end
     end
 end
@@ -436,11 +466,12 @@ function G.MakeRoom()
     end
 end
 
-local function Invite(name)
+-- to: the name of a player of an ally.
+local function Invite(name, to)
     G.MakeRoom()
     local m = ns.Roster.Get(name)
     local invite = (C_PartyInfo and C_PartyInfo.InviteUnit) or InviteUnit
-    if not invite or not pcall(invite, m and m.fullName or name) then
+    if not invite or not pcall(invite, m and m.fullName or to or name) then
         return false, Tr["Игра отклонила приглашение."]
     end
     return true
@@ -448,13 +479,14 @@ end
 
 -- "Позвать": invite a player who looks for a group.
 function G.Call(name)
-    local p = ns.Sync.Get(G.COLL, name)
-    if not G.IsLive(name, p) then return false, Tr["Объявление уже снято."] end
+    local p, guild = Find(name)
+    if not p then return false, Tr["Объявление уже снято."] end
     if IsInGroup() and not UnitIsGroupLeader("player") then return false, Tr["Приглашать может лидер группы."] end
-    local ok, err = Invite(name)
+    local ok, err = Invite(name, guild and p.a)
     if not ok then return false, err end
     local mine = G.Mine()
-    ns.Sync.SendTo(name, "lfg_call", { d = mine and mine.d or "" })
+    local where = mine and mine.d or ""
+    if guild then ns.AllyGroups.Call(p.a, where) else ns.Sync.SendTo(name, "lfg_call", { d = where }) end
     return true
 end
 
@@ -464,10 +496,15 @@ function G.Accept(name)
     local req = G.requests[name]
     if req and req.g then
         local mine = G.Mine()
-        ns.Sync.SendTo(name, "lfg_call", { d = mine and mine.d or "", g = true })
+        local where = mine and mine.d or ""
+        if req.guild then
+            if not ns.AllyGroups.Call(req.to, where, true) then return false, NOT_NOW end
+        else
+            ns.Sync.SendTo(name, "lfg_call", { d = where, g = true })
+        end
         return true, nil, true
     end
-    local ok, err = Invite(name)
+    local ok, err = Invite(name, req and req.to)
     if ok then
         G.requests[name] = nil
         ns.Fire("LFG")
@@ -478,7 +515,8 @@ end
 function G.Decline(name)
     local req = G.requests[name]
     G.requests[name] = nil
-    if req and not req.whisper then ns.Sync.SendTo(name, "lfg_no", {}) end
+    if req and req.guild then ns.AllyGroups.Decline(req.to)
+    elseif req and not req.whisper then ns.Sync.SendTo(name, "lfg_no", {}) end
     ns.Fire("LFG")
     return true
 end
@@ -487,29 +525,33 @@ end
 function G.RequestList()
     local list = {}
     for name, req in pairs(G.requests) do
-        if ns.Roster.IsOnline(name) and not InMyGroup(name) then
-            list[#list + 1] = { name = name, r = req.r, at = req.at, whisper = req.whisper, g = req.g }
+        local here = ns.Roster.IsOnline(name) or req.guild and ns.Now() - req.at < G.GUEST_WAITS
+        if here and not InMyGroup(name) then
+            list[#list + 1] = { name = name, r = req.r, at = req.at, whisper = req.whisper, g = req.g,
+                guild = req.guild, m = req.m, score = req.score }
         end
     end
     table.sort(list, function(a, b) return a.at < b.at end)
     return list
 end
 
-local function AddRequest(name, role, whisper, grouped)
+-- guest: of an ally, { guild, to, m, score }.
+local function AddRequest(name, role, whisper, grouped, guest)
     local p = G.Mine()
     if not p or p.m ~= "L" then return false end
     if InMyGroup(name) then return false end
     local old = G.requests[name]
     local fresh = old == nil
     G.requests[name] = { r = role, at = ns.Now(), whisper = whisper, g = grouped or nil }
+    for k, v in pairs(guest or {}) do G.requests[name][k] = v end
     if old and old.g and not grouped then
         ns.Print((Tr["%s теперь без группы — можно пригласить: /gcrown > «Группы»."]):format(name))
         PlaySound(SOUNDKIT and SOUNDKIT.READY_CHECK or 8960)
     end
     if fresh then
-        local m = ns.Roster.Get(name)
+        local m = guest and guest.m or ns.Roster.Get(name)
         ns.Print((Tr["%s%s хочет в группу%s%s. Пригласить: /gcrown > «Группы»."]):format(name,
-            m and (" (" .. m.level .. ")") or "", role and (" — " .. G.ROLE_LOWER[role]) or "",
+            (m and (" (" .. m.level .. ")") or "") .. (guest and " «" .. guest.guild .. "»" or ""), role and (" — " .. G.ROLE_LOWER[role]) or "",
             grouped and Tr[" (сейчас в другой группе)"] or ""))
         PlaySound(SOUNDKIT and SOUNDKIT.READY_CHECK or 8960)
     end
@@ -518,22 +560,25 @@ local function AddRequest(name, role, whisper, grouped)
     return true
 end
 
+G.AddRequest = AddRequest
+
 ns.Sync.OnDirect("lfg_want", function(sender, payload)
     local role = type(payload) == "table" and payload.r
     if role ~= "T" and role ~= "H" and role ~= "D" then role = nil end
     AddRequest(sender, role, false, type(payload) == "table" and payload.g == true)
 end)
 
-ns.Sync.OnDirect("lfg_no", function(sender)
+function G.Refused(sender)
     if G.sent[sender] then
         G.sent[sender] = nil
         sentInGroup[sender] = nil
         ns.Print((Tr["%s не берёт вас в группу в этот раз."]):format(sender))
         ns.Fire("LFG")
     end
-end)
+end
+ns.Sync.OnDirect("lfg_no", G.Refused)
 
-ns.Sync.OnDirect("lfg_call", function(sender, payload)
+function G.Called(sender, payload)
     local d = type(payload) == "table" and G.BY_KEY[payload.d or ""]
     local where = d and (": " .. d.name) or ""
     if type(payload) == "table" and payload.g and IsInGroup() then
@@ -542,7 +587,8 @@ ns.Sync.OnDirect("lfg_call", function(sender, payload)
         return
     end
     ns.Print((Tr["%s зовёт вас в группу%s — примите приглашение."]):format(sender, where))
-end)
+end
+ns.Sync.OnDirect("lfg_call", G.Called)
 
 -- Guild chat line for players without the addon. To "gathering" they answer "+"
 -- in a whisper; who looks for a group is whispered or invited.

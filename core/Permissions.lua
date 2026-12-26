@@ -32,6 +32,7 @@ Perms.LIST = {
     { key = "roles", label = Tr["Назначать роли и время игры"] },
     { key = "officer", label = Tr["Избранные и офицерские заметки"] },
     { key = "info", label = Tr["Информация о гильдии и ссылки"] },
+    { key = "allies", label = Tr["Союзы с гильдиями"] },
 }
 Perms.BIT = {}
 for i, p in ipairs(Perms.LIST) do Perms.BIT[p.key] = 2 ^ (i - 1) end
@@ -46,9 +47,10 @@ local META_PATTERN = "%[GuildCrown@:(%x+)%.(%d+)%]"
 local LEGACY_PATTERN = "%[GuildPilot:(%x*)%]"
 
 -- Before the guild master saves a table: ranks 0 and 1 (usually officers) get
--- everything, the rest nothing.
+-- everything but alliances (they speak for the whole guild, so the guild master gives
+-- that right by hand), the rest nothing.
 local function DefaultMask(rankIndex)
-    return rankIndex <= 1 and ALL or 0
+    return rankIndex == 0 and ALL or rankIndex == 1 and ALL - Perms.BIT.allies or 0
 end
 
 local masks, source, loadedKey = {}, nil, false -- source: "info" | "kept" | nil (defaults)

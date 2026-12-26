@@ -137,7 +137,7 @@ local can = ns.Perms.Can; ns.Perms.Can = function(n, k) return k ~= "officer" an
 ns.Fire("PERMS"); ns.OpenMain("guild"); g.Select(nil); g.Select(M(SP))
 check("no right: no stars, notes, filter", not O.IsFavorite(SP) and not g.list.rows[1].star:IsShown() and not c.own:IsShown() and not c.star:IsShown() and not f.marks:IsShown())
 put(OF, "onote", SP, { n = "x" }, 500); ns.Perms.Can = can; check("no right: not even stored", O.Note(SP) == nil)
-out = {}; ns.Perms.Can = function(n, k) return k ~= "officer" and can(n, k) end; ns.Fire("PERMS"); S.SendHello(); check("no private digest", sent("HELLO")[1].m.pdg == nil)
+out = {}; ns.Perms.Can = function(n, k) return k ~= "officer" and can(n, k) end; ns.Fire("PERMS"); S.SendHello(); local pdg = sent("HELLO")[1].m.pdg; check("no private digest", not pdg or (pdg.onote == nil and pdg.ofav == nil))
 out = {}; ns.Perms.Can = can; ns.Fire("PERMS"); RunTimers(); check("right given: asks at once", sent("HELLO")[1] and sent("HELLO")[1].m.pdg)
 
 local G = ns.Groups

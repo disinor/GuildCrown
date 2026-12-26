@@ -1,5 +1,6 @@
 -- Rights that come late, own questions of an author, level and gear score limits of a raid sign-up.
 local ns = dofile((arg[0]:match("^(.*/)") or "./") .. "run2.lua")
+SETTLED(ns)
 local Ser = LibStub("AceSerializer-3.0")
 local GM, VET, RY, NT = "Гм Фамилия", "Ветеран Третий", "Рядовой", "Новичок Тест"
 local R = {

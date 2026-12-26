@@ -15,6 +15,9 @@ local SOURCES = {
     { key = "statics", text = Tr["Сборов статика без ответа: %d"], count = function() return #ns.Statics.UnansweredCalls() end },
     { key = "statics", text = Tr["Заявок в ваши статики: %d"], count = function() return ns.Statics.WaitingApps() end },
     { key = "events", text = Tr["Событий без ответа: %d"], count = function() return #ns.Events.Unanswered() end },
+    { key = "allies", go = true, text = Tr["Предложений союза: %d"], count = function() return ns.Allies.ICan() and ns.Allies.Incoming() or 0 end },
+    { key = "allies", go = true, text = Tr["Вас просят быть послом: %d"], count = function() return ns.Allies.EnvoyQuestion() and 1 or 0 end },
+    { key = "recruit", go = true, text = Tr["Заявок в гильдию: %d"], count = function() return ns.Applications.NewCount() end },
     { key = "polls", text = Tr["Опросов без ответа: %d"], count = function() return #ns.Polls.Unanswered() end },
 }
 

@@ -34,6 +34,7 @@ local MENU = {
     { key = "groups", glyph = "search", label = Tr["Группы"] },
     { key = "polls", glyph = "poll", label = Tr["Опросы"] },
     { key = "events", glyph = "calendar", label = Tr["События"] },
+    { key = "allies", glyph = "star", label = Tr["Союзы"] },
     { key = "recruit", glyph = "person_add", label = Tr["Набор"] },
     { key = "stats", glyph = "chart", label = Tr["Статистика"] },
     { key = "settings", glyph = "gear", label = Tr["Настройки"] },
@@ -156,7 +157,7 @@ end
 
 local function MenuButton(parent, info)
     local b = CreateFrame("Button", nil, parent)
-    b:SetSize(SIDEBAR_W - 12, 36)
+    b:SetSize(SIDEBAR_W - 12, 34)
     local sel = b:CreateTexture(nil, "BACKGROUND")
     sel:SetAllPoints()
     Gradient(sel, "HORIZONTAL", 0.62, 0.08, 0.04, 0.85, 0.30, 0.04, 0.02, 0.15)
@@ -191,6 +192,7 @@ local function MenuButton(parent, info)
         badge.text:SetText(n > 99 and "99+" or tostring(n))
         badge:SetWidth(math.max(20, (badge.text:GetStringWidth() or 8) + 10))
     end
+    function b:SetText(label) text:SetText(label) end
     function b:SetSelected(on)
         sel:SetShown(on)
         bar:SetShown(on)
@@ -260,6 +262,23 @@ end
 function ns.SetArtOn(on)
     if GuildCrownDB then GuildCrownDB.noArt, GuildCrownDB.pageArt = nil, on or nil end
     UI.SetArt(ns.ArtOn() and ART[UnitFactionGroup("player")] or nil)
+end
+
+-- Without a guild only the search for one and the settings make sense.
+local GUILDLESS = { allies = Tr["Поиск гильдии"], settings = Tr["Настройки"] }
+local MENU_TOP, MENU_STEP = 200 - TITLE_H + 4 - 22, 35
+local function LayoutMenu()
+    local y = -MENU_TOP
+    for _, info in ipairs(MENU) do
+        local b, shown = menuButtons[info.key], IsInGuild() or GUILDLESS[info.key] ~= nil
+        b:SetShown(shown)
+        b:SetText(not IsInGuild() and GUILDLESS[info.key] or info.label)
+        if shown then
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", 6, y)
+            y = y - MENU_STEP
+        end
+    end
 end
 
 local function BuildMain()
@@ -349,6 +368,8 @@ local function BuildMain()
         bug:SetScript("OnClick", ns.BugReport.Open)
         main.bug = bug
     end
+    main.sync = ns.SyncStatus.Build(titleBar)
+    main.sync:SetPoint("RIGHT", main.bug or ann, "LEFT", -14, 0)
 
     -- Sidebar
     local sidebar = CreateFrame("Frame", nil, inner)
@@ -383,13 +404,12 @@ local function BuildMain()
     BuildBanner(inner, titleBar:GetFrameLevel() + 5)
     ApplyEmblem()
 
-    local menuTop = 200 - TITLE_H + 4 - 22
-    for i, info in ipairs(MENU) do
+    for _, info in ipairs(MENU) do
         local b = MenuButton(sidebar, info)
-        b:SetPoint("TOPLEFT", 6, -menuTop - (i - 1) * 38)
         menuButtons[info.key] = b
         b:SetBadge(badges[info.key])
     end
+    LayoutMenu()
 
     -- Page frames (content is built the first time a page opens)
     local contentW = WIDTH - 2 * INSET - SIDEBAR_W - 2 * PAD
@@ -423,6 +443,7 @@ local function Refreshed()
     if main and main:IsShown() then
         UpdateTitle()
         ApplyEmblem()
+        LayoutMenu()
     end
 end
 ns.Listen("ROSTER", Refreshed)
@@ -436,9 +457,12 @@ end
 
 function ns.OpenMain(key)
     if not main then BuildMain() end
+    LayoutMenu()
     main:Show()
+    if not IsInGuild() and not GUILDLESS[key or currentPage or ""] then key = "allies" end
     SelectPage(key or currentPage or "home")
     ns.ScheduleForm.Ask()
+    ns.Allies.AskConsent()
 end
 
 function ns.ToggleMain()
@@ -500,6 +524,12 @@ function ns.SlashCommand(input)
     end
     if cmd == "scene" then
         ns.SceneCommand()
+        return true
+    end
+    if cmd == "realm" then
+        local R, A = ns.Realm, ns.Allies
+        ns.Print((Tr["канал %s: %s, гильдий в каталоге: %d, за нашу гильдию говорит: %s"]):format(R.ChannelName() or "?", R.State(), #R.Guilds(),
+            IsInGuild() and A.Speaker() or Tr["никто"]))
         return true
     end
     if cmd == "bug" then

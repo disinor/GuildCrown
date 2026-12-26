@@ -88,10 +88,12 @@ local function Str(v, max, empty)
     return type(v) == "string" and (empty or v ~= "") and #v <= max * 2
 end
 
+-- `al`: the allies who see the event (core/AllyEvents.lua): nil, "all" or guild keys.
 function E.Valid(d)
     if type(d) ~= "table" or not Str(d.title, 60) or not E.KIND_NAMES[d.kind] then return false end
     if d.note ~= nil and not Str(d.note, 200, true) then return false end
     if d.c ~= nil and type(d.c) ~= "number" then return false end
+    if not ns.AllyEvents.ValidChoice(d.al) then return false end
     if not ns.Audience.Valid(d.aud) or type(d.by) ~= "string" then return false end
     return type(d.at) == "number" and type(d.t) == "number"
 end
@@ -214,7 +216,8 @@ end
 
 -- counts { Y, L, M, N, none }, and the members of the audience with their answers.
 -- Whoever has answered stays in the list, also when the limits (level, gear
--- score) no longer fit them.
+-- score) no longer fit them. After them the players of allied guilds who have signed up
+-- (core/AllyEvents.lua): { name, r, guild, score, m = a stand-in for the roster's record }.
 function E.Signups(id, d)
     local n = { Y = 0, L = 0, M = 0, N = 0, none = 0 }
     local list = {}
@@ -223,6 +226,12 @@ function E.Signups(id, d)
         if a or ns.Audience.Includes(d.aud, m.name) then
             n[a or "none"] = n[a or "none"] + 1
             list[#list + 1] = { name = m.name, m = m, r = a }
+        end
+    end
+    if d.al then
+        for _, item in ipairs(ns.AllyEvents.Guests(id, d)) do
+            n[item.r] = n[item.r] + 1
+            list[#list + 1] = item
         end
     end
     local order = { Y = 1, L = 2, M = 3, N = 4 }
@@ -322,6 +331,18 @@ function E.CatchUp(id)
     ns.Sync.SendGuild("su_ask", { e = id, h = SignupHash(E.SignupIds(id)) })
 end
 
+-- For the auto-whisper: has the guild been asked about the answers lately, with time for
+-- them to come? Asks when it has not.
+local FRESH_FOR, FRESH_WAIT = 10 * 60, 20
+function E.AnswersFresh(id)
+    local age = askedAt[id] and ns.Now() - askedAt[id]
+    if not age or age >= FRESH_FOR then
+        E.CatchUp(id)
+        return false
+    end
+    return age >= FRESH_WAIT
+end
+
 ns.Sync.OnDirect("su_ask", function(sender, p)
     if type(p) ~= "table" or type(p.e) ~= "string" then return end
     local id, key = p.e, p.e .. "\n" .. sender
@@ -363,7 +384,7 @@ local function Trim(text, limit)
     return text:sub(1, cut)
 end
 
--- fields: title, kind, at, note, aud, lead. id = nil creates. Returns ok, err, id.
+-- fields: title, kind, at, note, aud, lead, allies ("" for nobody; nil keeps the old). id = nil creates. Returns ok, err, id.
 -- lead: a name, "" for nobody; nil keeps the old one, a new raid gets the player.
 function E.Save(id, fields)
     local old = id and E.Get(id)
@@ -382,7 +403,10 @@ function E.Save(id, fields)
         if lead == "" then return false, Tr["Выберите рейд-лидера."] end
         if not E.CanLead("raid", lead) then return false, lead .. Tr[" не может проводить рейды: нет права."] end
     end
+    local allies = fields.allies
+    if allies == nil then allies = old and old.al or "" end
     local d = {
+        al = allies ~= "" and allies or nil,
         title = title, kind = fields.kind, at = fields.at, note = Trim(fields.note, 200),
         aud = ns.Audience.Copy(fields.aud), by = old and old.by or ns.PlayerName(), t = old and old.t or ns.Now(),
         c = old and old.c or nil,
@@ -515,9 +539,13 @@ function E.CheckReminders()
     if not ns.Roster.loaded then return end
     local me, now = ns.PlayerName(), ns.Now()
     local done = Reminded()
+    local items = ns.AllyEvents.Promised()
     for _, item in ipairs(E.List()) do
+        if ns.Audience.Includes(item.d.aud, me) and E.AnswerOf(item.id, me) ~= "N" then items[#items + 1] = item end
+    end
+    for _, item in ipairs(items) do
         local d = item.d
-        if d.at > now and ns.Audience.Includes(d.aud, me) and E.AnswerOf(item.id, me) ~= "N" then
+        if d.at > now then
             for i, before in ipairs(E.REMINDERS) do
                 local key = item.id .. "@" .. before
                 local nextBefore = E.REMINDERS[i + 1] or 0
@@ -562,6 +590,9 @@ ns.Whisper.AddSource("event", {
     By = function(key)
         local d = E.Get(key:match("^event|(.+)$") or "")
         return d and d.by
+    end,
+    Fresh = function(key)
+        return E.AnswersFresh(key:match("^event|(.+)$"))
     end,
     Answer = function(key, name, index)
         local id = key:match("^event|(.+)$")

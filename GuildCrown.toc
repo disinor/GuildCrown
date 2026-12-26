@@ -3,7 +3,7 @@
 ## Notes-ruRU: Управление гильдией: состав, права по рангам, набор игроков. Команда /gcrown.
 ## Notes: Guild management: roster, rank rights, recruiting. Open with /gcrown.
 ## IconTexture: Interface\AddOns\GuildCrown\icon
-## Version: 1.49.0
+## Version: 1.50.0
 ## X-Curse-Project-ID: 1891808
 ## LoadSavedVariablesFirst: 1
 ## SavedVariables: GuildCrownSync
@@ -50,6 +50,7 @@ core\Polls.lua
 core\Events.lua
 core\Announce.lua
 core\Messages.lua
+core\GuildChat.lua
 core\Stats.lua
 core\Playtime.lua
 core\Visits.lua
@@ -60,6 +61,12 @@ core\Spec.lua
 core\AutoInspect.lua
 core\Updates.lua
 core\ApiProbe.lua
+core\Realm.lua
+core\Allies.lua
+core\AllyEvents.lua
+core\AllyGroups.lua
+core\AllyChat.lua
+core\Applications.lua
 raid\Session.lua
 raid\Attendance.lua
 raid\History.lua
@@ -89,20 +96,25 @@ ui\ScheduleForm.lua
 ui\Glossary.lua
 ui\BugReport.lua
 ui\News.lua
+ui\SyncStatus.lua
 ui\MainWindow.lua
 ui\PageHome.lua
 ui\GuildProfessions.lua
 ui\GuildInfoTab.lua
 ui\PageGuild.lua
+ui\GuildChat.lua
 ui\PageMessages.lua
 ui\PageAnnounce.lua
+ui\ApplicationList.lua
 ui\PageRecruit.lua
 ui\PageStatics.lua
+ui\AllyEvents.lua
 ui\PageGroups.lua
 ui\PagePolls.lua
 ui\PlayerPick.lua
 ui\SignupList.lua
 ui\PageEvents.lua
+ui\PageAllies.lua
 ui\Notices.lua
 ui\Alerts.lua
 ui\GroupAlerts.lua

@@ -1,5 +1,6 @@
 local H = (arg[0]:match("^(.*/)") or "./")
 local ns = dofile(H .. "run2.lua")
+SETTLED(ns)
 local Ser = LibStub("AceSerializer-3.0")
 local R = {
   {"Гм Фамилия-Realm","Глава",0,60,"Воин","Оргриммар","","",true,0,"WARRIOR",0,0,false,false,0,"Player-1-GM"},

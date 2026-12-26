@@ -386,7 +386,7 @@ ns.Whisper.AddSource("poll", {
                             -- a new key per round, or the journal says "already asked"
                             key = "poll|" .. id .. (d.r and ("|%x"):format(d.r) or ""), to = m.name, by = d.by,
                             label = Tr["Опрос: "] .. Short(d.q, 30),
-                            text = Tr["Опрос: "] .. d.q, options = d.o,
+                            text = Tr["Опрос: "] .. d.q, options = d.o, multi = d.multi,
                         }
                     end
                 end
@@ -398,11 +398,28 @@ ns.Whisper.AddSource("poll", {
         local d = P.Get(key:match("^poll|([^|]+)") or "")
         return d and d.by
     end,
-    Answer = function(key, name, index)
+    Multi = function(key)
+        local d = P.Get(key:match("^poll|([^|]+)") or "")
+        return d ~= nil and d.multi == true
+    end,
+    Answer = function(key, name, index, all, again)
         local id = key:match("^poll|([^|]+)")
         local d = id and P.Get(id)
         if not d or not d.o[index] then return false end
-        if not P.Vote(id, name, { index }) then return false end
-        return true, d.o[index]
+        local choices = { index }
+        if d.multi and all then
+            -- "2" and then "1": both. Several digits in one message are the whole answer.
+            local chosen = {}
+            for _, i in ipairs(all) do chosen[i] = true end
+            if again and #all == 1 then
+                for _, i in ipairs(P.VoteOf(id, name) or {}) do chosen[i] = true end
+            end
+            choices = {}
+            for i = 1, #d.o do if chosen[i] then choices[#choices + 1] = i end end
+        end
+        if not P.Vote(id, name, choices) then return false end
+        local names = {}
+        for _, i in ipairs(choices) do names[#names + 1] = d.o[i] end
+        return true, table.concat(names, ", ")
     end,
 })

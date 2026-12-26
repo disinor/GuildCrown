@@ -2,6 +2,7 @@
 local H = (arg[0]:match("^(.*/)") or "./")
 local CLOCK = 1000
 local ns = dofile(H .. "run2.lua")
+SETTLED(ns)
 _G.GetTime = function() return CLOCK end
 local Ser = LibStub("AceSerializer-3.0")
 ERRORS = ERRORS or 0

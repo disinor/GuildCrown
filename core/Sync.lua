@@ -211,6 +211,11 @@ end
 local AddFilter = (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter) or ChatFrame_AddMessageEventFilter
 if AddFilter then AddFilter("CHAT_MSG_SYSTEM", HideNotFound) end
 
+-- Heard outside the guild's sync (core/Realm.lua): the player is in the game again.
+function Sync.Heard(name)
+    gone[ns.ShortName(name) or name] = nil
+end
+
 function Wire.Gone(target)
     return gone[ns.ShortName(target) or target]
 end
@@ -619,10 +624,14 @@ local function Introduce(msg)
     return msg
 end
 
+local helloAt, firstHelloAt -- when this copy last greeted the guild, and first
+
 -- fresh: this copy has just loaded and knows nobody, so everyone must answer.
 -- skip: who took our last greeting and then fell silent.
 function Sync.SendHello(fresh, skip)
     if not IsInGuild() or not GuildStore() then return end
+    helloAt = ns.Now()
+    firstHelloAt = firstHelloAt or helloAt
     local private = Collections(true)
     Send(Introduce({ t = "HELLO", dg = Digest(Collections(false)), pdg = next(private) and Digest(private) or nil,
         new = fresh == true or nil, skip = skip }), "GUILD")
@@ -654,6 +663,62 @@ end
 local ASK_QUIET, ASK_LIMIT = 60, 180
 local asked               -- { of = name, at = when }, until the first records come
 local askRetries = 0
+
+-- Is this copy up to date after login? Until then it does not know what was answered
+-- while it was away, and must not ask players about it (core/Whisper.lua).
+local HELLO_SETTLE = 30    -- nobody has offered a manifest by then: there is nothing new
+local SETTLE_MAX = 15 * 60 -- the exchange fails again and again: do not wait forever
+local awaited, awaitedCount, awaitedOf, awaitedAt = {}, 0, nil, 0 -- [coll \n id] = coll: asked for, not here yet
+local awaitedOfColl = {}   -- [coll] = { total, left }, for showing it
+
+local function Await(sender, want)
+    awaited, awaitedCount, awaitedOf, awaitedAt, awaitedOfColl = {}, 0, sender, ns.Now(), {}
+    for coll, ids in pairs(want) do
+        awaitedOfColl[coll] = { total = #ids, left = #ids }
+        for _, id in ipairs(ids) do
+            awaited[coll .. "\n" .. id] = coll
+            awaitedCount = awaitedCount + 1
+        end
+    end
+end
+
+local function Arrived(coll, id)
+    local key = tostring(coll) .. "\n" .. tostring(id)
+    if awaited[key] then
+        local n = awaitedOfColl[awaited[key]]
+        n.left = n.left - 1
+        awaited[key] = nil
+        awaitedCount = awaitedCount - 1
+    end
+end
+
+-- A record the other copy no longer has never comes: silence ends the wait.
+local function Awaiting()
+    return awaitedCount > 0 and ns.Now() - math.max(awaitedAt, Wire.HeardAt(awaitedOf)) < ASK_LIMIT
+end
+
+function Sync.Settled()
+    if not firstHelloAt then return false end
+    local now = ns.Now()
+    if now - firstHelloAt >= SETTLE_MAX then return true end
+    if now - helloAt < HELLO_SETTLE or taken or asked then return false end
+    return not Awaiting()
+end
+
+-- What is being loaded now, for the window; nil when nothing is:
+--   "search"          after login: looking for a copy that has something new
+--   "list", name      that copy sends the list of its records
+--   "records", name, { [coll] = { total, left } }, total, left
+function Sync.Loading()
+    if not IsInGuild() then return nil end
+    if taken then return "list", taken.by end
+    if Awaiting() then
+        local total = 0
+        for _, n in pairs(awaitedOfColl) do total = total + n.total end
+        return "records", awaitedOf, awaitedOfColl, total, awaitedCount
+    end
+    if not firstHelloAt or ns.Now() - firstHelloAt < HELLO_SETTLE then return "search" end
+end
 
 local function WatchAsked(mine)
     C_Timer.After(20, function()
@@ -776,6 +841,7 @@ function handlers.MANIFEST(msg, sender)
         Send({ t = "REQ", r = want }, "WHISPER", sender)
         if not private then
             asked = { of = sender, at = now }
+            Await(sender, want)
             WatchAsked(asked)
         end
     end
@@ -804,7 +870,10 @@ function handlers.RECS(msg, sender)
     if asked and asked.of == sender then asked, askRetries = nil, 0 end
     local got = 0
     for _, item in ipairs(msg.recs) do
-        if type(item) == "table" and Accept(item.c, item.i, item.r, sender) then got = got + 1 end
+        if type(item) == "table" then
+            Arrived(item.c, item.i)
+            if Accept(item.c, item.i, item.r, sender) then got = got + 1 end
+        end
     end
     if Sync.lastSync and Sync.lastSync.with == sender then
         Sync.lastSync.got = (Sync.lastSync.got or 0) + got

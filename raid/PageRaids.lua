@@ -61,6 +61,14 @@ local function EventRaid(id)
         by = e.by, lead = ns.Events.LeadOf(ev), note = e.note, ev = ev, p = {}, bench = {}, k = {} }
 end
 
+-- A raid of an allied guild (field ally): its id in the list is "al:<id>".
+local function AllyRaid(id)
+    local xid = type(id) == "string" and id:match("^al:(.+)$")
+    local d, guild = ns.AllyEvents.Get(xid)
+    if not d or d.k ~= "raid" then return nil end
+    return { ally = xid, guild = guild, n = d.x, m = R.MapForName(d.x), z = "", st = "plan", ps = d.a, pe = d.a }
+end
+
 -- A raid record, or a raid that is only an event so far (field event).
 local function Find(id)
     return R.Get(id) or EventRaid(id)
@@ -72,9 +80,13 @@ local function Items()
     for _, d in ns.Sync.Each(R.COLL) do
         if d.ev then linked[d.ev] = true end
     end
+    local more = {}
     for _, it in ipairs(ns.Events.List()) do
-        local id = "ev:" .. it.id
-        local d = not linked[it.id] and EventRaid(id)
+        if not linked[it.id] then more[#more + 1] = "ev:" .. it.id end
+    end
+    for _, it in ipairs(ns.AllyEvents.List("raid")) do more[#more + 1] = "al:" .. it.id end
+    for _, id in ipairs(more) do
+        local d = EventRaid(id) or AllyRaid(id)
         if d then
             local pos = 1
             while items[pos] and (items[pos].d.st == "live" or items[pos].d.st == "pause"
@@ -97,6 +109,10 @@ local function FillListRow(row, item)
     row.sub:SetText(("%s  %s"):format(WhenText(d.t0 or d.ps), ns.Data.PlaceName(d.z or "")))
     row.state:SetText(R.STATUS[d.st])
     row.state:SetTextColor(UI.Unpack(STATUS_COLOR[d.st]))
+    if d.ally then
+        row.sub:SetText(WhenText(d.ps) .. "  «" .. d.guild .. "»")
+        row.state:SetText("|cff40ff40" .. Tr["союз"] .. "|r")
+    end
     local tactics = ns.BossesView.FirstOf(d.m) ~= nil
     row.tactics:SetShown(tactics)
     row.sub:SetPoint("RIGHT", tactics and -82 or -6, 0)
@@ -296,7 +312,8 @@ local function UpdateButtons(id, d)
         start = can and st == "plan", pause = can and st == "live", resume = can and st == "pause",
         finish = can and (st == "live" or st == "pause"), cancel = can and st == "plan",
         edit = can and (st == "plan" or st == "live" or st == "pause"),
-        delete = can and (st == "done" or st == "cancel"),
+        delete = d and d.event and ns.Events.CanManage(ns.Events.Get(d.ev))
+            or can and (st == "plan" or st == "done" or st == "cancel"),
         export = st == "done",
         chat = st == "done" and can,
         event = can and st == "plan" and not (d.ev and ns.Events.Get(d.ev)) and ns.Events.CanCreate(),
@@ -344,14 +361,19 @@ local function UpdateDetail()
     local d = id and Find(id)
     if view.award:IsShown() and (view.award.id ~= id or not d or ns.EPGP.RaidAwarded(id)) then view.award:Hide() end
     view.detailBody:SetShown(d ~= nil)
-    view.detailEmpty:SetShown(d == nil)
+    local theirs = AllyRaid(id)
+    view.ally:SetEvent(theirs and theirs.ally)
+    view.detailEmpty:SetShown(d == nil and not theirs)
     UpdateButtons(id, d)
     if not d then return end
     view.title:SetText(d.n)
     local st = d.s and ns.Statics.Get(d.s)
     view.sub:SetText((Tr["%s%s  |  лидер: %s"]):format(d.z ~= "" and ns.Data.PlaceName(d.z) or Tr["Рейд не выбран"],
         st and (Tr["  |  статик «"] .. st.name .. "»") or "", d.lead or ""))
+    local allies = d.ev and ns.Events.Get(d.ev)
+    allies = allies and ns.AllyEvents.Text(allies.al)
     if d.event then view.sub:SetText(Tr["Из событий  |  создал: "] .. d.by .. Tr["  |  лидер: "] .. (d.lead or Tr["не назначен"])) end
+    if allies then view.sub:SetText(view.sub:GetText() .. Tr["  |  союзники: "] .. allies) end
     local change = (d.st == "plan" or d.st == "live" or d.st == "pause")
     if d.event then change = ns.Events.CanSetLead(d.ev) else change = change and R.CanSetLead(d) end
     view.setLead:SetShown(change)
@@ -411,7 +433,7 @@ function view.Refresh()
     -- Somebody has taken the event's raid: its record takes the place of the event.
     local ev = view.selected and view.selected:match("^ev:(.+)$")
     view.selected = ev and R.OfEvent(ev) or view.selected
-    if view.selected and not Find(view.selected) then view.selected = nil end
+    if view.selected and not Find(view.selected) and not AllyRaid(view.selected) then view.selected = nil end
     if not view.selected and items[1] then view.selected = items[1].id end
     view.list:SetItems(items)
     view.listEmpty:SetShown(#items == 0)
@@ -474,9 +496,19 @@ local NEW_LIMITS = { lo = 60 }
 -- Level and gear score belong to the sign-up: without one there is nothing to limit.
 local function UpdateLimits(load)
     local d = FormEvent()
+    if load then
+        -- A new sign-up is for the raid's static, until something else is chosen.
+        form.audValue = ns.Audience.ToValue(d and d.aud
+            or ns.RaidReport.EventAudience(form.staticValue ~= "" and form.staticValue or nil))
+        form.aud:SetItems(ns.Audience.Items())
+        form.aud:SetValue(form.audValue)
+        form.allies:Set(d and d.al)
+    end
     if load then form.level:Set(d and d.aud or form.eventValue == "new" and NEW_LIMITS or nil) else form.level:Update() end
     local on = d ~= nil or form.eventValue == "new"
     form.level:SetShown(on)
+    form.aud:SetShown(on)
+    form.allies:SetShown(on)
     for _, t in ipairs(form.limitLabels) do t:SetShown(on) end
 end
 
@@ -505,6 +537,10 @@ local function BuildForm(parent)
                 form.mapValue = map
                 form.map:SetValue(map)
             end
+        end
+        if form.eventValue == "new" then
+            form.audValue = ns.Audience.ToValue(ns.RaidReport.EventAudience(st and v or nil))
+            form.aud:SetValue(form.audValue)
         end
         UpdateLimits()
     end)
@@ -553,17 +589,22 @@ local function BuildForm(parent)
     UI.Tooltip(form.event, Tr["Запись"], Tr["Событие, на которое игроки отмечаются «Буду / Опоздаю / Не уверен / Не смогу». "]
         .. Tr["По ответам и составу статика после рейда видно, кто обещал и не пришёл."])
 
-    form.limitLabels = { Label(-304, Tr["Уровень"]), Label(-340, Tr["ГС"]) }
-    form.level = UI.LevelLimit(f, x, -304, function()
-        local d = FormEvent()
-        if not d then return ns.RaidReport.EventAudience(form.staticValue ~= "" and form.staticValue or nil) end
-        local aud = ns.Audience.Copy(d.aud)
-        aud.lo, aud.hi, aud.gs = nil, nil, nil
+    form.limitLabels = { Label(-304, Tr["Кому"]), Label(-340, Tr["Союзникам"]), Label(-376, Tr["Уровень"]), Label(-412, Tr["ГС"]) }
+    form.aud = UI.Dropdown(f, w, 26, function(v)
+        form.audValue = v
+        form.level:Update()
+    end)
+    form.aud:SetPoint("TOPLEFT", x, -304)
+    form.allies = UI.AllyPick(f, w, 26)
+    form.allies:SetPoint("TOPLEFT", x, -340)
+    form.level = UI.LevelLimit(f, x, -376, function()
+        local d, aud = FormEvent(), ns.Audience.FromValue(form.audValue)
+        aud.c = d and d.aud.c
         return aud
     end, true)
 
     local about = Text(f, 11, C.dim)
-    about:SetPoint("TOPLEFT", 16, -378)
+    about:SetPoint("TOPLEFT", 16, -450)
     about:SetPoint("RIGHT", -16, 0)
     about:SetWordWrap(true)
     about:SetJustifyH("LEFT")
@@ -571,10 +612,10 @@ local function BuildForm(parent)
         .. Tr["группе, и убитых боссов. Запас статика попадёт в резерв рейда."])
 
     form.status = Text(f, 12, C.red)
-    form.status:SetPoint("TOPLEFT", 16, -422)
+    form.status:SetPoint("TOPLEFT", 16, -486)
     form.status:SetPoint("RIGHT", -16, 0)
     form.save = UI.Button(f, 180, 30, Tr["Сохранить"], "green", "check")
-    form.save:SetPoint("TOPLEFT", 16, -446)
+    form.save:SetPoint("TOPLEFT", 16, -506)
     form.cancel = UI.Button(f, 140, 30, Tr["Отмена"], "dark", "close")
     form.cancel:SetPoint("LEFT", form.save, "RIGHT", 8, 0)
     form.cancel:SetScript("OnClick", function() f:Hide() end)
@@ -601,7 +642,7 @@ local function BuildForm(parent)
             return
         end
         if newEvent then
-            local eok, eerr = ns.RaidReport.CreateEvent(id, aud)
+            local eok, eerr = ns.RaidReport.CreateEvent(id, aud, form.allies:Get())
             if not eok then
                 f:Hide()
                 view.selected = id
@@ -609,9 +650,11 @@ local function BuildForm(parent)
                 return
             end
         end
-        if linked and (aud.lo ~= linked.aud.lo or aud.hi ~= linked.aud.hi or aud.gs ~= linked.aud.gs) then
+        local Same, Choice = ns.Audience.ToValue, ns.AllyEvents.Choice
+        if linked and (aud.lo ~= linked.aud.lo or aud.hi ~= linked.aud.hi or aud.gs ~= linked.aud.gs
+            or Same(aud) ~= Same(linked.aud) or Choice(form.allies:Get()) ~= Choice(linked.al)) then
             local eok, eerr = ns.Events.Save(form.eventValue, { title = linked.title, kind = linked.kind,
-                at = linked.at, note = linked.note, aud = aud })
+                at = linked.at, note = linked.note, aud = aud, allies = form.allies:Get() or "" })
             if not eok then
                 form.status:SetText(eerr or Tr["Не получилось сохранить."])
                 return
@@ -825,6 +868,7 @@ local function BuildSessions(page)
         local body = CreateFrame("Frame", nil, d)
         body:SetAllPoints()
         view.detailBody = body
+        view.ally = UI.AllyEvent(d, Done)
         view.title = Text(body, 18, C.gold, UI.TITLE_FONT)
         view.title:SetPoint("TOPLEFT", 12, -10)
         view.title:SetPoint("RIGHT", -12, 0)
@@ -904,11 +948,23 @@ local function BuildSessions(page)
             end)
         end)
         ActionButton("event", 150, Tr["Открыть запись"], "gold", "calendar", function()
-            Done(Tr["Создано событие: игроки могут записаться на странице «События»."], ns.RaidReport.CreateEvent(view.selected))
+            view.OpenForm(view.selected) -- for whom the sign-up is, is chosen there
+            form.eventValue = "new"
+            form.event:SetValue("new")
+            UpdateLimits(true)
         end)
         ActionButton("delete", 110, Tr["Удалить"], "danger", "trash", function()
-            UI.Confirm(Tr["Удалить рейд из истории у всех? Это не отменить."], Tr["Удалить"],
-                function() Done(Tr["Рейд удалён."], R.Delete(view.selected)) end)
+            local id = view.selected
+            local rd = id and Find(id)
+            if not rd then return end
+            local ev, may = R.OpenEvent(id)
+            if rd.event then ev, may = rd.ev, true end
+            UI.Confirm(ev and may and Tr["Удалить рейд, его событие и записи игроков у всех? Это не отменить."]
+                or Tr["Удалить рейд из истории у всех? Это не отменить."], Tr["Удалить"], function()
+                local text = ev and not may and Tr["Рейд удалён, но его событие осталось: удалить его может автор или глава гильдии."]
+                    or Tr["Рейд удалён."]
+                if rd.event then Done(text, ns.Events.Delete(ev)) else Done(text, R.Delete(id)) end
+            end)
         end)
 
         view.bosses = Text(body, 12, C.text)
@@ -1063,7 +1119,8 @@ ns.Pages.raids = {
 local function Changed(coll)
     if coll and coll ~= R.COLL and coll ~= ns.Statics.COLL and coll ~= ns.Attendance.CFG
         and coll ~= ns.EPGP.LEDGER and coll ~= ns.EPGP.ALTS and coll ~= ns.Events.COLL
-        and coll ~= ns.Events.SIGNUP and coll ~= ns.Events.LEAD and coll ~= ns.Statics.RSVP and coll ~= ns.GS.COLL then return end
+        and coll ~= ns.Events.SIGNUP and coll ~= ns.Events.LEAD
+        and coll ~= ns.AllyEvents.COLL and coll ~= ns.AllyEvents.ANSWERS and coll ~= ns.AllyEvents.GUESTS and coll ~= ns.Allies.COLL and coll ~= ns.Statics.RSVP and coll ~= ns.GS.COLL then return end
     if not ns.IsPageShown("raids") or not view.subs then return end
     if view.tab == "sessions" or not view.tab then
         view.Refresh()

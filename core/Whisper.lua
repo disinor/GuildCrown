@@ -213,7 +213,11 @@ end
 -- src.Pending() -> list of { key, to, label, text, options = { "...", ... } }:
 --   every question that should be answered now (answered ones left out);
 --   by — whose question it is (may be missing); src.By(key) tells the same;
--- src.Answer(key, to, index) -> ok, answerText  (index 1..#options)
+-- src.Fresh(key) -> bool, optional: have the answers been checked with the guild just
+--   now? If not, it asks the guild, and the whisper waits;
+-- src.Answer(key, to, index, list, again) -> ok, answerText  (index 1..#options). For a
+--   question with several answers (item.multi, src.Multi(key)) list has all of them, and
+--   again means that the player has answered already and sends one more.
 function W.AddSource(kind, src)
     W.sources[kind] = src
 end
@@ -271,6 +275,7 @@ W.REPLIES = {
     saved = Tr["Спасибо! Записал: %s."],
     closed = Tr["Спасибо! Этот вопрос уже закрыт."],
     range = Tr["Ответьте одной цифрой от 1 до %d (0 — больше не писать)."],
+    several = Tr["Ответьте только цифрами от 1 до %d, можно несколько: 1 3 (0 — больше не писать)."],
     out = Tr["Хорошо, больше не буду писать. Передумаете — напишите мне «+»."],
     back = Tr["Хорошо, снова буду присылать вопросы гильдии."],
 }
@@ -279,7 +284,7 @@ function W.Compose(item)
     local head = ("[%s] %s"):format(ns.GuildName() or Tr["Гильдия"], item.text)
     local opts = {}
     for i, o in ipairs(item.options) do opts[#opts + 1] = i .. " - " .. o end -- a dash would take 3 bytes
-    local tail = Tr["Ответьте цифрой: "] .. table.concat(opts, ", ") .. Tr[". 0 - больше не писать."]
+    local tail = (item.multi and Tr["Ответьте цифрами, можно несколько: "] or Tr["Ответьте цифрой: "]) .. table.concat(opts, ", ") .. Tr[". 0 - больше не писать."]
     local one = head .. " " .. tail
     if #one <= MAX_BYTES then return { one } end
     return { Cut(head, MAX_BYTES), Cut(tail, MAX_BYTES) }
@@ -386,14 +391,21 @@ local function MySender()
     end
 end
 
--- Sends the next question this copy has to send. One per call.
+-- Another copy may have an answer this one has missed.
+local function Fresh(item)
+    local src = SourceOf(item.key)
+    return not (src and src.Fresh) or src.Fresh(item.key)
+end
+
+-- Sends the next question this copy has to send. One per call. Nothing goes until the
+-- answers given while this copy was away have come.
 function W.Tick()
-    if W.paused or not ns.Roster.loaded then return end
+    if W.paused or not ns.Roster.loaded or not ns.Sync.Settled() then return end
     local mine = MySender()
     local now = ns.Now()
     local pending = AllPending()
     for _, item in ipairs(pending) do
-        if mine(item) and Ready(item, pending, now) then
+        if mine(item) and Ready(item, pending, now) and Fresh(item) then
             W.Ask(item)
             return
         end
@@ -408,7 +420,9 @@ function W.Queue()
     local mine = MySender()
     for _, item in ipairs(pending) do
         local ok, why = Ready(item, pending, now)
-        if ok then
+        if ok and not ns.Sync.Settled() then
+            why = Tr["сверяем ответы с гильдией"]
+        elseif ok then
             local me, sender = mine(item)
             if not me then why = sender and (Tr["отправит %s"]):format(sender) or Tr["некому отправить"] end
         end
@@ -468,6 +482,53 @@ local function ReadDigit(msg, n)
     return found, false
 end
 
+-- All the options in a reply to a question with several answers: "1 3", "1, 3", "13", "1 и 3".
+-- Returns the list, plain (nothing but digits); nil when there is none, or when other words
+-- stand between the digits ("не 1, а 2", "1 или 2"): what is meant is not clear then.
+-- "i" small and capital, "da", as bytes: words of players, not ours to translate.
+local JOINS = { ["\208\184"] = true, ["\208\152"] = true, ["\208\180\208\176"] = true, ["and"] = true }
+local NOT = "^[%s,]*\208[\189\157]\208\181%s*%d" -- "ne 1, 2"
+local function ReadDigits(msg, n)
+    local list, have = {}, {}
+    local function Add(digit)
+        if digit >= 1 and digit <= n and not have[digit] then
+            have[digit] = true
+            list[#list + 1] = digit
+        end
+    end
+    local plain = msg:find("^[%d%s,;%.%+/&]+$") ~= nil
+    if plain then
+        for digit in msg:gmatch("%d") do
+            if tonumber(digit) < 1 or tonumber(digit) > n then return nil end
+            Add(tonumber(digit))
+        end
+    else
+        local s = msg:gsub("|c.-|r", " "):gsub("|H.-|h.-|h", " "):gsub("{.-}", " "):gsub("%d+[:%.]%d+", " ")
+        local from
+        for at, num in s:gmatch("()(%d+)") do
+            local before = s:sub(math.max(1, at - 2), at - 1)
+            if #num == 1 and not (before:find("%a$") or before:find("^[\208\209][\128-\191]$")) then
+                if from and #list > 0 then
+                    local between = s:sub(from, at - 1):gsub("[%s,;%.%+/&]+", " "):gsub("^ ", ""):gsub(" $", "")
+                    if between ~= "" and not JOINS[between] then return nil end
+                end
+                Add(tonumber(num))
+                from = at + 1
+            end
+        end
+        if #list > 1 and s:find(NOT) then return nil end
+    end
+    table.sort(list)
+    if #list > 0 then return list, plain end
+end
+
+-- After the answer the player may think again: digits alone still count for this long.
+local AGAIN_FOR = 10 * 60
+local function MayAnswerAgain(log, msg)
+    local h = log.k and log.h and log.h[log.k]
+    return h ~= nil and h[1] > 0 and ns.Now() - h[2] <= AGAIN_FOR and msg:find("^%d[%d%s,;%.%+/&!%)]*$") ~= nil
+end
+
 -- Handles a whisper; true when it was an answer to our question. The second value:
 -- the whisper had other words too, so it must stay in the chat.
 local function Process(text, sender, guid)
@@ -492,10 +553,17 @@ local function Process(text, sender, guid)
         return true
     end
 
-    if last and not log.open then return false end
+    local again = last and not log.open
+    if again and not MayAnswerAgain(log, msg) then return false end
+    local src = SourceOf(q.k)
     local digit, plain, several = ReadDigit(msg, q.n or 9)
+    local list
+    if src and src.Multi and src.Multi(q.k) and digit ~= 0 then
+        local all, only = ReadDigits(msg, q.n or 9)
+        if all then list, digit, plain, several = all, all[1], only, nil end
+    end
     if several then
-        Reply(name, W.REPLIES.range:format(q.n or 9))
+        Reply(name, (src and src.Multi and src.Multi(q.k) and W.REPLIES.several or W.REPLIES.range):format(q.n or 9))
         return true, true
     end
     if not digit then return false end
@@ -515,12 +583,11 @@ local function Process(text, sender, guid)
         return true
     end
     asked[name] = nil
-    local src = SourceOf(q.k)
     local ok, answer
-    if src then ok, answer = src.Answer(q.k, name, digit) end
+    if src then ok, answer = src.Answer(q.k, name, digit, list, again) end
     if last then d.open = nil end
     if ok then
-        if last then d.a = answer end
+        if last then d.a = answer and Cut(answer, 60) end -- longer would not be saved
         d.h[q.k] = { digit, ns.Now() }
         Reply(name, W.REPLIES.saved:format(answer or digit))
         ns.Print((Tr["%s ответил шёпотом: %s — %s."]):format(name, q.q or Tr["вопрос"], answer or digit))

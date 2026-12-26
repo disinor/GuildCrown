@@ -124,11 +124,13 @@ end
 
 local function FillRow(row, e)
     local p, m = e.p, ns.Roster.Get(e.name)
+    if e.guild then m = { classFile = e.p.c, level = e.p.lv, online = true } end
     row.tag:SetText(MODE_TAGS[p.m])
     row.tag:SetTextColor(UI.Unpack(MODE_COLORS[p.m]))
     row.where:SetText(G.BY_KEY[p.d] and G.DungeonText(p) or (p.x ~= "" and p.x or Tr["Другое"]))
     local color = UI.MemberColor(m, C.text)
     local parts = { ("|c%s%s|r %s"):format(UI.Hex(color), e.name, p.lv or (m and m.level) or "") }
+    if e.guild then parts[1] = parts[1] .. " |cff40ff40«" .. e.guild .. "»|r" end
     if p.m == "L" then
         parts[#parts + 1] = ("%d/%d"):format(p.n or 1, G.Size(p))
         parts[#parts + 1] = Tr["нужны: "] .. G.RolesText(p.r)
@@ -176,6 +178,7 @@ local function LoadForm()
     view.form.roles = {}
     for _, r in ipairs(G.ROLES) do view.form.roles[r] = p.r:find(r, 1, true) ~= nil end
     view.note:SetText(p.x or "")
+    view.allies:Set(p.al)
 end
 
 local function UpdateForm()
@@ -191,6 +194,7 @@ local function UpdateForm()
     UpdatePlaceText()
     view.rolesLabel:SetText(f.m == "L" and Tr["Нужны:"] or Tr["Могу:"])
     for _, r in ipairs(G.ROLES) do view.roleChecks[r]:SetChecked(f.roles[r]) end
+    view.allies:Set(view.allies:Get()) -- the allies may have changed
     local p = G.Mine()
     view.post:SetLabel(p and Tr["Обновить"] or Tr["Разместить"])
     view.remove:SetActive(p ~= nil)
@@ -200,7 +204,7 @@ local function UpdateForm()
     local may = ns.Announce.CanSend()
     view.announce:SetShown(may)
     view.announce:SetActive(p ~= nil)
-    view.status:SetPoint("TOPLEFT", 12, may and -296 or -264)
+    view.status:SetPoint("TOPLEFT", 12, may and -326 or -294)
     local status
     if view.message then
         status = view.message
@@ -233,6 +237,8 @@ local function MakeReqRow(row)
             or (Tr["Приглашение отправлено: "] .. name .. "."))
     end)
     UI.Tooltip(row.yes, Tr["Пригласить в группу"])
+    UI.Tooltip(row, function(self) return self.item and self.item.guild and self.item.name end,
+        function(self) return self.item.guild and self.name:GetText() end)
     row.no = UI.Button(row, 26, 22, nil, "dark", "close")
     row.no:SetPoint("RIGHT", -4, 0)
     row.no:SetScript("OnClick", function()
@@ -242,9 +248,9 @@ local function MakeReqRow(row)
 end
 
 local function FillReqRow(row, e)
-    local m = ns.Roster.Get(e.name)
+    local m = e.m or ns.Roster.Get(e.name)
     local color = UI.MemberColor(m, C.text)
-    row.name:SetText(("|c%s%s|r |cffa39780%s%s%s|r"):format(UI.Hex(color), e.name, m and m.level or "",
+    row.name:SetText(("|c%s%s|r |cffa39780%s%s%s|r"):format(UI.Hex(color), e.name, (m and m.level or "") .. (e.guild and " «" .. e.guild .. "»" .. (e.score > 0 and Tr[", ГС "] .. e.score or "") or ""),
         e.r and (" |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t " .. G.ROLE_LOWER[e.r]) or "", e.g and Tr[" |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t в группе"] or e.whisper and Tr[" |TInterface\\AddOns\\GuildCrown\\media\\dot:6:6:0:0:64:64:0:64:0:64:163:151:128|t «+» в шёпот"] or ""))
 end
 
@@ -356,19 +362,23 @@ local function BuildMine(page, x, w, h)
     view.note:SetPoint("TOPLEFT", 12, -166)
     view.note:SetMaxLetters(80)
 
+    view.allies = UI.AllyPick(p, iw, 24, Tr["Союзники увидят объявление на своей доске, смогут попроситься в группу или позвать вас."])
+    view.allies:SetPoint("TOPLEFT", 12, -196)
+    view.allies:Set(nil)
+
     local bw = math.floor((iw - 8) / 2)
     view.post = UI.Button(p, bw, 26, Tr["Разместить"], "gold", "check", C.gold)
-    view.post:SetPoint("TOPLEFT", 12, -198)
+    view.post:SetPoint("TOPLEFT", 12, -228)
     view.post:SetScript("OnClick", function()
         view.note:ClearFocus()
         local f = view.form
-        Done(Tr["Объявление размещено."], G.Post({ m = f.m, d = FormPlaces(), r = FormRoles(), x = view.note:GetText() }))
+        Done(Tr["Объявление размещено."], G.Post({ m = f.m, d = FormPlaces(), r = FormRoles(), x = view.note:GetText(), al = view.allies:Get() }))
     end)
     view.remove = UI.Button(p, bw, 26, Tr["Снять"], "dark", "trash")
     view.remove:SetPoint("LEFT", view.post, "RIGHT", 8, 0)
     view.remove:SetScript("OnClick", function() Done(Tr["Объявление снято."], G.Remove()) end)
     view.chat = UI.Button(p, bw, 26, Tr["В чат гильдии"], "dark", "megaphone", C.gold)
-    view.chat:SetPoint("TOPLEFT", 12, -230)
+    view.chat:SetPoint("TOPLEFT", 12, -260)
     view.chat:SetScript("OnClick", function() Done(Tr["Написал в чат гильдии."], G.AnnounceToGuild()) end)
     UI.Tooltip(view.chat, Tr["В чат гильдии"], function()
         local mine = G.Mine()
@@ -380,7 +390,7 @@ local function BuildMine(page, x, w, h)
     view.extend:SetScript("OnClick", function() Done(Tr["Объявление продлено на час."], G.Extend()) end)
 
     view.announce = UI.Button(p, iw, 26, Tr["Объявить"], "dark", "megaphone", C.gold)
-    view.announce:SetPoint("TOPLEFT", 12, -262)
+    view.announce:SetPoint("TOPLEFT", 12, -292)
     view.announce:SetScript("OnClick", function()
         local draft = G.AnnounceDraft()
         if draft then ns.OpenAnnounceForm(nil, draft) else Result(false, Tr["Сначала разместите объявление."]) end
@@ -388,20 +398,20 @@ local function BuildMine(page, x, w, h)
     UI.Tooltip(view.announce, Tr["Объявить"], Tr["Откроет «Объявления» с заполненной формой: текст, категория, уровень. Проверьте и нажмите «Отправить»."])
 
     view.status = Text(p, 12, C.dim)
-    view.status:SetPoint("TOPLEFT", 12, -296)
+    view.status:SetPoint("TOPLEFT", 12, -326)
     view.status:SetPoint("RIGHT", -12, 0)
     view.status:SetWordWrap(true)
     view.status:SetJustifyH("LEFT")
 
-    UI.Separator(p, -338, 8, 8)
+    UI.Separator(p, -368, 8, 8)
     local reqTitle = Text(p, 15, C.gold, UI.TITLE_FONT)
-    reqTitle:SetPoint("TOPLEFT", 12, -346)
+    reqTitle:SetPoint("TOPLEFT", 12, -376)
     reqTitle:SetText(Tr["Запросы в группу"])
-    local rows = math.max(2, math.floor((h - 372 - 8) / REQ_H))
+    local rows = math.max(2, math.floor((h - 402 - 8) / REQ_H))
     view.reqList = UI.ScrollList(p, rows, REQ_H, MakeReqRow, FillReqRow)
-    view.reqList:SetPoint("TOPLEFT", 6, -370)
+    view.reqList:SetPoint("TOPLEFT", 6, -400)
     view.reqList:SetPoint("RIGHT", -6, 0)
-    view.reqEmpty = UI.EmptyText(p, "", -374)
+    view.reqEmpty = UI.EmptyText(p, "", -404)
 end
 
 ns.Pages.groups = {

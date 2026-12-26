@@ -35,7 +35,7 @@ local function SuitsMe(name, p)
     return p.m == "L" and not ns.IsMe(name) and G.FitsLevel(p, G.MyLevel())
 end
 
--- Groups being gathered for the player's level by others, newest first: { { name, p }, ... }
+-- Groups being gathered for the player's level by others, allies too, newest first: { { name, p, guild }, ... }
 function A.List()
     local list = {}
     for _, item in ipairs(G.List({ mode = "L" })) do
@@ -63,7 +63,7 @@ local function Next()
         if toast then toast:Hide() end
         return
     end
-    toast.title:SetText((Tr["%s собирает группу"]):format(item.name))
+    toast.title:SetText((Tr["%s собирает группу"]):format(item.name .. (item.guild and " «" .. item.guild .. "»" or "")))
     toast.text:SetText(A.Text(item.p))
     toast.age = 0
     toast:SetAlpha(1)
@@ -113,10 +113,10 @@ end
 
 function A.Frame() return toast end -- for tests
 
-local function Tell(name, p)
+local function Tell(name, p, guild)
     if A.Mode() == "off" or (InCombatLockdown and InCombatLockdown()) or #queue >= QUEUE_MAX then return end
     if not toast then Build() end
-    queue[#queue + 1] = { name = name, p = p }
+    queue[#queue + 1] = { name = name, p = p, guild = guild }
     if not toast:IsShown() then Next() end
 end
 
@@ -127,13 +127,18 @@ end
 local told = {} -- [name] = when a post of this player was last told
 
 ns.Listen("SYNC_CHANGED", function(coll, name)
-    if coll ~= G.COLL then return end
-    local p = ns.Sync.Get(G.COLL, name)
+    local p, guild
+    if coll == G.COLL then
+        p = ns.Sync.Get(G.COLL, name)
+    elseif coll == ns.AllyGroups.COLL and name then
+        name = name:match("|(.+)$")
+        p, guild = ns.AllyGroups.Find(name)
+    end
     local now = ns.Now()
     if not p or not SuitsMe(name, p) or now > p.e or (p.n or 1) >= G.Size(p) then return end
     if now - p.t > FRESH or now - (told[name] or 0) < SAME_AUTHOR then return end
     told[name] = now
-    Tell(name, p)
+    Tell(name, p, guild)
 end)
 
 function A.Update()
