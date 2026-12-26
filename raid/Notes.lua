@@ -155,6 +155,8 @@ local function IsGroupLead(sender)
     return false
 end
 
+N.IsGroupLead = IsGroupLead
+
 function N.Receive(msg, sender)
     sender = ns.ShortName(sender)
     if type(msg) ~= "table" or msg.t ~= "N" or not sender or ns.IsMe(sender) then return end

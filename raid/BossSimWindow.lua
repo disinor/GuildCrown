@@ -514,6 +514,33 @@ local function DrawBadges(sim)
     for i = n + 1, #win.badges do win.badges[i]:Hide() end
 end
 
+-- Ground markers of this boss (raid/Markers.lua): the sign on its place, the word under it while
+-- the places are being looked at.
+local function DrawMarkers(sim, Say)
+    local n = 0
+    for _, row in ipairs(ns.Markers.list[win.id] or {}) do
+        for k = 3, #row do
+            local m = row[k]
+            local x, y = Project(m[2], m[3], 0)
+            if x and not sim.summary then
+                n = n + 1
+                local f = win.flags[n]
+                if not f then
+                    f = win.over:CreateTexture(nil, "BORDER")
+                    win.flags[n] = f
+                end
+                f:SetTexture(ns.Markers.Icon(m[1]))
+                f:SetSize(24, 24)
+                f:ClearAllPoints()
+                f:SetPoint("CENTER", win.view, "BOTTOMLEFT", x, y)
+                f:Show()
+                if W.marking then Say(ns.Markers.Short(win.id, row), ns.Markers.COLOR[m[1]], m[2], m[3]) end
+            end
+        end
+    end
+    for i = n + 1, #win.flags do win.flags[i]:Hide() end
+end
+
 -- Small dark plates: names of the enemies and short advices, each at its place.
 local function Plate(i)
     local p = win.plates[i]
@@ -533,9 +560,10 @@ end
 
 local function DrawPlates(sim)
     local n, stack = 0, {}
-    local function Add(text, c, u, x, y, z)
+    local function Add(text, c, u, x, y, z, lift)
         local px, py = Project(x, y, z)
         if not px then return end
+        py = py + (lift or 0)
         n = n + 1
         local p = Plate(n)
         p.text:SetText(text)
@@ -569,6 +597,7 @@ local function DrawPlates(sim)
         local c = note.hit and HIT or C.gold
         if u then Add(note.text, c, u, Over(u)) elseif note.x then Add(note.text, c, nil, note.x, note.y, 1) end
     end
+    DrawMarkers(sim, function(text, c, x, y) Add(text, c, nil, x, y, 0, -24) end)
     for i = n + 1, #win.plates do win.plates[i]:Hide() end
 end
 
@@ -688,6 +717,7 @@ end
 
 local function Play(on)
     W.playing = on
+    if on then W.marking = nil end
     if not on then Voice.Stop() end
     win.play.text:SetText(on and Tr["Пауза"] or Tr["Пуск"])
 end
@@ -888,7 +918,7 @@ local function Build()
     win.over:SetAllPoints()
     win.over:SetFrameLevel(view:GetFrameLevel() + 7)
     win.quads, win.marks, win.tiles, win.bars, win.used = {}, {}, {}, {}, 0
-    win.spots, win.badges, win.plates, win.steps = {}, {}, {}, {}
+    win.spots, win.badges, win.plates, win.steps, win.flags = {}, {}, {}, {}, {}
     -- the 3D view is turned with the mouse
     win.over:EnableMouse(true)
     win.over:EnableMouseWheel(true)
@@ -980,7 +1010,14 @@ local function Build()
     win.clock = Text(win, 12, C.dim)
     win.clock:SetPoint("BOTTOMRIGHT", -14, 18)
     win.hint = Text(win, 12, C.dim)
-    win.hint:SetPoint("LEFT", win.voice, "RIGHT", 12, 0)
+    win.flag = UI.Button(win, 90, 26, Tr["Метки"], "dark")
+    win.flag:SetPoint("LEFT", win.voice, "RIGHT", 6, 0)
+    win.flag:SetScript("OnClick", function()
+        W.marking = not W.marking
+        Play(not W.marking)
+        Update()
+    end)
+    UI.Tooltip(win.flag, Tr["Метки на полу"], Tr["Остановить бой и подписать, где какая метка."])
 
     BuildLegend()
     win:SetScript("OnUpdate", function(_, dt)
@@ -1038,6 +1075,10 @@ function W.Open(id, name)
     win.sim = Sim.New(g.sim)
     win.title:SetText((Tr["Симуляция боя: %s"]):format(name or ""))
     win.id, win.spoken = id, nil
+    local marked = ns.Markers.list[id] ~= nil
+    win.flag:SetShown(marked)
+    win.hint:ClearAllPoints()
+    win.hint:SetPoint("LEFT", marked and win.flag or win.voice, "RIGHT", 12, 0)
     win.name, W.eye, W.free, win.meShown = name, nil, nil, nil
     local class = UnitClass and select(2, UnitClass("player"))
     win.me = PLACE[class or ""] or "r1"
@@ -1058,5 +1099,14 @@ function W.Open(id, name)
     end
     Play(true)
     VoiceText()
+    return true
+end
+
+-- The arena with the ground markers, standing still.
+function W.ShowMarkers(id, name)
+    if not W.Open(id, name) then return false end
+    Play(false)
+    W.marking = true
+    Update()
     return true
 end

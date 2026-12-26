@@ -282,6 +282,13 @@ G.list[1084] = {
 }
 
 -- The boss of an encounter: name and raid from the client tables.
+-- The client names some fights after an event, players know the boss: his name is shown instead,
+-- everywhere the names of ns.Data.Raids go.
+G.WHO = { [3341] = Tr["Анара Холодный Ветер"], [3342] = Tr["Старейшина Миндерел"], [3485] = Tr["Равус и Дарлисса"] }
+for _, raid in pairs(ns.Data.Raids or {}) do
+    for _, e in ipairs(raid[4]) do e[2] = G.WHO[e[1]] or e[2] end
+end
+
 function G.Bosses()
     local list = {}
     local maps = {}

@@ -1,18 +1,23 @@
--- GuildCrown: short warnings during a boss fight, only by what really happens. The client hides
+-- GuildCrown: short warnings during a boss fight, by what really happens (two by time, see at). The client hides
 -- from addons which spell a boss casts and which debuffs lie on you, but not all of it:
 --  1. that a boss started, ended or lost a cast is known, and how long it lasts tells which one it
 --     is. ns.BossCalls holds a rule for every such spell; the row stands on the screen and a
 --     woman's voice says it;
 --  2. for debuffs on yourself (a pool under you, a mark on you) the game plays a given sound by
---     itself (C_UnitAuras.AddAuraSound). The addon is not told, so there is a voice but no row.
+--     itself (C_UnitAuras.AddAuraSound). The addon is not told, so there is a voice but no row;
+--     the game also writes the name of the debuff for us, in red and without a window (see Red).
 --
 -- A rule: start - any cast; runs=s - still casts after s seconds; done={a,b} - a cast of that length
 -- succeeded; chan - a channel began; ends=s - a channel ended that lasted s or more; over=s - a
 -- channel ended and none began for s seconds; adds=n - n new enemies out of combat at once;
--- charm - one of ours turned into an enemy; emote - the boss's emote; aura={ids} - see 2.
+-- charm - one of ours turned into an enemy; emote - the boss's emote; aura={ids} - see 2;
+-- at=s, every=s - by time: first s seconds after the pull, then again and again. Only for what cannot be
+-- seen and comes on a steady cycle; may stand beside another sign, gap keeps the two from doubling.
+-- raid - the leader or an assistant writes it in the raid chat too (see TellRaid; marks=n does as well).
 -- Conditions: lvl (-1, a boss, when not said), power (0 mana, 1 rage), bare - has no target now,
 -- blank - had none 0.4 s after the start, fresh - this one has not channelled yet, after=n - soon
 -- after call n, gap - seconds before it may come again, who - see ForMe; aim - shows at whom.
+-- marks=n - the cast puts a debuff on n players: the row names them (see Look); stay - seconds of the row.
 
 local _, ns = ...
 local Tr = ns.Tr
@@ -38,7 +43,7 @@ function A.IsOn() return not (GuildCrownDB and GuildCrownDB.noBossAlerts) end
 function A.SetOn(on)
     GuildCrownDB = type(GuildCrownDB) == "table" and GuildCrownDB or {}
     GuildCrownDB.noBossAlerts = not on or nil
-    if on then A.Sample() else A.Stop() end
+    if on then A.Sample() else A.Stop() A.RedOff() end
     A.Auras()
 end
 
@@ -92,6 +97,11 @@ local function Build()
         r.text:SetPoint("RIGHT", -130, 0)
         r.text:SetJustifyH("LEFT")
         r.text:SetWordWrap(false)
+        r.names = Text(r, 15, C.gold) -- the marked, under the text
+        r.names:SetPoint("BOTTOMLEFT", 48, 4)
+        r.names:SetPoint("RIGHT", -10, 0)
+        r.names:SetJustifyH("LEFT")
+        r.names:SetWordWrap(false)
         -- over the row, and only the game knows if it is seen: "it flies at you"
         r.me = CreateFrame("Frame", nil, r)
         r.me:SetAllPoints()
@@ -136,18 +146,188 @@ local function Watched(u)
     return type(u) == "string" and (u == "target" or u == "focus" or u:find("^nameplate%d") or u:find("^boss%d")) and Hostile(u)
 end
 
+local function Note(...)
+    local log = fight.log
+    if #log < 400 then log[#log + 1] = ("%.1f "):format(GetTime() - fight.began) .. strjoin(" ", ...) end
+end
+
+----------------------------------------------------------------------------
+-- Who got the mark. What a debuff is stays hidden, but not that a player has a new one: the marks
+-- of one cast land together, in the frame it ends. So near the end of a cast the numbers of all
+-- debuffs are compared from frame to frame. A lone debuff of our own (Weakened Soul) in between
+-- is left out, as the marked are the largest group.
+----------------------------------------------------------------------------
+local LOOK, AFTER = 1.5, 1 -- from this second of a cast, and as long after its end
+
+local function Look()
+    local get = C_UnitAuras and C_UnitAuras.GetUnitAuraInstanceIDs
+    if not get or fight.blind then return end
+    local t, raid, all = GetTime(), IsInRaid(), GetNumGroupMembers()
+    local old = fight.harms and t - fight.harms.at < 0.5 and fight.harms or nil
+    local new, came, me = { at = t }, {}, false
+    local ok, err = pcall(function()
+        for i = 0, raid and all or all - 1 do
+            local u = i == 0 and "player" or (raid and "raid" or "party") .. i
+            local had, has, fresh = old and old[u], {}, false
+            for _, id in ipairs(get(u, "HARMFUL") or {}) do
+                has[id] = true
+                if had and not had[id] then fresh = true end
+            end
+            new[u] = has
+            if fresh then
+                if i == 0 then me = true end
+                if i > 0 or not raid then came[#came + 1] = u end -- in a raid you are among raid1-40 too
+            end
+        end
+    end)
+    if not ok then -- the client does not let us: no names, the call itself stays
+        fight.blind = true
+        Note("marks", "blind", tostring(err))
+        return
+    end
+    fight.harms = new
+    if came[1] then
+        table.insert(fight.came, { at = t, units = came, me = me })
+        if #fight.came > 20 then table.remove(fight.came, 1) end
+    end
+end
+
+-- The marked of one call, once they are known.
+local function Marked(s)
+    local all, most, units, me = 0, nil, {}, false
+    for _, b in ipairs(fight.came) do
+        if b.at >= s.at - 0.1 and b.at <= s.at + AFTER then
+            all = all + #b.units
+            if not most or #b.units > #most.units then most = b end
+            for _, u in ipairs(b.units) do units[#units + 1] = u end
+            me = me or b.me
+        end
+    end
+    if not most then return end
+    if all > s.call.marks then units, me = most.units, most.me end
+    if #units > s.call.marks then units, me = {}, false end -- something else hit them all
+    if s.units and #s.units == #units and s.units[1] == units[1] and s.me == me then return end
+    s.units, s.me, s.redraw = units, me, true
+end
+
+-- The same spell has a call of its own for the marked one, which the game says by itself.
+local function Own(s)
+    for n, c in ipairs(fight.calls) do
+        if c.aura and c[1] == s.call[1] then return n end
+    end
+end
+
+local function Names(units)
+    local list = {}
+    for _, u in ipairs(units) do
+        local _, class = UnitClass(u)
+        local c = UI.ClassColor(Open(class))
+        list[#list + 1] = ("|c%s%s|r"):format(UI.Hex(c), (UnitName(u))) -- a hidden name may still be shown
+    end
+    return table.concat(list, ", ")
+end
+
+----------------------------------------------------------------------------
+-- For the whole raid: a line in the raid chat, and an icon over each of the marked. Only the leader
+-- and the assistants who switched it on. Addon messages do not pass in a raid, so who writes is
+-- settled without them: the leader at once, every assistant a little later in the order of the raid,
+-- and whoever sees the line in the chat by then keeps silent. The client may refuse both to addons in
+-- a fight: what was refused is not tried again until switched on anew, and it is said after the fight.
+----------------------------------------------------------------------------
+local ICONS = { 3, 7, 1 } -- the signs of the ground markers at the edge (raid/Markers.lua)
+
+function A.TellsRaid() return GuildCrownDB ~= nil and GuildCrownDB.marksToRaid == true end
+function A.SetTellsRaid(on)
+    GuildCrownDB = type(GuildCrownDB) == "table" and GuildCrownDB or {}
+    GuildCrownDB.marksToRaid = on or nil
+    GuildCrownDB.marksRefused = nil
+end
+
+local function Ask(what, fn, ...)
+    local no = GuildCrownDB.marksRefused or {}
+    if no[what] then return false end
+    local ok = ns.TryCall(fn, ...)
+    Note("raid", what, ok and "sent" or "refused")
+    if not ok then
+        no[what] = true
+        GuildCrownDB.marksRefused = no
+        fight.refused = true
+    end
+    return ok
+end
+
+local TURN, TURNS = 0.8, 4 -- seconds for the line to come back, and how many try at all
+
+-- 0 for the leader, 1, 2.. for the assistants; nil for the others.
+local function Turn()
+    if UnitIsGroupLeader("player") then return 0 end
+    if not IsInRaid() or not UnitIsGroupAssistant("player") then return nil end
+    local n = 0
+    for i = 1, GetNumGroupMembers() do
+        local u = "raid" .. i
+        if UnitIsGroupAssistant(u) and not UnitIsGroupLeader(u) then
+            n = n + 1
+            if Open(UnitIsUnit(u, "player")) then return n < TURNS and n or nil end
+        end
+    end
+end
+
+-- A line in the chat of the group: is it one of ours? A hidden one counts for what is shown now.
+local function Heard(text)
+    local t = GetTime()
+    if issecretvalue and issecretvalue(text) then fight.heardAny = t return end
+    for n, c in ipairs(fight.calls) do
+        if (c.marks or c.raid) and type(text) == "string" and text:sub(1, #c[2]) == c[2] then fight.heard[n] = t end
+    end
+end
+
+local function TellRaid(s)
+    if fight.sample or not A.TellsRaid() or not IsInGroup() then return true end
+    local turn, t = Turn(), GetTime()
+    if not turn then return true end
+    if t - s.at < 0.3 + turn * TURN then return false end -- not yet
+    if fight.heard[s.n] and t - fight.heard[s.n] < 10 or fight.heardAny and fight.heardAny >= s.at then
+        Note("raid", "chat", "other")
+        return true
+    end
+    local raid, list = IsInRaid(), {}
+    for i, u in ipairs(s.units or {}) do
+        local icon, name = ICONS[i], Open((UnitName(u)))
+        local put = icon and Ask("icons", SetRaidTarget, u, icon)
+        if put then
+            s.iconed = s.iconed or {}
+            table.insert(s.iconed, u)
+        end
+        if name then list[#list + 1] = (put and "{rt" .. icon .. "} " or "") .. name end
+    end
+    local text = s.call[2]
+    if list[1] then text = text .. ": " .. table.concat(list, ", ") end
+    Ask("chat", (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage, text, raid and "RAID" or "PARTY")
+    return true
+end
+
+local function Unmark(s)
+    for _, u in ipairs(s.iconed or {}) do Ask("icons", SetRaidTarget, u, 0) end
+    s.iconed = nil
+end
+
 ----------------------------------------------------------------------------
 -- The rows
 ----------------------------------------------------------------------------
 local function Row(i, s)
     local r, call = win.rows[i], s.call
-    if r.shows == s then return end
-    r.shows = s
+    if r.shows == s and not s.redraw then return end
+    r.shows, s.redraw = s, nil
     local _, icon = ns.BossGuides.Spell(call[1])
     r.icon:SetTexture(icon)
     r.text:SetText(call[2])
     r.aim:SetText("")
+    r.names:SetText("")
     r.me:Hide()
+    local named = s.units and s.units[1] and pcall(function() r.names:SetText(Names(s.units)) end)
+    r.text:ClearAllPoints()
+    r.text:SetPoint("LEFT", 48, named and 9 or 0)
+    r.text:SetPoint("RIGHT", call.marks and -10 or -130, named and 9 or 0)
     if s.unit then -- the name and "is it me" are hidden from us, but they may be shown
         pcall(function() r.aim:SetText((UnitName(s.unit))) end)
         pcall(function()
@@ -158,11 +338,6 @@ local function Row(i, s)
         end)
     end
     r:Show()
-end
-
-local function Note(...)
-    local log = fight.log
-    if #log < 400 then log[#log + 1] = ("%.1f "):format(GetTime() - fight.began) .. strjoin(" ", ...) end
 end
 
 -- A call: once for all the units that show the same cast.
@@ -210,7 +385,7 @@ function hear.UNIT_SPELLCAST_SUCCEEDED(u) -- comes before STOP
     local c = fight.casts[u]
     if not c or not Watched(u) then return end
     local long = GetTime() - c.at
-    Note("cast", tostring(Level(u)), ("%.2f"):format(long))
+    Note("cast", tostring(Level(u)), ("%.2f"):format(long), tostring(Open((UnitPowerType(u)))))
     Try("done", u, function(r) return long >= r.done[1] and long <= r.done[2] end, c)
 end
 
@@ -251,6 +426,7 @@ function hear.NAME_PLATE_UNIT_ADDED(u)
     local t = GetTime()
     if not fight.addsAt or t - fight.addsAt > 0.3 then fight.addsAt, fight.adds = t, 0 end
     fight.adds = fight.adds + 1
+    Note("new", tostring(Level(u)), tostring(Open((UnitPowerType(u)))), tostring(Open(UnitClassification(u)))) -- to tell them apart later
     Try("adds", nil, function(r) return fight.adds >= r.adds end)
 end
 
@@ -259,6 +435,8 @@ function hear.UNIT_FACTION(u)
     fight.charm = fight.charm or GetTime()
 end
 
+function hear.CHAT_MSG_RAID(text) Heard(text) end
+hear.CHAT_MSG_RAID_LEADER, hear.CHAT_MSG_PARTY, hear.CHAT_MSG_PARTY_LEADER = hear.CHAT_MSG_RAID, hear.CHAT_MSG_RAID, hear.CHAT_MSG_RAID
 function hear.CHAT_MSG_MONSTER_EMOTE() Try("emote") end
 
 -- Charmed yourself, you see every other one as an enemy: that is no call to hit them.
@@ -285,6 +463,11 @@ end)
 function A.Tick()
     if not fight then return end
     local t = GetTime()
+    if fight.marks then
+        local look = fight.last[fight.marks] and t - fight.last[fight.marks] <= AFTER
+        for _, c in pairs(fight.casts) do look = look or t - c.at >= LOOK and t - c.at <= OLD end
+        if look then Look() end
+    end
     for u, c in pairs(fight.casts) do
         local long = t - c.at
         if long > OLD then
@@ -298,6 +481,16 @@ function A.Tick()
             end, c)
         end
     end
+    if not fight.sample then
+        for n, c in ipairs(fight.calls) do
+            local late = c.at and t - fight.began - c.at or -1
+            local beat = late >= 0 and math.floor(late / c.every)
+            if beat and beat ~= fight.beat[n] then
+                fight.beat[n] = beat
+                if late - beat * c.every < 2 then Fire(n) end
+            end
+        end
+    end
     if fight.over then
         local quiet = t - fight.over
         Try("over", nil, function(r) return quiet >= r.over and quiet < r.over + 1 end)
@@ -306,11 +499,23 @@ function A.Tick()
     -- the newest on top; the voice says one after another
     for i = #fight.shown, 1, -1 do
         local s = fight.shown[i]
-        if not s.told and t - (fight.spoke or -10) >= GAP then
+        if s.call.marks and t - s.at <= AFTER + 0.1 then Marked(s) end
+        if not s.told and t - (fight.spoke or -10) >= GAP and (not s.call.marks or t - s.at >= 0.3) then
             s.told, fight.spoke = true, t
-            Speak(fight.id, s.n)
+            local own = Own(s)
+            if not (s.me and own) then Speak(fight.id, s.n)
+            elseif A.Given() == 0 then Speak(fight.id, own)
+            elseif ns.BossVoice.On() then PlaySound(SOUND) end -- the game says the words
         end
-        if t - s.at > A.STAY then table.remove(fight.shown, i) end
+        if (s.call.marks or s.call.raid) and not s.raided then s.raided = TellRaid(s) end
+        if s.call.marks and not s.noted and t - s.at > AFTER then
+            s.noted = true
+            Note("marks", tostring(s.units and #s.units or 0), tostring(#fight.came))
+        end
+        if t - s.at > (s.call.stay or A.STAY) then
+            Unmark(s)
+            table.remove(fight.shown, i)
+        end
     end
     for i, r in ipairs(win.rows) do
         if fight.shown[i] then Row(i, fight.shown[i]) else r.shows = nil r:Hide() end
@@ -320,7 +525,8 @@ end
 
 local function New(id)
     if not win then Build() end
-    fight = { id = id, began = GetTime(), calls = ns.BossCalls[id], casts = {}, channelled = {}, last = {}, shown = {}, log = {} }
+    fight = { id = id, began = GetTime(), calls = ns.BossCalls[id], casts = {}, channelled = {}, last = {}, shown = {}, log = {}, came = {}, heard = {}, beat = {} }
+    for n, c in ipairs(fight.calls) do if c.marks then fight.marks = n end end
 end
 
 function A.Start(id)
@@ -335,6 +541,14 @@ end
 -- The last fight with every boss stays noted (times and lengths of casts, no names): to check the rules.
 function A.Stop()
     Listen(false)
+    if fight and not fight.sample then
+        for _, s in ipairs(fight.shown) do Unmark(s) end
+        if fight.refused then
+            local no = GuildCrownDB.marksRefused or {}
+            if no.icons then ns.Print(Tr["Игра не дала аддону повесить метки на помеченных в бою."]) end
+            if no.chat then ns.Print(Tr["Игра не дала аддону написать в чат в бою."]) end
+        end
+    end
     if fight and not fight.sample and GuildCrownDB and #fight.log > 0 then
         GuildCrownDB.alertsLog = type(GuildCrownDB.alertsLog) == "table" and GuildCrownDB.alertsLog or {}
         fight.log.err = fight.err
@@ -343,9 +557,74 @@ function A.Stop()
     fight = nil
     if win then
         for _, r in ipairs(win.rows) do r.shows = nil r:Hide() end
+        if win.sample then win.sample:Hide() end
         win:Hide()
     end
 end
+
+----------------------------------------------------------------------------
+-- "ON YOU: <debuff>" in red, without a window. An addon may neither read the debuffs of a fight
+-- nor put its own words to one of them, but the game's aura container shows what enemies have put
+-- on you and writes the name itself. With DBM there is no such line: it shows these debuffs too.
+----------------------------------------------------------------------------
+local red
+local RED = { 1, 0.13, 0.1 }
+
+local function RedLine(parent, name)
+    local on = Text(parent, 24, RED, nil, "OUTLINE")
+    on:SetPoint("RIGHT", parent, "CENTER", -50, 0)
+    on:SetText(Tr["НА ВАС:"])
+    local what = Text(parent, 24, RED, nil, "OUTLINE")
+    what:SetPoint("LEFT", parent, "CENTER", -42, 0)
+    if name then what:SetText(name) end
+    return what
+end
+
+local function HasDBM() return type(_G.DBM) == "table" end
+
+local function MakeRed()
+    if red ~= nil or HasDBM() then return end
+    red = false
+    if not win then Build() win:Hide() end
+    local ready, why
+    local ok, err = pcall(function()
+        if not C_AddOns.IsAddOnLoaded("Blizzard_AuraContainer") then C_AddOns.LoadAddOn("Blizzard_AuraContainer") end
+        local box = CreateFrame("AuraContainer", nil, UIParent, "CustomAuraContainerTemplate")
+        box:SetEnabled(false)
+        box:Hide()
+        box:SetFrameStrata("HIGH")
+        box:SetSize(460, 32)
+        box:SetPoint("BOTTOMLEFT", win, "TOPLEFT", 0, 6)
+        box:SetUnit("player")
+        box:SetFlowLayoutAxis(AnchorUtil.FlowLayoutAxis.Vertical)
+        box:SetFlowLayoutAnchorPoint("BOTTOMLEFT")
+        box:SetFlowLayoutGrowthDirection(AnchorUtil.FlowDirection.Right, AnchorUtil.FlowDirection.Up)
+        box:AddAuraGroup("GuildCrownOnYou", "HARMFUL", {
+            maxFrameCount = 3,
+            candidateFilters = { isFromPlayerOrPlayerPet = false },
+            layout = { elementWidth = 460, elementHeight = 32 },
+            initializeFrame = function(b) -- an error in here is swallowed by the game
+                ready, why = pcall(function()
+                    b:SetSize(460, 32)
+                    b:EnableMouse(false)
+                    b:SetSpellName(RedLine(b))
+                end)
+            end,
+        })
+        assert(ready, why or "no lines")
+        red = box
+    end)
+    if not ok and GuildCrownDB then GuildCrownDB.alertsRedError = tostring(err) end
+end
+
+local function Red(on)
+    if on then MakeRed() end
+    if not red then return end
+    local ok, err = pcall(function() red:SetShown(on) red:SetEnabled(on) end)
+    if not ok and GuildCrownDB then GuildCrownDB.alertsRedError = tostring(err) end
+end
+
+function A.RedOff() Red(false) end
 
 -- One warning to look at and to drag to its place. Never over a real fight.
 function A.Sample()
@@ -354,6 +633,13 @@ function A.Sample()
     fight.sample = true
     fight.shown[1] = { call = fight.calls[1], n = 1, at = GetTime() + 6 }
     win:EnableMouse(true)
+    if not win.sample then
+        win.sample = CreateFrame("Frame", nil, win)
+        win.sample:SetSize(460, 32)
+        win.sample:SetPoint("BOTTOMLEFT", win, "TOPLEFT", 0, 6)
+        RedLine(win.sample, (ns.BossGuides.Spell(1250387)))
+    end
+    win.sample:SetShown(not HasDBM())
     win:Show()
 end
 
@@ -372,6 +658,7 @@ function A.Auras()
     if InCombatLockdown() or C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and Open(C_ChatInfo.InChatMessagingLockdown()) ~= false then -- again after the fight
         return
     end
+    if A.IsOn() and select(2, GetInstanceInfo()) == "raid" then MakeRed() end
     local map = A.IsOn() and ns.BossVoice.On() and select(8, GetInstanceInfo()) or nil
     local list, key = {}, ""
     for id, calls in pairs(ns.BossCalls) do
@@ -404,5 +691,6 @@ ns.On("PLAYER_REGEN_ENABLED", function() A.Auras() end) -- also a role given mea
 ns.On("ENCOUNTER_START", function(id)
     if (issecretvalue and issecretvalue(id)) or type(id) ~= "number" then return end
     A.Start(id)
+    if A.IsOn() and ns.BossGuides.NPC[id] then Red(true) end
 end)
-ns.On("ENCOUNTER_END", function() A.Stop() end)
+ns.On("ENCOUNTER_END", function() A.Stop() Red(false) end)

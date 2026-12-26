@@ -75,6 +75,13 @@ local function Build()
         f:Hide()
         ns.BossesView.OpenBoss(f.boss.id)
     end)
+    f.markers = UI.Button(f, 90, 26, Tr["Метки"], "dark")
+    f.markers:SetPoint("LEFT", f.look, "RIGHT", 6, 0)
+    f.markers:SetScript("OnClick", function()
+        f:Hide()
+        ns.Markers.Open(f.boss.id)
+    end)
+    UI.Tooltip(f.markers, Tr["Метки на полу"], Tr["Панель для рейд-лидера: цветные метки на полу для этого босса. Что значит каждая, увидит весь рейд с GuildCrown."])
     f.never = UI.Button(f, 200, 26, Tr["Больше не спрашивать"], "dark")
     f.never:SetPoint("BOTTOMRIGHT", -10, 8)
     f.never:SetScript("OnClick", function()
@@ -96,15 +103,19 @@ end
 function O.Frame() return notice end -- for tests
 
 function O.Try(unit)
-    if not O.IsOn() or (InCombatLockdown and InCombatLockdown()) or (notice and notice:IsShown()) then return end
     local boss = BossOf(unit)
-    if not boss or answered[boss.id] or Plain(UnitIsDead, unit) then return end
+    if not boss or Plain(UnitIsDead, unit) then return end
+    ns.Markers.Near(boss.id)
+    if not O.IsOn() or answered[boss.id] or (InCombatLockdown and InCombatLockdown()) or (notice and notice:IsShown()) then return end
     answered[boss.id] = true
     -- he is being read about already
     if ns.IsPageShown("raids") and ns.RaidsView.tab == "bosses" and ns.BossesView.boss and ns.BossesView.boss.id == boss.id then return end
     if not notice then Build() end
     notice.boss, notice.age = boss, 0
     notice.title:SetText(boss.name)
+    local marked = ns.Markers.list[boss.id] ~= nil and ns.Markers.MayPlace()
+    notice.markers:SetShown(marked)
+    notice:SetWidth(marked and 476 or 380)
     notice:Show()
 end
 

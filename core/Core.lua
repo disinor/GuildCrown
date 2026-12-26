@@ -235,7 +235,7 @@ end
 ns.On("ADDON_ACTION_BLOCKED", OnBlocked("blocked"))
 ns.On("ADDON_ACTION_FORBIDDEN", OnBlocked("forbidden"))
 
--- Writes a chat line; false when the game refused it. A refusal is an event
+-- Calls what the game may refuse to addons; false when it did. A refusal is an event
 -- during the call, not an error, so pcall alone does not notice it.
 local chatSending, chatRefused = false, false
 local function OnChatRefused(addon)
@@ -244,10 +244,14 @@ end
 ns.On("ADDON_ACTION_BLOCKED", OnChatRefused)
 ns.On("ADDON_ACTION_FORBIDDEN", OnChatRefused)
 
-function ns.TrySendChat(text, chatType)
-    local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+function ns.TryCall(fn, ...)
     chatSending, chatRefused = true, false
-    local ok = pcall(send, text, chatType)
+    local ok = pcall(fn, ...)
     chatSending = false
     return ok and not chatRefused
+end
+
+-- Writes a chat line; false when the game refused it.
+function ns.TrySendChat(text, chatType)
+    return ns.TryCall((C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage, text, chatType)
 end
