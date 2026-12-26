@@ -51,8 +51,13 @@ local function ListPanel(parent, w, h, glyph, title, button, onButton, rowH)
         p.button:SetScript("OnClick", onButton)
     end
     rowH = rowH or 26
-    p.rows = {}
-    for i = 1, math.max(1, math.floor((h - 46) / rowH)) do
+    p.rows, p.count = {}, math.max(1, math.floor((h - 46) / rowH))
+    -- Another height, not above the first one: fewer rows.
+    function p:SetPanelHeight(height)
+        self:SetHeight(height)
+        self.count = math.min(#self.rows, math.max(1, math.floor((height - 46) / rowH)))
+    end
+    for i = 1, p.count do
         local row = CreateFrame("Button", nil, p)
         row:SetPoint("TOPLEFT", 8, -42 - (i - 1) * rowH)
         row:SetPoint("TOPRIGHT", -8, -42 - (i - 1) * rowH)
@@ -78,7 +83,7 @@ local function ListPanel(parent, w, h, glyph, title, button, onButton, rowH)
     -- Shows `items`; fill(row, item) sets a row's texts and icon.
     function p:Fill(items, emptyText, fill)
         for i, row in ipairs(self.rows) do
-            local item = items[i]
+            local item = i <= self.count and items[i] or nil
             row.item = item
             row:SetShown(item ~= nil)
             if item then
@@ -111,12 +116,18 @@ local function BuildStaticsPanel(parent, w, h)
     home.staticCreate:SetPoint("TOPRIGHT", -10, -8)
     home.staticCreate:SetScript("OnClick", function() ns.OpenStatic(nil) end)
     home.staticRows = {}
-    local rowH = math.floor((h - 46) / STATIC_ROWS)
+    function p:SetPanelHeight(height)
+        self:SetHeight(height)
+        local rowH = math.floor((height - 46) / STATIC_ROWS)
+        for i, row in ipairs(home.staticRows) do
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 8, -42 - (i - 1) * rowH)
+            row:SetPoint("TOPRIGHT", -8, -42 - (i - 1) * rowH)
+            row:SetHeight(rowH - 2)
+        end
+    end
     for i = 1, STATIC_ROWS do
         local row = CreateFrame("Button", nil, p)
-        row:SetPoint("TOPLEFT", 8, -42 - (i - 1) * rowH)
-        row:SetPoint("TOPRIGHT", -8, -42 - (i - 1) * rowH)
-        row:SetHeight(rowH - 2)
         UI.StripeRow(row, i)
         local hl = UI.Solid(row, "HIGHLIGHT", 1, 0.85, 0.6, 0.08)
         hl:SetAllPoints()
@@ -134,6 +145,7 @@ local function BuildStaticsPanel(parent, w, h)
         row:SetScript("OnClick", function(self) if self.id then ns.OpenStatic(self.id) end end)
         home.staticRows[i] = row
     end
+    p:SetPanelHeight(h)
     home.staticEmpty = UI.EmptyText(p, "", -50)
     return p
 end
@@ -277,6 +289,79 @@ local function UpdateAnnouncements()
     end)
 end
 
+---------------------------------------------------------------------------
+-- The links of "О гильдии" (core/GuildInfo.lua), Discord first. The strip is there when
+-- the guild has links, and for those who can add them; without it the panels are higher.
+---------------------------------------------------------------------------
+
+local LINKS_H, LINKS_SHOWN = 56, 3
+
+local function HomeLinks()
+    local first, rest = {}, {}
+    for _, l in ipairs(ns.GuildInfo.Links()) do
+        local text = ns.Lower(l.n .. " " .. l.u)
+        local list = (text:find("discord", 1, true) or text:find(Tr["дискорд"], 1, true)) and first or rest
+        list[#list + 1] = l
+    end
+    for _, l in ipairs(rest) do first[#first + 1] = l end
+    return first
+end
+
+local function OpenLinks()
+    ns.OpenMain("guild")
+    ns.GuildView.ShowTab("info")
+end
+
+local function BuildLinks(page, w)
+    local p = UI.Panel(page, w, LINKS_H)
+    local buttonW = 150
+    p.all = UI.Button(p, buttonW, 26, Tr["Все ссылки"], "dark", "search", C.gold)
+    p.all:SetPoint("BOTTOMRIGHT", -10, 6)
+    p.all:SetScript("OnClick", OpenLinks)
+    UI.Tooltip(p.all, Tr["Ссылки гильдии"], Tr["Открыть «Гильдия» > «О гильдии»: там все ссылки, там же их добавляют."])
+    local fieldW = math.floor((w - buttonW - 20) / LINKS_SHOWN) - 10
+    p.fields = {}
+    for i = 1, LINKS_SHOWN do
+        local f = UI.CopyField(p, fieldW, "", 10 + (i - 1) * (fieldW + 10), -6)
+        f.label:SetTextColor(UI.Unpack(C.gold))
+        f.label:SetWidth(fieldW)
+        f.label:SetJustifyH("LEFT")
+        f.label:SetWordWrap(false)
+        UI.Tooltip(f, function(self) return self.link and self.link.n end,
+            function(self) return self.link and self.link.u .. "\n" .. Tr["Клик выделит ссылку, затем Ctrl+C. Вставьте её в браузер: сама игра ссылки не открывает."] end)
+        p.fields[i] = f
+    end
+    p.empty = Text(p, 13, C.dim)
+    p.empty:SetPoint("LEFT", 14, 0)
+    p.empty:SetText(Tr["Добавьте ссылку на Discord гильдии: её увидят здесь все."])
+    return p
+end
+
+local function UpdateLinks()
+    local list, p = HomeLinks(), home.links
+    local shown = IsInGuild() and (#list > 0 or ns.GuildInfo.CanEdit()) or false
+    for i, f in ipairs(p.fields) do
+        local l = list[i]
+        f.link = l
+        f:SetShown(l ~= nil)
+        f.label:SetShown(l ~= nil)
+        if l then
+            f.label:SetText(l.n)
+            if f.value ~= l.u then -- else what is selected would be lost every second
+                f:ClearFocus()
+                f:Put(l.u)
+            end
+        end
+    end
+    p.empty:SetShown(#list == 0)
+    p.all:SetLabel(#list == 0 and Tr["Добавить ссылку"]
+        or #list > LINKS_SHOWN and (Tr["Все ссылки (%d)"]):format(#list) or Tr["Все ссылки"])
+    if home.linksShown ~= shown then
+        home.linksShown = shown
+        home.Layout(shown)
+    end
+end
+
 local function OpenSection(page, viewName, id, create)
     ns.OpenMain(page)
     local v = ns[viewName]
@@ -303,6 +388,7 @@ function home.Update()
     home.cards.total:SetText(inGuild and R.total or "—")
     home.cards.online:SetText(inGuild and R.online or "—")
     home.cards.statics:SetText(ns.Sync.Count("statics"))
+    UpdateLinks() -- before the lists: it changes how many rows they have
     UpdateStatics()
     home.cards.events:SetText(#UpcomingEvents())
 
@@ -352,23 +438,42 @@ ns.Pages.home = {
         local leftW = math.floor((w - GAP) * 0.494)
         local rightW = w - GAP - leftW
         local midH = 306
-        local rightH = (midH - GAP) / 2
         local bottomH = page:GetHeight() + top - midH - GAP
 
+        home.links = BuildLinks(page, w)
+        home.links:SetPoint("TOPLEFT", 0, top)
         home.events = ListPanel(page, leftW, midH, "calendar", Tr["Ближайшие события"], Tr["Создать событие"],
             function() OpenSection("events", "EventsView", nil, true) end)
-        home.events:SetPoint("TOPLEFT", 0, top)
         home.events.onClick = function(item) OpenSection("events", "EventsView", item.id) end
-        BuildStaticsPanel(page, rightW, rightH):SetPoint("TOPLEFT", leftW + GAP, top)
-        home.polls = ListPanel(page, rightW, rightH, "poll", Tr["Опросы"], Tr["Создать опрос"],
+        home.statics = BuildStaticsPanel(page, rightW, (midH - GAP) / 2)
+        home.polls = ListPanel(page, rightW, (midH - GAP) / 2, "poll", Tr["Опросы"], Tr["Создать опрос"],
             function() OpenSection("polls", "PollsView", nil, true) end)
-        home.polls:SetPoint("TOPLEFT", leftW + GAP, top - rightH - GAP)
         home.polls.onClick = function(item) OpenSection("polls", "PollsView", item.id) end
-        BuildRosterPanel(page, leftW, bottomH):SetPoint("TOPLEFT", 0, top - midH - GAP)
+        home.roster = BuildRosterPanel(page, leftW, bottomH)
         home.ann = ListPanel(page, rightW, bottomH, "megaphone", Tr["Объявления"], Tr["Объявить"],
             function() ns.OpenAnnounceForm() end)
-        home.ann:SetPoint("TOPLEFT", leftW + GAP, top - midH - GAP)
         home.ann.onClick = function(item) ns.OpenAnnouncement(item.id) end
+
+        -- The strip of links takes its height from both rows of panels; the numbers of
+        -- the roster need 148.
+        function home.Layout(links)
+            local taken = links and LINKS_H + GAP or 0
+            local bottom = links and math.max(148, bottomH - taken) or bottomH
+            local y, mid = top - taken, midH + bottomH - bottom - taken
+            local half = math.floor((mid - GAP) / 2)
+            home.links:SetShown(links)
+            local function Place(panel, x, py, height)
+                panel:ClearAllPoints()
+                panel:SetPoint("TOPLEFT", x, py)
+                if panel.SetPanelHeight then panel:SetPanelHeight(height) else panel:SetHeight(height) end
+            end
+            Place(home.events, 0, y, mid)
+            Place(home.statics, leftW + GAP, y, half)
+            Place(home.polls, leftW + GAP, y - half - GAP, half)
+            Place(home.roster, 0, y - mid - GAP, bottom)
+            Place(home.ann, leftW + GAP, y - mid - GAP, bottom)
+        end
+        home.Layout(false)
 
         home.built = true
         local elapsed = 0

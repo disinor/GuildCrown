@@ -535,32 +535,6 @@ local function ShowTab(key)
 end
 view.ShowTab = ShowTab
 
-local function UpdateVoice()
-    if not view.voice then return end
-    local state, n = ns.Voice.State()
-    view.voice:SetLabel(state == "on" and (n and (Tr["Выйти из голосового (%d)"]):format(n) or Tr["Выйти из голосового"])
-        or state == "joining" and Tr["Подключение..."] or Tr["Голосовой чат"])
-    view.voice:SetActive(IsInGuild() and state ~= "joining")
-    view.voice.on:SetShown(state == "on")
-end
-ns.Listen("VOICE", UpdateVoice)
-
-local function BuildVoice(root, after)
-    local b = UI.Button(root, 210, 26, Tr["Голосовой чат"], "dark", "megaphone", C.gold)
-    b:SetPoint("LEFT", after, "RIGHT", 14, 0)
-    b.on = UI.Solid(b, "BORDER", 0.35, 0.9, 0.3, 0.22)
-    b.on:SetPoint("TOPLEFT", 2, -2)
-    b.on:SetPoint("BOTTOMRIGHT", -2, 2)
-    b:SetScript("OnClick", function()
-        if ns.Voice.State() == "on" then return ns.Voice.Leave() end
-        local ok, err = ns.Voice.Join()
-        if not ok then ns.Print(err) end
-    end)
-    UI.Tooltip(b, Tr["Голосовой чат гильдии"],
-        Tr["Подключиться к голосовому каналу гильдии в самой игре, ещё раз — выйти. Если вы в голосовом канале группы или рейда, игра переключит вас на канал гильдии. Микрофон и громкость — в настройках игры."])
-    view.voice = b
-end
-
 ns.Pages.guild = {
     Build = function(root)
         local title = UI.PageTitle(root, Tr["Гильдия"])
@@ -576,7 +550,8 @@ ns.Pages.guild = {
             view.tabs[t[1]] = b
             before = b
         end
-        BuildVoice(root, before)
+        view.voice = UI.VoiceButton(root, 210, 26)
+        view.voice:SetPoint("LEFT", before, "RIGHT", 14, 0)
         ns.GuildProfessions.Build(root, root:GetWidth(), root:GetHeight())
         ns.GuildInfoTab.Build(root, root:GetWidth(), root:GetHeight())
         local page = CreateFrame("Frame", nil, root)
@@ -675,7 +650,7 @@ ns.Pages.guild = {
         ns.Roster.Request()
         Layout()
         ShowTab(view.tab or "roster")
-        UpdateVoice()
+        view.voice:Update()
     end,
 }
 

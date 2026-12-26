@@ -181,7 +181,12 @@ function v.Refresh()
     end
     v.classes:SetText(#cls > 0 and table.concat(cls, "   ") or "")
     local warn, extra, absent = Comp.Warnings(v.members, st)
-    if not st then
+    local guild = IsInGuild() and true or false -- without one there are no statics
+    v.staticLabel:SetShown(guild)
+    v.staticDrop:SetShown(guild)
+    if not guild then
+        v.warn:SetText("")
+    elseif not st then
         v.warn:SetText(Colored(Tr["Выберите статик, чтобы сравнить рейд с его составом."], C.dim))
     elseif #warn == 0 then
         v.warn:SetText(Colored(Tr["Состав статика «"] .. st.name .. Tr["» собран."], C.green))
@@ -210,6 +215,7 @@ ns.RaidTabs.comp = {
         local sl = Text(panel, 12, C.dim)
         sl:SetPoint("TOPLEFT", 12, -14)
         sl:SetText(Tr["Сравнить со статиком"])
+        v.staticLabel = sl
         v.staticDrop = UI.Dropdown(panel, 220, 26, function(val)
             v.static = val ~= "" and val or nil
             v.picked = true

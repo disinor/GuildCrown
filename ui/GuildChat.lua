@@ -1,5 +1,5 @@
 -- GuildCrown: the chats on the "Сообщения" page: of the guild (core/GuildChat.lua) and of the
--- allied guilds (core/AllyChat.lua). A source, UI.CHATS[key]: { data, title, hint, empty, color, info, status }.
+-- allied guilds (core/AllyChat.lua). A source, UI.CHATS[key]: { data, title, hint, empty, color, info, status, voice }.
 --   v = UI.ChatView(parent, w, h, source, { when = fn(time) -> text, write = fn(name) }); v:Open()
 
 local _, ns = ...
@@ -15,6 +15,7 @@ UI.CHATS = {
         hint = Tr["Сообщение в чат гильдии... Enter - отправить"],
         empty = Tr["Здесь появятся сообщения чата гильдии, пока вы в игре."],
         bytes = ns.GuildChat.MAX_BYTES,
+        voice = true, -- the button of the voice channel
         info = function() return (Tr["в сети %d из %d"]):format(ns.Roster.online or 0, ns.Roster.total or 0) end,
         status = function()
             local hidden = ns.GuildChat.hidden
@@ -79,7 +80,13 @@ function UI.ChatView(parent, w, h, source, opts)
     v.title:SetText(source.title)
     v.info = Text(v, 11, C.dim)
     v.info:SetPoint("TOPLEFT", 12, -34)
-    v.info:SetPoint("RIGHT", -12, 0)
+    if source.voice then
+        v.voice = UI.VoiceButton(v, 210, 28)
+        v.voice:SetPoint("TOPRIGHT", -12, -13)
+        v.info:SetPoint("RIGHT", v.voice, "LEFT", -10, 0)
+    else
+        v.info:SetPoint("RIGHT", -12, 0)
+    end
     v.info:SetJustifyH("LEFT")
     v.info:SetWordWrap(false)
     UI.Separator(v, -54, 8, 8)
@@ -174,6 +181,7 @@ function UI.ChatView(parent, w, h, source, opts)
     end
     local function UpdateInfo()
         v.info:SetText(source.info())
+        if v.voice then v.voice:Update() end
         v.empty:SetShown(#data.List() == 0)
     end
 

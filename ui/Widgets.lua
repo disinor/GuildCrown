@@ -842,6 +842,7 @@ function UI.CopyField(parent, w, label, x, y)
     name:SetPoint("TOPLEFT", x, y)
     name:SetText(label)
     local box = UI.EditBox(parent, w, 26)
+    box.label = name
     box:SetPoint("TOPLEFT", x, y - 18)
     box:HookScript("OnTextChanged", function(self, userInput)
         if not userInput then return end

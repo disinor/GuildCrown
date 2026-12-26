@@ -48,7 +48,7 @@ for _, key in ipairs({ "home", "guild", "messages", "announce", "statics", "raid
   try("page " .. key, function() ns.OpenMain(key) end)
   RunTimers()
 end
-for _, key in ipairs({ "sessions", "attendance", "epgp", "loot", "prep", "comp", "notes", "history" }) do
+for _, key in ipairs({ "sessions", "attendance", "epgp", "loot", "prep", "supplies", "comp", "notes", "history" }) do
   try("raid tab " .. key, function() ns.OpenMain("raids"); ns.RaidsView.ShowTab(key) end)
 end
 for _, cmd in ipairs({ "", "help", "sync", "blocked", "api" }) do

@@ -264,8 +264,9 @@ function ns.SetArtOn(on)
     UI.SetArt(ns.ArtOn() and ART[UnitFactionGroup("player")] or nil)
 end
 
--- Without a guild only the search for one and the settings make sense.
-local GUILDLESS = { allies = Tr["Поиск гильдии"], settings = Tr["Настройки"] }
+-- Without a guild: the search for one, the settings and what of the raids needs no guild
+-- (raid/PageRaids.lua shows only those tabs).
+local GUILDLESS = { raids = Tr["Рейды"], allies = Tr["Поиск гильдии"], settings = Tr["Настройки"] }
 local MENU_TOP, MENU_STEP = 200 - TITLE_H + 4 - 22, 35
 local function LayoutMenu()
     local y = -MENU_TOP

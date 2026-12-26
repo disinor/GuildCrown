@@ -122,7 +122,8 @@ group.party1 = "Player-1-C"; group.party2 = "Player-1-OF"
 recv({ t = "D", k = "ann_grp" }); timers()
 check("in a group: answers, names those without the addon", #told == 1 and told[1].to == OF and #told[1].p.n == 1 and told[1].p.n[1] == "Мой Друг")
 
--- from the home page
+-- from the home page; without the strip of links there: with it only three rows are left
+ns.GuildInfo.CanEdit = function() return false end
 ns.OpenMain("home")
 local rows = ns.HomeView.ann.rows
 for _, r in ipairs(rows) do if r.item and r.item.id == "a1" then r:GetScript("OnClick")(r) break end end

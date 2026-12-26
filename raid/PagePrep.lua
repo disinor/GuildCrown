@@ -190,7 +190,7 @@ function v.Refresh()
     v.summary:SetText((Tr["Готовы %d из %d. Есть неизвестное: %d.%s"]):format(ready, #items, unknown, queueText))
     v.start:SetShown(CanStart())
     v.report:SetShown(CanStart() and IsInGroup())
-    v.reqBtn:SetShown(true)
+    v.reqBtn:SetShown(IsInGuild() and true or false) -- the guild sets them
     local c = Prep.Config()
     local slots = {}
     for _, s in ipairs(c.slots) do slots[#slots + 1] = ns.Lower(Prep.SLOT_NAME[s]) end

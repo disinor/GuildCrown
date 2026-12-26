@@ -429,6 +429,35 @@ function P.List()
     return rows
 end
 
+-- Who can make what: index = P.MakersIndex(), then index:Of(recipe, skill)
+--   -> the rows of P.List with that recipe (the player first, then those online), and how
+--   many have the profession, but their recipes are not known.
+-- The index is for one refresh of a page: it goes through the whole guild.
+function P.MakersIndex()
+    local index = { by = {}, unknown = {} }
+    for _, row in ipairs(P.List()) do
+        if row.ids then
+            for _, id in ipairs(row.ids) do
+                index.by[id] = index.by[id] or {}
+                table.insert(index.by[id], row)
+            end
+        else
+            index.unknown[row.skill.id] = (index.unknown[row.skill.id] or 0) + 1
+        end
+    end
+    function index:Of(recipe, skill)
+        local list = self.by[recipe] or {}
+        table.sort(list, function(a, b)
+            local ma, mb = ns.IsMe(a.name), ns.IsMe(b.name)
+            if ma ~= mb then return ma end
+            if a.m.online ~= b.m.online then return a.m.online and true or false end
+            return a.name < b.name
+        end)
+        return list, self.unknown[skill] or 0
+    end
+    return index
+end
+
 ---------------------------------------------------------------------------
 -- Recipes
 ---------------------------------------------------------------------------
@@ -559,27 +588,40 @@ function P.CanSearch() return P.AuctionOpen() and Search() ~= nil end
 -- Bound on pickup, quest items: never on the auction house.
 local BOUND = { [1] = true, [4] = true }
 
--- Looks for the reagents of `times` pieces. done(ok, reason)
-function P.SearchReagents(id, times, done, attempt)
+-- Never on the auction house; nil while the game loads the item.
+function P.IsBound(item)
+    if not P.Item(item) then return nil end
+    return BOUND[select(14, GetInfo(item)) or 0] or false
+end
+
+-- Looks for { { item, count } }. done(ok, reason); none: the reason when nothing of it is ever sold there.
+function P.SearchItems(list, none, done, attempt)
     if not P.CanSearch() then return done(false, Tr["Откройте аукцион (нужен аддон Auctionator)."]) end
     local terms, loading = {}, false
-    for _, r in ipairs(P.Recipe(id).reagents) do
+    for _, r in ipairs(list) do
         local name = P.Item(r[1])
         if not name then
             loading = true
-        elseif not BOUND[select(14, GetInfo(r[1])) or 0] then
-            terms[#terms + 1] = { searchString = name, isExact = true, quantity = r[2] * times }
+        elseif not P.IsBound(r[1]) then
+            terms[#terms + 1] = { searchString = name, isExact = true, quantity = r[2] }
         end
     end
     attempt = attempt or 1
     if loading and attempt < 8 then
-        C_Timer.After(0.3, function() P.SearchReagents(id, times, done, attempt + 1) end)
+        C_Timer.After(0.3, function() P.SearchItems(list, none, done, attempt + 1) end)
         return
     end
     if loading then return done(false, Tr["Предметы ещё загружаются, попробуйте ещё раз."]) end
-    if #terms == 0 then return done(false, Tr["Этих реагентов на аукционе не бывает."]) end
+    if #terms == 0 then return done(false, none) end
     local ok = pcall(Search(), "GuildCrown", terms)
     done(ok, not ok and Tr["Auctionator не смог начать поиск."] or nil)
+end
+
+-- Looks for the reagents of `times` pieces. done(ok, reason)
+function P.SearchReagents(id, times, done)
+    local list = {}
+    for i, r in ipairs(P.Recipe(id).reagents) do list[i] = { r[1], r[2] * times } end
+    P.SearchItems(list, Tr["Этих реагентов на аукционе не бывает."], done)
 end
 
 local function Api(name, item)
@@ -595,6 +637,14 @@ function P.HasPrices()
     return api ~= nil and api.GetAuctionPriceByItemID ~= nil
 end
 
+-- The price of one item by Auctionator's last scan, or the vendor's when it is not higher:
+-- price, from a vendor, age in days (nil: unknown, more than 21). nil without a price.
+function P.Price(item)
+    local price, vendor = Api("GetAuctionPriceByItemID", item), Api("GetVendorPriceByItemID", item)
+    if vendor and vendor > 0 and (not price or vendor <= price) then return vendor, true end
+    if price then return price, false, Api("GetAuctionAgeByItemID", item) end
+end
+
 -- What the reagents of one piece cost by Auctionator's last scan. A vendor's price
 -- (Auctionator keeps those it has seen) wins when it is not higher.
 -- { total, missing (reagents without a price), age (days, the oldest price used),
@@ -603,15 +653,12 @@ end
 function P.Cost(id)
     local cost = { total = 0, missing = 0, lines = {} }
     for i, r in ipairs(P.Recipe(id).reagents) do
-        local price, vendor = Api("GetAuctionPriceByItemID", r[1]), Api("GetVendorPriceByItemID", r[1])
-        local fromVendor = vendor ~= nil and vendor > 0 and (not price or vendor <= price)
-        if fromVendor then price = vendor end
+        local price, fromVendor, age = P.Price(r[1])
         local sum = price and price * r[2] or nil
         if sum then
             cost.total = cost.total + sum
-            local age = not fromVendor and Api("GetAuctionAgeByItemID", r[1])
             if age and age > (cost.age or -1) then cost.age = age end
-            if age == nil then cost.old = true end -- Auctionator tells no age after 21 days
+            if age == nil and not fromVendor then cost.old = true end -- Auctionator tells no age after 21 days
         else
             cost.missing = cost.missing + 1
         end

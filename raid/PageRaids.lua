@@ -804,14 +804,16 @@ local function BuildAward(parent)
     return f
 end
 
+-- free: works without a guild too.
 local TABS = {
     { key = "sessions", label = Tr["Рейды"] },
     { key = "attendance", label = Tr["Посещаемость"] },
     { key = "epgp", label = "EPGP" },
     { key = "loot", label = Tr["Лут"] },
-    { key = "prep", label = Tr["Подготовка"] },
-    { key = "comp", label = Tr["Состав"] },
-    { key = "bosses", label = Tr["Тактики"] },
+    { key = "prep", label = Tr["Подготовка"], free = true },
+    { key = "supplies", label = Tr["Закупка"], free = true },
+    { key = "comp", label = Tr["Состав"], free = true },
+    { key = "bosses", label = Tr["Тактики"], free = true },
     { key = "notes", label = Tr["Заметки"] },
     { key = "history", label = Tr["История"] },
 }
@@ -819,7 +821,25 @@ view.tabs = {}
 -- Other files add tabs: ns.RaidTabs[key] = { Build = fn(frame), Refresh = fn() }
 ns.RaidTabs = ns.RaidTabs or {}
 
+-- The tabs of now, from the right edge. Returns the one to show instead of a hidden one.
+local function LayoutTabs(key)
+    local x, guild, allowed = 0, IsInGuild(), false
+    for i = #TABS, 1, -1 do
+        local info = TABS[i]
+        local b, shown = view.tabButtons[info.key], guild or info.free or false
+        b:SetShown(shown)
+        if shown then
+            b:ClearAllPoints()
+            b:SetPoint("TOPRIGHT", -x, -2)
+            x = x + b.w + 3
+            allowed = allowed or info.key == key
+        end
+    end
+    return allowed and key or guild and "sessions" or "supplies"
+end
+
 function view.ShowTab(key)
+    key = LayoutTabs(key)
     view.tab = key
     for _, info in ipairs(TABS) do
         view.subs[info.key]:SetShown(info.key == key)
@@ -1086,25 +1106,21 @@ ns.Pages.raids = {
     Build = function(page)
         UI.PageTitle(page, Tr["Рейды"])
         view.subs, view.tabButtons = {}, {}
-        local x = 0
-        for i = #TABS, 1, -1 do
-            local info = TABS[i]
+        for _, info in ipairs(TABS) do
             local sub = CreateFrame("Frame", nil, page)
             sub:SetPoint("TOPLEFT")
             sub:SetSize(page:GetWidth(), page:GetHeight())
             sub:Hide()
             view.subs[info.key] = sub
             local b = UI.Button(page, 104, 26, info.label, "dark")
-            -- Nine tabs: each as wide as its label.
-            local bw = math.max(54, math.floor((b.text:GetStringWidth() or 80) + 18))
-            b:SetWidth(bw)
-            b:SetPoint("TOPRIGHT", -x, -2)
+            -- Ten tabs: each as wide as its label.
+            b.w = math.max(54, math.floor((b.text:GetStringWidth() or 80) + 18))
+            b:SetWidth(b.w)
             b.sel = UI.Solid(b, "BORDER", 1, 0.75, 0.3, 0.22)
             b.sel:SetPoint("TOPLEFT", 2, -2)
             b.sel:SetPoint("BOTTOMRIGHT", -2, 2)
             b:SetScript("OnClick", function() view.ShowTab(info.key) end)
             view.tabButtons[info.key] = b
-            x = x + bw + 3
         end
         BuildSessions(view.subs.sessions)
         for key, tab in pairs(ns.RaidTabs) do tab.Build(view.subs[key]) end
@@ -1129,6 +1145,10 @@ local function Changed(coll)
     end
 end
 ns.Listen("SYNC_CHANGED", Changed)
+-- Joined or left a guild while the page is open.
+ns.On("PLAYER_GUILD_UPDATE", function(unit)
+    if (unit == nil or unit == "player") and view.subs and ns.IsPageShown("raids") then view.ShowTab(view.tab) end
+end)
 ns.Listen("RAID_CHANGED", function() Changed() end)
 ns.Listen("ROSTER", function() Changed() end)
 ns.Listen("PERMS", function() Changed() end)
