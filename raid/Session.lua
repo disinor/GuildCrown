@@ -286,11 +286,24 @@ function R.List(days)
     return list
 end
 
--- The live (or paused) session this player runs, if any.
+-- The session this player runs, if any: the live one, else the paused one started last
+-- (a raid may stay paused for days while others are run).
 function R.MyActive()
     local me = ns.PlayerName()
+    local pid, pd
     for id, d in ns.Sync.Each(R.COLL) do
-        if (d.st == "live" or d.st == "pause") and d.lead == me then return id, d end
+        if d.lead == me then
+            if d.st == "live" then return id, d end
+            if d.st == "pause" and (not pd or (d.t0 or 0) > (pd.t0 or 0)) then pid, pd = id, d end
+        end
+    end
+    return pid, pd
+end
+
+-- Another raid of the same lead that is live now: only one can be tracked at a time.
+local function OtherLive(id, lead)
+    for other, d in ns.Sync.Each(R.COLL) do
+        if other ~= id and d.st == "live" and d.lead == lead then return Tr["У лидера уже идёт другой рейд: завершите его или поставьте на паузу."] end
     end
 end
 
@@ -598,9 +611,14 @@ local function Change(id, fn)
     local ok, perr = Store(id, d)
     if not ok then return false, perr end
     if d.st == "live" or d.st == "pause" then
-        Activate(id, d)
-        Beat()
-        if d.st == "live" then Track(true) end
+        -- The lead's client tracks it (R.Tick there picks it up); a change to a paused
+        -- raid does not take the place of a live one.
+        if d.lead == ns.PlayerName()
+            and (d.st == "live" or not active or active.id == id or active.d.st ~= "live") then
+            Activate(id, d)
+            Beat()
+            if d.st == "live" then Track(true) end
+        end
     elseif active and active.id == id then
         active = nil
         GuildCrownDB.raidBeat = nil
@@ -610,10 +628,10 @@ local function Change(id, fn)
 end
 
 function R.Start(id)
-    local other = R.MyActive()
-    if other and other ~= id then return false, Tr["У вас уже идёт другой рейд: сначала завершите его."] end
     return Change(id, function(d)
         if d.st ~= "plan" then return Tr["Рейд уже начат."] end
+        local busy = OtherLive(id, d.lead)
+        if busy then return busy end
         d.st, d.t0 = "live", ns.Now()
         ns.RaidReport.KeepPlan(d)
     end)
@@ -632,8 +650,23 @@ end
 function R.Resume(id)
     return Change(id, function(d)
         if d.st ~= "pause" then return Tr["Рейд не на паузе."] end
+        local busy = OtherLive(id, d.lead)
+        if busy then return busy end
         d.pz = CloseSpan(d.pz, Offset(d))
         d.st = "live"
+    end)
+end
+
+-- Goes on with a finished raid, also days later: the time since the end is a pause.
+function R.Reopen(id)
+    return Change(id, function(d)
+        if d.st ~= "done" or not d.t0 then return Tr["Рейд не завершён."] end
+        if ns.EPGP.RaidAwarded(id) then return Tr["За этот рейд уже начислены очки: сначала отмените начисление на вкладке EPGP."] end
+        local busy = OtherLive(id, d.lead)
+        if busy then return busy end
+        d.pz = CloseSpan(OpenSpan(d.pz, Offset(d, d.t1)), Offset(d))
+        if d.pz == "" then d.pz = nil end
+        d.st, d.t1 = "live", nil
     end)
 end
 
@@ -696,7 +729,11 @@ local function Restore()
 end
 
 R.Tick = function()
-    if not active then return end
+    if not active then
+        -- The guild master has resumed it, or handed it to this player.
+        if R.MyActive() then Restore() end
+        return
+    end
     -- The record may have been handed to someone else or ended elsewhere.
     local d = R.Get(active.id)
     if not d or d.lead ~= ns.PlayerName() or (d.st ~= "live" and d.st ~= "pause") then
@@ -704,6 +741,7 @@ R.Tick = function()
         GuildCrownDB.raidBeat = nil
         return
     end
+    if d.st ~= active.d.st then return Restore() end -- paused or resumed by the guild master
     Track(false)
 end
 

@@ -255,3 +255,34 @@ end
 function ns.TrySendChat(text, chatType)
     return ns.TryCall((C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage, text, chatType)
 end
+
+-- Guild chat linked to Discord refuses addon lines, even from a click: only the player's
+-- Enter sends them. So the text goes into the game's chat box, the next line after the
+-- one before was sent. Returns how many lines there are, or nil without a chat box.
+local typed = {} -- lines not sent yet; the first one is in the box
+
+local function TypeNext()
+    local open = (ChatFrameUtil and ChatFrameUtil.OpenChat) or ChatFrame_OpenChat
+    if not typed[1] or not open then return false end
+    return (pcall(open, (SLASH_GUILD1 or "/g") .. " " .. typed[1], DEFAULT_CHAT_FRAME))
+end
+
+function ns.TypeGuildChat(text)
+    -- The box holds 255 bytes together with the command.
+    typed = ns.SplitChat(text, 4, CHAT_LIMIT - #(SLASH_GUILD1 or "/g") - 5)
+    if not TypeNext() then typed = {} return nil end
+    return #typed
+end
+
+-- After every chat line sent. Another guild line instead of ours: the player changed
+-- their mind, the rest is dropped.
+function ns.NoteTypedChat(text, chatType)
+    if not typed[1] or chatType ~= "GUILD" or (issecretvalue and issecretvalue(text)) then return end
+    if text ~= typed[1] then typed = {} return end
+    table.remove(typed, 1)
+    -- a frame later: the box empties itself right after sending
+    if typed[1] then C_Timer.After(0, TypeNext) end
+end
+if hooksecurefunc and C_ChatInfo and C_ChatInfo.SendChatMessage then
+    hooksecurefunc(C_ChatInfo, "SendChatMessage", function(...) ns.NoteTypedChat(...) end)
+end

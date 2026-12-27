@@ -155,7 +155,7 @@ end
 function Rep.Points(id)
     local ep, gp, who = 0, 0, {}
     for opId, d in ns.Sync.Each("ledger") do
-        if d.s == id and not ns.EPGP.Undone(opId) then
+        if d.s == id and not ns.EPGP.Undone(opId) and not ns.EPGP.Duplicate(opId) then
             for name, v in pairs(d.pts or {}) do
                 if d.ty == "ep" then
                     ep = ep + v

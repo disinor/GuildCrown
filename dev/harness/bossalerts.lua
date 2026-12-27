@@ -237,4 +237,35 @@ GuildCrownDB.bossVoiceOff = true; begin(3491); cast(1.5); check("voice off: a ro
 A.SetOn(false); begin(3491); cast(1.5); check("off: nothing", not A.Frame():IsShown() and GuildCrownDB.noBossAlerts)
 A.SetOn(true); check("on: a sample", A.Frame():IsShown()); step(1); check("with a line", #rows() == 1); step(12); check("it goes away", not A.Frame():IsShown())
 begin(3491); A.Sample(); step(1); check("a sample never covers a fight", #rows() == 0); FireEvent("ENCOUNTER_END", 3491)
+-- moving the window: stays until "Готово", silent, never in a fight
+do
+  local before, f = said(), A.Frame()
+  check("move", A.Move() and f:IsShown() and f.move:IsShown()); step(30)
+  check("stays, all rows, no voice", f:IsShown() and #rows() == 3 and said() == before, #rows())
+  f.GetCenter = function() return 700, 500 end
+  local px, py = UIParent:GetCenter()
+  f.head:GetScript("OnDragStart")(f.head); f.head:GetScript("OnDragStop")(f.head); check("the place is kept", px == nil or GuildCrownDB.alertsAt and GuildCrownDB.alertsAt[1] == math.floor(700 - px + 0.5))
+  GuildCrownDB.alertsAt = { 5, 5 }
+  f.move.reset:GetScript("OnClick")(f.move.reset); check("back to its place", GuildCrownDB.alertsAt == nil)
+  f.move.done:GetScript("OnClick")(f.move.done); check("done", not f:IsShown() and not f.move:IsShown() and not A.Moving())
+  -- in a boss fight: the bar on top drags and closes, clicks go through the rest
+  local mouse, moving, guarded, lock = {}, 0, false, _G.InCombatLockdown
+  _G.InCombatLockdown = function() return true end
+  f.EnableMouse = function(_, on) mouse[#mouse + 1] = on end
+  f.StartMoving = function() moving = moving + 1 end
+  f.IsProtected = function() return guarded end
+  local head = f.head
+  local function drag() head:GetScript("OnDragStart")(head) local was = f.held head:GetScript("OnDragStop")(head) return was end
+  begin(3491); check("the bar is there", head:IsShown() and #mouse == 0)
+  check("dragged in a fight", drag() and moving == 1 and not f.held)
+  guarded = true; check("guarded by the game: not touched", not drag() and moving == 1); guarded = false
+  cast(1.5); check("a row", #rows() == 1)
+  head.close:GetScript("OnClick")(head.close); step(0.1); check("closed", #rows() == 0 and not head:IsShown())
+  local n = said(); step(30); cast(1.5); check("the voice stays", said() == n + 1 and #rows() == 0, said() - n)
+  FireEvent("ENCOUNTER_END", 3491); begin(3491); cast(1.5); check("back in the next fight", head:IsShown() and #rows() == 1); FireEvent("ENCOUNTER_END", 3491)
+  check("on trash the move mode works", A.Move() and f.move:IsShown())
+  head.close:GetScript("OnClick")(head.close); check("the cross ends it", not f:IsShown() and not A.Moving())
+  _G.InCombatLockdown = lock
+  A.Move(); begin(3491); check("a boss too", f:IsShown() and not f.move:IsShown() and not A.Moving()); check("not in a fight", not A.Move()); FireEvent("ENCOUNTER_END", 3491)
+end
 print("ERRORS", ERRORS)

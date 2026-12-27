@@ -487,7 +487,7 @@ function ns.IsPageShown(key)
 end
 
 ---------------------------------------------------------------------------
--- Slash sub-commands: /gcrown mobs, /gcrown discord, /gcrown sync, /gcrown synctest <text>, /gcrown traffic, /gcrown reset
+-- Slash sub-commands: /gcrown mobs, /gcrown move, /gcrown discord, /gcrown sync, /gcrown synctest <text>, /gcrown traffic, /gcrown reset
 ---------------------------------------------------------------------------
 
 -- What the sync sent and received since login; "before" is the size without compression.
@@ -544,6 +544,11 @@ function ns.SlashCommand(input)
     if cmd == "mobs" then
         ns.MobWatch.SetOn(not ns.MobWatch.IsOn())
         ns.Print(ns.MobWatch.IsOn() and Tr["окно мобов включено."] or Tr["окно мобов выключено."])
+        return true
+    end
+    if cmd == "move" then
+        local ok, err = ns.BossAlerts.Move()
+        if not ok then ns.Print(err) end
         return true
     end
     if cmd == "bug" then

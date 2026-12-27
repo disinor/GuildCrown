@@ -3,7 +3,7 @@
 ## Notes-ruRU: Управление гильдией: состав, права по рангам, набор игроков. Команда /gcrown.
 ## Notes: Guild management: roster, rank rights, recruiting. Open with /gcrown.
 ## IconTexture: Interface\AddOns\GuildCrown\icon
-## Version: 1.53.0
+## Version: 1.54.0
 ## X-Curse-Project-ID: 1891808
 ## LoadSavedVariablesFirst: 1
 ## SavedVariables: GuildCrownSync
@@ -81,6 +81,7 @@ raid\Leveling.lua
 raid\Comp.lua
 raid\Notes.lua
 raid\Report.lua
+raid\Gather.lua
 raid\BossGuides.lua
 raid\BossGuidesDeeps.lua
 raid\BossGuidesHyjal.lua

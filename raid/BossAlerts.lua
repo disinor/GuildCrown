@@ -66,27 +66,64 @@ function A.ForMe(who)
     return true
 end
 
+-- The bar on top of a window: it alone takes the mouse, to drag the window and to close it;
+-- clicks anywhere else go to the world. The game's own icons hang on these windows: should it
+-- guard one for that in a fight, it stays in its place.
+A.HEAD = 20
+function A.Head(f, title, drop, close)
+    local head = CreateFrame("Frame", nil, f)
+    head:SetPoint("TOPLEFT")
+    head:SetPoint("TOPRIGHT")
+    head:SetHeight(A.HEAD)
+    head:EnableMouse(true)
+    head:RegisterForDrag("LeftButton")
+    UI.Solid(head, "BACKGROUND", 0.05, 0.04, 0.03, 0.75):SetAllPoints()
+    head.title = Text(head, 12, C.gold)
+    head.title:SetPoint("LEFT", 8, 0)
+    head.title:SetText(title)
+    head.close = UI.Button(head, 18, 18, nil, "dark", "close")
+    head.close:SetPoint("RIGHT", -1, 0)
+    head.close:SetScript("OnClick", close)
+    function head.Drop()
+        if not f.held then return end
+        f.held = nil
+        f:StopMovingOrSizing()
+        drop(f)
+    end
+    head:SetScript("OnDragStart", function()
+        if InCombatLockdown() and f:IsProtected() == true then return end
+        f.held = true
+        f:StartMoving()
+    end)
+    head:SetScript("OnDragStop", head.Drop)
+    head:SetScript("OnHide", head.Drop)
+    f:EnableMouse(false)
+    f:SetMovable(true)
+    return head
+end
+
 local function Build()
     win = CreateFrame("Frame", nil, UIParent)
-    win:SetSize(460, ROWS * 46)
+    win:SetSize(460, A.HEAD + 4 + ROWS * 46)
     local at = GuildCrownDB and GuildCrownDB.alertsAt
     if type(at) == "table" and at[1] and at[2] then win:SetPoint("CENTER", UIParent, "CENTER", at[1], at[2]) else win:SetPoint("CENTER", 0, 190) end
     win:SetFrameStrata("HIGH")
     win:SetClampedToScreen(true)
-    win:SetMovable(true)
-    win:RegisterForDrag("LeftButton")
-    win:SetScript("OnDragStart", function(self) self:StartMoving() end)
-    win:SetScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
+    win.head = A.Head(win, Tr["Предупреждения"], function(self)
         local x, y = self:GetCenter()
         local px, py = UIParent:GetCenter()
         if x and px and GuildCrownDB then GuildCrownDB.alertsAt = { math.floor(x - px + 0.5), math.floor(y - py + 0.5) } end
+    end, function()
+        if not fight or fight.sample then return A.Stop() end
+        fight.closed = true -- the voice stays, and the window is back in the next fight
+        win.head:Hide()
+        ns.Print(Tr["Окно предупреждений закрыто до следующего босса, голос остаётся. Выключить совсем: «Рейды», «Тактики», «Подсказки в бою»."])
     end)
     win.rows = {}
     for i = 1, ROWS do
         local r = CreateFrame("Frame", nil, win)
         r:SetSize(460, 42)
-        r:SetPoint("TOP", 0, -(i - 1) * 46)
+        r:SetPoint("TOP", 0, -A.HEAD - 4 - (i - 1) * 46)
         UI.Solid(r, "BACKGROUND", 0.05, 0.04, 0.03, 0.8):SetAllPoints()
         UI.Border(r, C.bronze[1], C.bronze[2], C.bronze[3], 0.8, 0)
         r.icon = r:CreateTexture(nil, "ARTWORK")
@@ -332,7 +369,7 @@ local function Row(i, s)
     local named = s.units and s.units[1] and pcall(function() r.names:SetText(Names(s.units)) end)
     r.text:ClearAllPoints()
     r.text:SetPoint("LEFT", 48, named and 9 or 0)
-    r.text:SetPoint("RIGHT", call.marks and -10 or -130, named and 9 or 0)
+    r.text:SetPoint("RIGHT", s.unit and -130 or -10, named and 9 or 0) -- room for the name only when there is one
     if s.unit then -- the name and "is it me" are hidden from us, but they may be shown
         pcall(function() r.aim:SetText((UnitName(s.unit))) end)
         pcall(function()
@@ -528,19 +565,22 @@ function A.Tick()
             s.noted = true
             Note("marks", tostring(s.units and #s.units or 0), tostring(#fight.came))
         end
-        if t - s.at > (s.call.stay or A.STAY) then
+        if not fight.moving and t - s.at > (s.call.stay or A.STAY) then
             Unmark(s)
             table.remove(fight.shown, i)
         end
     end
     for i, r in ipairs(win.rows) do
-        if fight.shown[i] then Row(i, fight.shown[i]) else r.shows = nil r:Hide() end
+        if fight.shown[i] and not fight.closed then Row(i, fight.shown[i]) else r.shows = nil r:Hide() end
     end
-    if fight.sample and not fight.shown[1] then A.Stop() end
+    if fight.sample and not fight.moving and not fight.shown[1] then A.Stop() end
 end
 
 local function New(id)
     if not win then Build() end
+    win.head.Drop() -- it may be in the hand when a fight begins
+    win.head:Show()
+    if win.move then win.move:Hide() end
     fight = { id = id, began = GetTime(), calls = ns.BossCalls[id], casts = {}, channelled = {}, last = {}, shown = {}, log = {}, came = {}, heard = {}, beat = {}, begun = {}, others = {} }
     for n, c in ipairs(fight.calls) do if c.marks then fight.marks = n end end
 end
@@ -548,7 +588,6 @@ end
 function A.Start(id)
     if not A.IsOn() or not ns.BossCalls[id] then return false end
     New(id)
-    win:EnableMouse(false)
     win:Show()
     Listen(true)
     return true
@@ -575,6 +614,8 @@ function A.Stop()
     if win then
         for _, r in ipairs(win.rows) do r.shows = nil r:Hide() end
         if win.sample then win.sample:Hide() end
+        win.head.Drop()
+        if win.move then win.move:Hide() end
         win:Hide()
     end
 end
@@ -649,7 +690,6 @@ function A.Sample()
     New(3491)
     fight.sample = true
     fight.shown[1] = { call = fight.calls[1], n = 1, at = GetTime() + 6 }
-    win:EnableMouse(true)
     if not win.sample then
         win.sample = CreateFrame("Frame", nil, win)
         win.sample:SetSize(460, 32)
@@ -660,6 +700,48 @@ function A.Sample()
     ns.TankWatch.Sample()
     win:Show()
 end
+
+-- The windows stay on the screen, all rows full, until "Готово": to put them where one likes.
+-- Ends by itself when a boss fight begins.
+local function MoveFrame()
+    local f = CreateFrame("Frame", nil, win)
+    f:SetSize(460, 62)
+    f:SetPoint("TOP", win, "BOTTOM", 0, -2)
+    f:EnableMouse(true)
+    UI.Solid(f, "BACKGROUND", 0.05, 0.04, 0.03, 0.95):SetAllPoints()
+    UI.Border(f, C.gold[1], C.gold[2], C.gold[3], 0.9, 0)
+    local how = Text(f, 13, C.text)
+    how:SetPoint("TOP", 0, -8)
+    how:SetText(Tr["Перетащите окно мышью за верхнюю полоску"])
+    f.done = UI.Button(f, 130, 24, Tr["Готово"], "green", "check")
+    f.done:SetPoint("BOTTOMRIGHT", f, "BOTTOM", -4, 7)
+    f.done:SetScript("OnClick", function() A.Stop() end)
+    f.reset = UI.Button(f, 130, 24, Tr["Вернуть на место"], "dark")
+    f.reset:SetPoint("BOTTOMLEFT", f, "BOTTOM", 4, 7)
+    f.reset:SetScript("OnClick", function()
+        if GuildCrownDB then GuildCrownDB.alertsAt = nil end
+        win:ClearAllPoints()
+        win:SetPoint("CENTER", 0, 190)
+        ns.TankWatch.ResetPlace()
+    end)
+    return f
+end
+
+-- Returns ok, err.
+function A.Move()
+    if fight and not fight.sample then return false, Tr["Идёт бой с боссом: окно уже на экране, тащите его за верхнюю полоску."] end
+    A.Sample()
+    fight.moving = true
+    fight.shown = {}
+    for n = 1, math.min(ROWS, #fight.calls) do
+        fight.shown[n] = { call = fight.calls[n], n = n, at = GetTime(), told = true, raided = true, noted = true } -- no voice
+    end
+    win.move = win.move or MoveFrame()
+    win.move:Show()
+    return true
+end
+
+function A.Moving() return fight ~= nil and fight.moving == true end
 
 ----------------------------------------------------------------------------
 -- Debuffs on yourself: the game plays the sound. It takes the list only out of a fight, so

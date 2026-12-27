@@ -149,7 +149,8 @@ local function FillOp(row, op)
     local undone = E.Undone(op.id)
     row.when:SetText(date("%d.%m %H:%M", d.t))
     local text = E.OpText(d, v.focus)
-    if undone then text = Colored(text, C.faint) .. Colored(Tr["  отменено"], C.red) end
+    if undone then text = Colored(text, C.faint) .. Colored(Tr["  отменено"], C.red)
+    elseif E.Duplicate(op.id) then text = Colored(text, C.faint) .. Colored(Tr["  повтор, не засчитан"], C.gold) end
     row.text:SetText(text)
     row.text:SetTextColor(UI.Unpack(d.ty == "undo" and C.dim or C.text))
 end
@@ -554,6 +555,12 @@ ns.RaidTabs.epgp = {
                     lines[#lines + 1] = UI.PlayerList(names, 40)
                 end
                 if E.Undone(self.op.id) then lines[#lines + 1] = Colored(Tr["Отменено"], C.red) end
+                local first = E.Duplicate(self.op.id)
+                first = first and ns.Sync.Get(E.LEDGER, first)
+                if first then
+                    lines[#lines + 1] = Colored((Tr["Повтор: это уже начислил(а) %s %s. Эти очки не считаются."])
+                        :format(first.by, date("%d.%m %H:%M", first.t)), C.gold)
+                end
                 if E.ICan() and d.ty ~= "undo" and not E.Undone(self.op.id) then lines[#lines + 1] = Tr["Правый клик: отменить."] end
                 return table.concat(lines, "\n")
             end)

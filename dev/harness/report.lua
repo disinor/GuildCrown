@@ -76,6 +76,40 @@ print("plan line:", v.plan:GetText())
 check(v.plan:GetText():find("План 2: пришли 2"), "plan line in card")
 check(v.buttons.export:IsShown() and v.buttons.chat:IsShown(), "report buttons")
 for _, row in ipairs(v.people.rows) do if row:IsShown() and row.p then print("  ", row.name:GetText(), row.state:GetText()) end end
+-- "В чат": the addon sends nothing itself, the lines wait in the chat box for Enter
+do
+    local box, sent = {}, 0
+    ChatFrameUtil.OpenChat = function(t) box[#box + 1] = t end
+    local real = C_ChatInfo.SendChatMessage
+    C_ChatInfo.SendChatMessage = function() sent = sent + 1 end
+    local function Press()
+        box = {}
+        v.buttons.chat:GetScript("OnClick")(v.buttons.chat)
+        local c = ns.UI.ConfirmFrame(); c.yes:GetScript("OnClick")(c.yes)
+    end
+    local prefix = (SLASH_GUILD1 or "/g") .. " "
+    Press()
+    check(#box == 1 and box[1] == prefix .. table.concat(Rep.ChatLines(v.selected), " "), "a short report is one line")
+    local short = Rep.ChatLines
+    Rep.ChatLines = function(i) local l = short(i); l[#l + 1] = ("Не пришли: Рядовой, "):rep(8) .. "конец."; return l end
+    Press()
+    check(#box == 1 and box[1]:sub(1, #prefix) == prefix and sent == 0, "report in the chat box, not sent")
+    local whole = {}
+    for _ = 1, 5 do
+        local n, line = #box, box[#box]:sub(#prefix + 1)
+        check(#box[n] <= 255, "fits with the command " .. #box[n])
+        whole[#whole + 1] = line
+        ns.NoteTypedChat(line, "GUILD"); RunTimers()
+        if #box == n then break end
+    end
+    check(#whole > 1 and table.concat(whole, " ") == table.concat(Rep.ChatLines(v.selected), " "), "whole report, line by line " .. #whole)
+    Press()
+    ns.NoteTypedChat("другое", "GUILD"); RunTimers()
+    ns.NoteTypedChat(whole[1], "GUILD"); RunTimers()
+    check(#box == 1, "another line drops the rest")
+    C_ChatInfo.SendChatMessage = real
+    Rep.ChatLines = short
+end
 -- form: new raid with "create event"
 v.OpenForm(nil)
 local form = v.form

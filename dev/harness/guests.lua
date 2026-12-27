@@ -13,6 +13,7 @@ ns.Sync.Put("rsess", "s1", raid("done"))
 ns.Sync.Put("rsess", "s2", raid("pause"))
 local aw = E.RaidAward(ns.Raids.Get("s1"))
 check(aw[GM] and aw[OF] and not aw[GUEST], "no EP for a guest")
+NOW = NOW + 31 -- the guild data has settled
 check(E.AwardRaid("s1"), "award")
 for _, d in ns.Sync.Each(E.LEDGER) do check(d.pts[GM] and not d.pts[GUEST], "ledger without the guest") end
 -- points given to a guest earlier are not shown

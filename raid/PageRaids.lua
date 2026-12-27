@@ -314,13 +314,14 @@ local function UpdateButtons(id, d)
         edit = can and (st == "plan" or st == "live" or st == "pause"),
         delete = d and d.event and ns.Events.CanManage(ns.Events.Get(d.ev))
             or can and (st == "plan" or st == "done" or st == "cancel"),
+        reopen = can and st == "done",
         export = st == "done",
         chat = st == "done" and can,
         event = can and st == "plan" and not (d.ev and ns.Events.Get(d.ev)) and ns.Events.CanCreate(),
         award = st == "done" and ns.EPGP.ICan() and not ns.EPGP.RaidAwarded(id),
     }
     local x = 0
-    for _, key in ipairs({ "run", "start", "pause", "resume", "finish", "edit", "event", "cancel", "award", "export", "chat", "delete" }) do
+    for _, key in ipairs({ "run", "start", "pause", "resume", "finish", "edit", "event", "cancel", "reopen", "award", "export", "chat", "delete" }) do
         local b = view.buttons[key]
         b:SetShown(show[key] and true or false)
         if show[key] then
@@ -367,6 +368,11 @@ local function UpdateDetail()
     UpdateButtons(id, d)
     if not d then return end
     view.title:SetText(d.n)
+    local gather
+    if d.event then gather = R.CanCreate() and (d.lead or ns.PlayerName()) == ns.PlayerName()
+    else gather = (d.st == "plan" or d.st == "live" or d.st == "pause") and R.CanRun(d) end
+    view.gather:SetShown(gather and true or false)
+    view.title:SetPoint("RIGHT", gather and -156 or -12, 0)
     local st = d.s and ns.Statics.Get(d.s)
     view.sub:SetText((Tr["%s%s  |  лидер: %s"]):format(d.z ~= "" and ns.Data.PlaceName(d.z) or Tr["Рейд не выбран"],
         st and (Tr["  |  статик «"] .. st.name .. "»") or "", d.lead or ""))
@@ -909,6 +915,25 @@ local function BuildSessions(page)
                 if name ~= rd.lead then Done(Tr["Рейд передан: "] .. name .. ".", R.SetLead(id, name)) end
             end)
         end)
+        view.gather = UI.Button(body, 136, 22, ns.TrC("Объявить сбор", "raid"), "green", "megaphone")
+        view.gather:SetPoint("TOPRIGHT", -12, -7)
+        UI.Tooltip(view.gather, ns.TrC("Объявить сбор", "raid"), Tr["Пригласить в рейд всех из списка, кто в сети: ответили «Буду» или «Опоздаю» либо стоят в составе статика. Объявление для чата гильдии появится в строке чата: Enter - отправить, Esc - не надо."])
+        view.gather:SetScript("OnClick", function()
+            local rd = view.selected and Find(view.selected)
+            if not rd then return end
+            local names, offline, unsure = ns.RaidGather.List(rd)
+            if #names == 0 then return Done(nil, ns.RaidGather.Start(rd)) end
+            local text = (Tr["Пригласить в рейд: %d?"]):format(#names) .. "\n\n" .. table.concat(names, ", ")
+            if offline > 0 then text = text .. "\n\n" .. (Tr["Не в сети: %d."]):format(offline) end
+            if unsure > 0 then text = text .. "\n" .. (Tr["Не уверены, их не зовём: %d."]):format(unsure) end
+            UI.Confirm(text, Tr["Пригласить"], function()
+                local ok, result = ns.RaidGather.Start(rd)
+                Done(ok and (Tr["Зову игроков: %d. Первых четверых сразу, остальных - когда кто-нибудь войдёт в группу."]):format(result), ok, result)
+                if ok and IsInGuild() then
+                    ns.TypeGuildChat((Tr["[GuildCrown] Сбор в рейд «%s»! Рассылаю приглашения всем, кто записался."]):format(rd.n))
+                end
+            end)
+        end)
         view.state = Text(body, 13, C.text)
         view.state:SetPoint("TOPLEFT", 12, -56)
         view.counts = Text(body, 12, C.text)
@@ -943,6 +968,11 @@ local function BuildSessions(page)
         ActionButton("resume", 130, Tr["Продолжить"], "green", "check", function()
             Done(Tr["Рейд продолжается."], R.Resume(view.selected))
         end)
+        ActionButton("reopen", 130, Tr["Продолжить"], "green", "check", function()
+            local rd = R.Get(view.selected)
+            UI.Confirm((Tr["Продолжить рейд «%s»? Боссы, лут и посещаемость сохранятся, перерыв не засчитается."]):format(rd and rd.n or ""), Tr["Продолжить"],
+                function() Done(Tr["Рейд продолжается."], R.Reopen(view.selected)) end)
+        end)
         ActionButton("finish", 120, Tr["Завершить"], "gold", "check", function()
             local rd = R.Get(view.selected)
             UI.Confirm((Tr["Завершить рейд «%s»? Учёт присутствия остановится."]):format(rd and rd.n or ""), Tr["Завершить"],
@@ -962,9 +992,10 @@ local function BuildSessions(page)
             local lines = ns.RaidReport.ChatLines(view.selected)
             if #lines == 0 then return end
             UI.Confirm(Tr["Написать итоги рейда в чат гильдии?\n\n"] .. table.concat(lines, "\n"), Tr["Написать"], function()
-                local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
-                for _, l in ipairs(lines) do pcall(send, l, "GUILD") end
-                Status(Tr["Итоги написаны в чат гильдии."], true)
+                local n = ns.TypeGuildChat(table.concat(lines, " "))
+                if not n then return Status(Tr["Не удалось открыть строку чата."]) end
+                Status(n == 1 and Tr["Текст в строке чата: нажмите Enter."]
+                    or (Tr["Текст в строке чата. Сообщений: %d, после каждого нажмите Enter."]):format(n), true)
             end)
         end)
         ActionButton("event", 150, Tr["Открыть запись"], "gold", "calendar", function()

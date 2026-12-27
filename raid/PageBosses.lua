@@ -205,7 +205,7 @@ local function Build(page)
     local lp = UI.Panel(page, lw, h - top)
     lp:SetPoint("TOPLEFT", 0, -top)
     UI.PanelHeader(lp, "crown", Tr["Боссы"])
-    v.list = UI.ScrollList(lp, math.max(4, math.floor((h - top - 52 - 112) / 24)), 24, function(row)
+    v.list = UI.ScrollList(lp, math.max(4, math.floor((h - top - 52 - 142) / 24)), 24, function(row)
         row.name = Text(row, 13, C.text)
         row.name:SetPoint("LEFT", 8, 0)
         row.name:SetPoint("RIGHT", -6, 0)
@@ -255,6 +255,15 @@ local function Build(page)
     UI.Tooltip(v.alerts, Tr["Подсказки в бою"], Tr["Когда босс начинает опасную способность, показать, что делать, и сказать это вслух. Если лужа или метка на вас самих, голос скажет и об этом, а красным появится название (если нет DBM). "]
         .. Tr["Танкам голос говорит, когда забрать босса, а в окошке видны заряды на каждом танке. "]
         .. Tr["Способности, которых игра не показывает аддонам, пропускаются. Включите, чтобы увидеть образец, его можно перетащить мышью."])
+
+    v.move = UI.Button(lp, lw - 16, 24, Tr["Передвинуть предупреждения"], "dark")
+    v.move:SetPoint("BOTTOM", 0, 112)
+    UI.Tooltip(v.move, Tr["Передвинуть предупреждения"], Tr["Показать окно с предупреждениями, чтобы перетащить его мышью. Танкам видно и окно с зарядами на танках. Место запомнится. В бою его тоже можно тащить за верхнюю полоску, а клики проходят сквозь окно. Команда: /gcrown move."])
+    v.move:SetScript("OnClick", function()
+        local ok, err = ns.BossAlerts.Move()
+        if not ok then return Status(err) end
+        ns.ToggleMain() -- it would lie over the warnings
+    end)
 
     local d = UI.Panel(page, w - lw - 8, h - top)
     d:SetPoint("TOPLEFT", lw + 8, -top)

@@ -117,20 +117,18 @@ local function Build()
     frame:SetSize(440, 22 + MOST * ROW)
     frame:SetFrameStrata("HIGH")
     frame:SetClampedToScreen(true)
-    frame:SetMovable(true)
-    frame:RegisterForDrag("LeftButton")
     local at = GuildCrownDB and GuildCrownDB.tankWatchAt
     if type(at) == "table" and at[1] and at[2] then frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", at[1], at[2]) else frame:SetPoint("CENTER", 0, -190) end
-    frame:SetScript("OnDragStart", function(self) self:StartMoving() end)
-    frame:SetScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
-        local x, y = self:GetLeft(), self:GetTop()
-        if x and y and GuildCrownDB then GuildCrownDB.tankWatchAt = { math.floor(x + 0.5), math.floor(y + 0.5) } end
-    end)
     UI.Solid(frame, "BACKGROUND", 0.05, 0.04, 0.03, 0.75):SetAllPoints()
     UI.Border(frame, C.bronze[1], C.bronze[2], C.bronze[3], 0.8, 0)
-    frame.title = Text(frame, 12, C.gold)
-    frame.title:SetPoint("TOPLEFT", 8, -5)
+    frame.head = ns.BossAlerts.Head(frame, "", function(self)
+        local x, y = self:GetLeft(), self:GetTop()
+        if x and y and GuildCrownDB then GuildCrownDB.tankWatchAt = { math.floor(x + 0.5), math.floor(y + 0.5) } end
+    end, function() -- until the next boss
+        T.Stop()
+        T.EndSample()
+    end)
+    frame.title = frame.head.title
     frame.rows = {}
     for i = 1, MOST do
         local r = CreateFrame("Frame", nil, frame)
@@ -191,7 +189,6 @@ function T.Start(id)
     on = set
     T.EndSample()
     Names(T.list)
-    frame:EnableMouse(false) -- clicks go through it in a fight
     frame.title:SetText(swap > 0 and (Tr["Танки: смена на %d"]):format(swap) or Tr["Танки"])
     for i in ipairs(T.list) do
         local ok, err = pcall(function() set[i]:Show() set[i]:SetEnabled(true) end)
@@ -230,8 +227,14 @@ function T.Sample()
     frame.title:SetText((Tr["Танки: смена на %d"]):format(2))
     Names({ { name = "" }, { name = Tr["Второй танк"] } })
     frame.sample:Show()
-    frame:EnableMouse(true)
     frame:Show()
+end
+
+function T.ResetPlace()
+    if GuildCrownDB then GuildCrownDB.tankWatchAt = nil end
+    if not frame then return end
+    frame:ClearAllPoints()
+    frame:SetPoint("CENTER", 0, -190)
 end
 
 function T.EndSample()

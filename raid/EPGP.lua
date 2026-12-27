@@ -15,6 +15,10 @@
 --   ref  loot record id: GP for one handed-out item is charged once
 --   r    reason, by author, t time
 --
+-- Some things are given once: EP for a raid, GP for a handed-out item, the decay
+-- of a week. Two officers may still write them both before their copies meet;
+-- then only the earliest one that is not undone counts (E.Duplicate).
+--
 -- PR = EP / (base GP + GP). Players below the minimum EP are ranked after
 -- everyone who reached it. Alts: an alt's points belong to its main.
 
@@ -181,13 +185,26 @@ local function Ops()
     return list, undone
 end
 
+-- What an operation may be given for only once; nil when it can be repeated.
+local function OnceKey(d)
+    if d.ty == "ep" and d.kind == "raid" and d.s then return "raid\n" .. d.s end
+    if d.ty == "gp" and d.ref then return "loot\n" .. d.ref end
+    if d.ty == "decay" then return "decay\n" .. d.pool .. "\n" .. d.per end
+end
+
 local function Build()
-    local pools, undone = {}, nil
-    local ops
-    ops, undone = Ops()
+    local pools = {}
+    local ops, undone = Ops()
+    local first, dup = {}, {} -- [key] = id of the one that counts; [id] = the one it repeats
+    for _, op in ipairs(ops) do
+        local key = not undone[op.id] and OnceKey(op.d)
+        if key then
+            if first[key] then dup[op.id] = first[key] else first[key] = op.id end
+        end
+    end
     for _, op in ipairs(ops) do
         local d = op.d
-        if not undone[op.id] and d.ty ~= "undo" then
+        if not undone[op.id] and not dup[op.id] and d.ty ~= "undo" then
             local pool = pools[d.pool]
             if not pool then
                 pool = {}
@@ -211,13 +228,16 @@ local function Build()
             end
         end
     end
-    cache = { pools = pools, undone = undone, ops = ops }
+    cache = { pools = pools, undone = undone, dup = dup, ops = ops }
     return cache
 end
 
 local function Cache() return cache or Build() end
 
 function E.Undone(id) return Cache().undone[id] ~= nil end
+
+-- The operation this one repeats (same raid, item or week), nil when it counts.
+function E.Duplicate(id) return Cache().dup[id] end
 
 function E.Points(name, pool)
     local p = (Cache().pools[pool or ""] or {})[E.Main(name)]
@@ -365,7 +385,17 @@ function E.Undo(id, reason)
     if not d then return false, Tr["Операция не найдена."] end
     if d.ty == "undo" then return false, Tr["Отмену отменить нельзя: сделайте новое начисление."] end
     if E.Undone(id) then return false, Tr["Эта операция уже отменена."] end
-    return Put({ ty = "undo", pool = d.pool, u = id, r = Reason(reason) })
+    -- Its repeats go with it, or the next one would count instead.
+    local ids = { id }
+    for other, of in pairs(Cache().dup) do
+        if of == id then ids[#ids + 1] = other end
+    end
+    local ok, err, op
+    for i = #ids, 1, -1 do
+        ok, err, op = Put({ ty = "undo", pool = d.pool, u = ids[i], r = Reason(reason) })
+        if not ok then return false, err end
+    end
+    return ok, err, op
 end
 
 -- Week key for decay: one decay per pool and week.
@@ -459,6 +489,10 @@ function E.AwardRaid(sessionID, amount)
     local s = ns.Raids.Get(sessionID)
     if not s or s.st ~= "done" then return false, Tr["EP за рейд начисляются после его завершения."] end
     if E.RaidAwarded(sessionID) then return false, Tr["EP за этот рейд уже начислены."] end
+    -- Someone may have given them already, and the attendance may be incomplete.
+    if not ns.Sync.Settled() then
+        return false, Tr["Данные гильдии ещё загружаются: возможно, очки уже начислил другой офицер. Подождите немного и нажмите снова."]
+    end
     local pts, n = {}, 0
     for name, a in pairs(E.RaidAward(s, amount)) do
         pts[name] = a.ep

@@ -56,7 +56,8 @@ check(aw[GM].ep == 20 and aw[OF].ep == 15 and aw[PR].ep == 20, "award by config:
 c.late = 5; E.SaveConfig(c)
 aw = E.RaidAward(ns.Raids.Get("s1")); check(aw[OF].ep == 10 and aw[OF].why:find("опоздание"), "late penalty when on")
 c.late = 0; E.SaveConfig(c)
-NOW = NOW + 1; local okA, _, aid = E.AwardRaid("s1"); check(okA, "award raid")
+local okW, errW = E.AwardRaid("s1"); check(not okW and errW:find("загружаются") and not E.RaidAwarded("s1"), "not while the guild data is loading")
+NOW = NOW + 31; local okA, _, aid = E.AwardRaid("s1"); check(okA, "award raid " .. tostring(_))
 check(not E.AwardRaid("s1"), "award once")
 NOW = NOW + 1; E.Undo(aid, "пересчёт"); NOW = NOW + 1; check(E.AwardRaid("s1"), "award again after undo")
 -- pools per static
@@ -143,4 +144,50 @@ aw3.setup:GetScript("OnClick")(aw3.setup)
 check(rv.tab == "epgp" and v.settings:IsShown() and not aw3:IsShown(), "to the settings")
 v.picked = {}; v.award:Open()
 check(v.award.amount:GetText() == "20" and v.award.reason:GetText() ~= "", "the EPGP tab's form is filled in too")
+-- the same thing given by two officers before their copies met: the earliest counts
+do
+  v.award:Hide()
+  E.SetMain(OF, nil)
+  local can = ns.Perms.Can
+  ns.Perms.Can = function(n, k) if n == OF and k == "epgp" then return true end return can(n, k) end
+  local function From(id, d)
+    d.by, d.pool = OF, d.pool or ""
+    FireEvent("CHAT_MSG_ADDON", "GuildCrown1", Ser:Serialize({ t = "PUT", c = "ledger", i = id, r = { v = NOW * 1000 + 5, a = OF, d = d } }), "GUILD", OF)
+    check(ns.Sync.Get(E.LEDGER, id), "came: " .. id)
+  end
+  ns.Sync.Put("rsess", "s4", { n = "Двойной", m = 0, z = "", lead = GM, by = GM, t = t0, ps = t0, pe = t0 + 7200,
+    st = "done", t0 = t0, t1 = t0 + 7200, p = { [GM] = "0-7200" }, bench = {}, k = {} })
+  NOW = NOW + 100
+  local ep0, gp0 = E.Points(GM)
+  local _, _, mine = E.AwardRaid("s4", 25)
+  check(near(E.Points(GM), ep0 + 25), "mine counts while it is the only one")
+  From("d1", { ty = "ep", kind = "raid", s = "s4", pts = { [GM] = 30 }, r = "Рейд", t = NOW - 50 })
+  check(near(E.Points(GM), ep0 + 30), "the earlier one counts, once " .. E.Points(GM))
+  check(E.RaidAwarded("s4") == "d1" and E.Duplicate(mine) == "d1" and not E.Duplicate("d1"), "mine is the repeat")
+  check(ns.RaidReport.Points("s4") == 30, "the report counts it once")
+  v.focus = nil; v.Refresh()
+  local seen
+  for _, r in ipairs(v.ops.rows) do if r.op and r.op.id == mine then
+    seen = r.text:GetText():find("повтор", 1, true)
+  end end
+  check(seen, "marked in the ledger")
+  NOW = NOW + 1; check(E.Undo(mine, "повтор") and near(E.Points(GM), ep0 + 30), "undoing the repeat changes nothing")
+  From("d2", { ty = "ep", kind = "raid", s = "s4", pts = { [GM] = 30 }, r = "Рейд", t = NOW })
+  NOW = NOW + 1; check(E.Undo("d1", "x") and near(E.Points(GM), ep0) and not E.RaidAwarded("s4"), "undoing the award takes its repeats too")
+  NOW = NOW + 1; check(E.AwardRaid("s4", 10) and near(E.Points(GM), ep0 + 10), "and it can be given again")
+  -- GP for one item
+  E.ChargeLoot("loot1", GM, 40, 1, "Шлем")
+  From("g1", { ty = "gp", kind = "loot", ref = "loot1", pts = { [GM] = 40 }, r = "Шлем", t = NOW + 2 })
+  local _, gp1 = E.Points(GM); check(near(gp1, gp0 + 40), "GP for an item once")
+  -- the decay of a week
+  local week, eb = "2030-01", E.Points(GM)
+  From("w1", { ty = "decay", pct = 10, per = week, t = NOW + 3 })
+  From("w2", { ty = "decay", pct = 10, per = week, t = NOW + 4 })
+  check(near(E.Points(GM), eb * 0.9), "one decay a week")
+  -- by hand the same can be given again and again
+  local em = E.Points(GM)
+  NOW = NOW + 10; E.Award("ep", { GM }, 5, "Бонус"); E.Award("ep", { GM }, 5, "Бонус")
+  check(near(E.Points(GM), em + 10), "manual awards are never repeats")
+  ns.Perms.Can = can
+end
 print("ERRORS", bad + (ERRORS or 0))
