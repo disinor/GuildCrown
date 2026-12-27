@@ -1,4 +1,4 @@
--- Ground markers: sane places, the panel's secure buttons, the legend by a message and by sight.
+-- Ground markers: sane places, the panel's secure buttons, the legend by a message and with the fight.
 local H = (arg[0]:match("^(.*/)") or "./")
 local ns = dofile(H .. "run2.lua")
 ERRORS = 0
@@ -20,6 +20,8 @@ M.Send = function(m) out[#out + 1] = m end
 local create = CreateFrame
 _G.CreateFrame = function(kind, name, parent, template)
   local f = create(kind, name, parent)
+  local put = f.SetPoint -- where it was put last
+  f.SetPoint = function(self, ...) assert(not (fight and self.guard), "moved in a fight") local t = { ... } self.x, self.y = t[#t - 1], t[#t] return put(self, ...) end
   if template == "SecureActionButtonTemplate" then f.secure, f.attr = true, {} f.SetAttribute = function(self, k, x) assert(not fight) self.attr[k] = x end end
   return f
 end
@@ -104,19 +106,33 @@ M.Receive({ t = "L", id = 3337, w = { [1] = "От лида" } }, "Лид"); grou
 M.Open(3337); M.Edit(true); p.reset:GetScript("OnClick")(p.reset); M.SaveTexts()
 check("as it was", GuildCrownDB.markerWords == nil and ns.Sync.Get("mark", "3337") == nil and M.Text(3337, b[1]) == b[1][1]); p:Hide()
 group = true
--- by sight, also in a fight and without the offer
-local unit; _G.UnitGUID = function() return unit end; _G.UnitIsDead = function() return false end
-ns.BossOffer.SetOn(false)
-unit = "Creature-0-1-249-7-" .. G.NPC[3337] .. "-00001A"
-M.SetOn(false); FireEvent("NAME_PLATE_UNIT_ADDED", "nameplate1"); check("switched off", not l:IsShown())
-M.SetOn(true); group = false; FireEvent("NAME_PLATE_UNIT_ADDED", "nameplate1"); check("alone: nothing", not l:IsShown())
-group = true; FireEvent("NAME_PLATE_UNIT_ADDED", "nameplate1"); check("seen: the legend", l:IsShown() and l.id == 3337)
-l.close:GetScript("OnClick")(l.close); FireEvent("NAME_PLATE_UNIT_ADDED", "nameplate1"); check("once", not l:IsShown())
-ns.BossOffer.SetOn(true); FireEvent("NAME_PLATE_UNIT_ADDED", "nameplate1")
-local o = ns.BossOffer.Frame(); check("the notice has the button", o:IsShown() and o.markers:IsShown())
-o.markers:GetScript("OnClick")(o.markers); check("it opens the panel", p:IsShown() and p.id == 3337 and not o:IsShown())
+-- by itself, when the fight begins
+M.SetOn(false); FireEvent("ENCOUNTER_START", 3337); check("switched off", not l:IsShown())
+M.SetOn(true); group = false; FireEvent("ENCOUNTER_START", 3337); check("alone: nothing", not l:IsShown())
+group = true; FireEvent("ENCOUNTER_START", 3337); check("the fight: the legend", l:IsShown() and l.id == 3337)
+l.close:GetScript("OnClick")(l.close); FireEvent("ENCOUNTER_START", 3337); check("once", not l:IsShown())
 -- the tab
 v.OpenBoss(3342); check("the button and the boss's own name", v.markers:IsShown() and v.name:GetText() == "Старейшина Миндерел", v.name:GetText())
 v.OpenBoss(1084); check("not for others", not v.markers:IsShown())
 M.list[1084] = kept; v.OpenBoss(1084); check("Onyxia has them too", v.markers:IsShown())
+-- the signs of the legend as buttons
+local kind = "raid"; _G.GetInstanceInfo = function() return "", kind, 9, "", 0, 0, false, 2981 end
+local x, y; local function at(f) return f.x, f.y end
+p:Hide(); l:Hide(); lead = true; FireEvent("GROUP_ROSTER_UPDATE"); local _, _, pad = M.Frames(); pad.guard = true for _, b in ipairs(pad.buttons) do b.guard = true end
+check("no legend: a strip the game shows with a boss", pad.mode == "strip" and driver and driver[1] == pad and driver[3]:find("boss1") and not pad:IsShown() and pad.buttons[8]:IsShown())
+fight = true; M.ShowLegend(3337); x, y = at(l); local px, py = at(pad)
+check("it comes in a fight: under the strip, nothing secure is touched", l:IsShown() and pad.mode == "strip" and x == px and y == py - pad.tall)
+fight = false; FireEvent("PLAYER_REGEN_ENABLED"); x, y = at(l)
+check("after it: buttons over the signs", pad.mode == 3337 and pad:IsShown() and driver == nil and y == py)
+local n = 0; for m, b in ipairs(pad.buttons) do if b:IsShown() then n = n + 1 end end; check("only those of this boss", n == 5 and pad.buttons[M.list[3337][1][3][1]]:IsShown(), n)
+local b4 = pad.buttons[4]; check("a click moves, the right one clears", b4.attr.type == "worldmarker" and b4.attr.marker == 4 and b4.attr.action1 == "set" and b4.attr.action2 == "clear")
+fight = true; M.ShowLegend(3337); x, y = at(l); check("the same one in a fight stays", y == py)
+M.ShowLegend(3342); x, y = at(l); check("another one goes under the buttons", y == py - pad.tall)
+l:GetScript("OnDragStart")(l); check("not dragged off its buttons", not l.moved)
+l:Hide(); check("closed in a fight: no error", pad.mode == 3337); fight = false; FireEvent("PLAYER_REGEN_ENABLED"); check("the strip again", pad.mode == "strip" and not pad:IsShown())
+M.ShowLegend(3342); l:GetScript("OnDragStart")(l); check("dragged: the buttons wait", pad.mode == nil and not pad:IsShown())
+l:GetScript("OnDragStop")(l); check("and come back", pad.mode == 3342 and pad:IsShown())
+UIParent:SetSize(1600, 900); GuildCrownDB.markersAt = { 1500, 40 }; M.ShowLegend(3342)
+check("at the edge: both moved back alike", l.x == pad.x and l.y == pad.y and l.x == 1270 and l.y == 36 + 32 * #M.list[3342], l.x .. " " .. l.y); GuildCrownDB.markersAt = nil
+lead = false; FireEvent("GROUP_ROSTER_UPDATE"); check("a plain raider: the legend only", l:IsShown() and pad.mode == nil and not pad:IsShown() and driver == nil)
 print("ERRORS", ERRORS)

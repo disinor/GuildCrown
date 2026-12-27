@@ -1,5 +1,5 @@
--- GuildCrown: the button of the guild's voice channel (core/Voice.lua), on the pages
--- "Гильдия" and "Сообщения": joins, a second click leaves; every copy shows the same state.
+-- GuildCrown: the button of the guild's voice channel (core/Voice.lua), in the title bar
+-- of the window: joins, a second click leaves; every copy shows the same state.
 --   b = UI.VoiceButton(parent, w, h); b:Update()
 
 local _, ns = ...

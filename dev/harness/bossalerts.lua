@@ -25,15 +25,15 @@ ns.Roles.Get = function() return role end
 ns.Roster.Get = function() return {} end
 
 local WHO = { tank = true, healer = true, near = true, far = true, rest = true }
-local KIND = { "start", "runs", "done", "chan", "ends", "over", "adds", "charm", "emote", "aura" }
+local KIND = { "start", "runs", "done", "chan", "ends", "over", "adds", "charm", "emote", "aura", "cotank" }
 local files = 0
 for id, list in pairs(ns.BossCalls) do
   check("a boss we know: " .. id, G.NPC[id] ~= nil)
   for n, c in ipairs(list) do
     local kinds = 0 for _, k in ipairs(KIND) do if c[k] then kinds = kinds + 1 end end
-    check(("rule %d of %s"):format(n, id), c[1] > 0 and type(c[2]) == "string" and (kinds == 1 or c.at and kinds == 0) and (not c.at or c.every > c.gap) and (not c.who or WHO[c.who]) and (c.aura or c.gap or c.adds), kinds)
+    check(("rule %d of %s"):format(n, id), c[1] > 0 and type(c[2]) == "string" and (kinds == 1 or c.at and kinds == 0 or kinds == 2 and c.aura and c.mute) and (not c.at or c.every > c.gap) and (not c.who or WHO[c.who]) and (c.aura or c.cotank or c.gap or c.adds), kinds)
     local f = io.open(("%s../../media/voice/calls/%d_ru_%02d.ogg"):format(H, id, n), "rb")
-    check(("recording %d of %s"):format(n, id), f and f:read(4) == "OggS") if f then f:close() end
+    check(("recording %d of %s"):format(n, id), c.mute and not c.aura or f and f:read(4) == "OggS") if f then f:close() end
   end
 end
 
@@ -135,6 +135,7 @@ check("me: no red window", not r.me:IsShown()); step(0.5); check("the game gives
 raidUp(); begin(3337); A.Given = function() return 3 end; wrath("raid1", "raid2", "player"); step(0.5); check("the game says it: only a signal from us", #played == 0 and beeps == 1); A.Given = oldGiven
 step(7); each("UNIT_SPELLCAST_START"); step(3); each("UNIT_SPELLCAST_SUCCEEDED"); each("UNIT_SPELLCAST_STOP"); debuff("raid1"); step(0.3); check("roots name nobody", not has(3337, 4))
 begin(3491); cast(1.5); step(0.1); check("the next row is an ordinary one", has(3491, 1) and names() == "")
+A.LEADER_TELLS = true -- as in a release
 -- the marked, to the whole raid: icons and the chat, only when switched on
 local put, chat, forbid, saved = {}, {}, nil, { C_ChatInfo, _G.IsInRaid, _G.IsInGroup, _G.UnitIsGroupLeader }
 _G.C_ChatInfo = { SendChatMessage = function(t, c) if forbid then FireEvent("ADDON_ACTION_BLOCKED", "GuildCrown", "SendChatMessage()") else chat[#chat + 1] = c .. " " .. t end end }
@@ -157,6 +158,24 @@ local function ravens(u) begin(3342, u or { target = { level = 62, power = 1 } }
 ravens({ target = { level = 62, power = 0 } }); check("one with mana is no raven", not has(3342, 3))
 ravens({ target = { level = -1, power = 0 } }); check("a huntress is no raven", not has(3342, 3))
 ravens(); check("a raven in the target", has(3342, 3) and #chat == 1); step(3); check("a plain member writes nothing", #chat == 1)
+-- tank swaps: written by a leader who is no tank himself, by the cast alone
+local lead, aimed, lines = _G.UnitIsGroupLeader, nil, #chat
+_G.UnitIsGroupLeader = function(u) return u == "player" end
+_G.UnitSpellTargetName = function() return aimed end
+local function tells(id, n, go) local was = #chat begin(id) go() step(0.5) local text = "RAID " .. ns.BossCalls[id][n][2] local k = 0 for i = was + 1, #chat do if chat[i] == text then k = k + 1 end end return k, #chat - was, has(id, n) end
+local function swap(label, id, n, yes, no)
+  local k, all, row = tells(id, n, yes) check(label .. ": in the chat once, not on his screen", k == 1 and not row, k .. " of " .. all)
+  for i, f in ipairs(no) do check(label .. ": not by another cast " .. i, tells(id, n, f) == 0) end
+end
+local function len(s) return function() cast(s) end end
+swap("Nythus", 3348, 3, len(3), { len(2), len(5) })
+swap("Amethrax", 3484, 4, len(1), { len(1.9), len(3) })
+swap("Dellynar", 3487, 7, len(3.5), { len(5) })
+swap("Sylvestris", 3340, 1, len(4), { len(2) })
+swap("Sonya", 3490, 5, function() cast(0.5) step(0.4) cast(0.5) end, { len(0.5), function() cast(0.5) step(3) cast(0.5) end, len(3) })
+aimed = "x"; swap("Anara", 3341, 8, len(1.5), { len(2.5), function() aimed = nil cast(1.5) end }); aimed = nil
+role = "T"; begin(3348); cast(3); step(1); check("a tank: the row without our voice", has(3348, 3) and said() == 0, said()); role = "D"
+while #chat > lines do chat[#chat] = nil end; FireEvent("ENCOUNTER_END", 3348); _G.UnitIsGroupLeader, _G.UnitSpellTargetName = lead, nil
 -- by time, when nobody sees them
 local function shows(n) local seen = 0 for _, x in ipairs(rows()) do if x == ns.BossCalls[3342][n][2] then seen = seen + 1 end end return seen end
 begin(3342, {}); step(35.5); check("not before the time", #rows() == 0); step(0.6); check("the ravens by time", shows(3) == 1 and said() == 1)
@@ -172,6 +191,9 @@ ravens(); FireEvent("CHAT_MSG_RAID_LEADER", "тайна"); step(3); check("a hid
 begin(3342, { target = { level = 62, power = 1 } }); FireEvent("CHAT_MSG_RAID", RAVEN); FireEvent("UNIT_SPELLCAST_START", "target"); step(4); check("written before he saw it himself", #chat == 3)
 helpers = { raid1 = true, raid2 = true, raid3 = true, raid4 = true, raid5 = true }; ravens(); step(3); check("the fifth never", #chat == 3)
 helpers = {}; _G.UnitIsGroupLeader = function(u) return u == "player" end; ravens(); step(0.4); check("the leader at once", #chat == 4)
+A.LEADER_TELLS = false; local was = #chat; ravens(); step(3); check("while tried out: not the leader", #chat == was)
+_G.UnitIsGroupLeader = function(u) return u == "raid1" end; helpers = { raid5 = true }; ravens(); step(0.4); check("but the assistant, at once", #chat == was + 1)
+helpers = { raid2 = true, raid5 = true }; ravens(); step(0.4); check("the second one waits", #chat == was + 1); step(1); check("and writes when nobody did", #chat == was + 2); A.LEADER_TELLS = true
 _G.UnitIsUnit, _G.IsInRaid, _G.UnitIsGroupAssistant = same, now0, function() return false end
 for i = #chat, 2, -1 do chat[i] = nil end chat[2] = "x"
 _G.UnitIsGroupLeader = function() return true end; forbid = true; raidUp(); begin(3337); wrath("raid2", "raid5"); step(0.5); FireEvent("ENCOUNTER_END", 3337)
@@ -186,6 +208,11 @@ _G.UnitName, _G.C_UnitAuras = oldName, nil
 -- a client that hides everything
 _G.issecretvalue = function(v) return v ~= nil and v ~= 3491 end
 begin(3491); cast(1.5); each("UNIT_SPELLCAST_CHANNEL_START"); step(1); check("all is hidden: silent, no error", #rows() == 0); FireEvent("ENCOUNTER_END", 3491); _G.issecretvalue = nil
+
+-- the storm of the Council: seen while it is cast, said by the game to the one inside
+begin(3347, { nameplate1 = { level = -1, power = 0 }, nameplate2 = { level = -1, power = 1 } })
+one("nameplate1", 3); check("Starsong's strike is no storm", #rows() == 0); one("nameplate2", 1.5); check("nor a short cast", #rows() == 0)
+one("nameplate2", 3); check("the storm: a row, no voice of ours", has(3347, 1) and said() == 0); step(4); check("it stays", has(3347, 1)); step(3); check("and goes", #rows() == 0); FireEvent("ENCOUNTER_END", 3347)
 
 -- the game's own sounds
 local on, map, locked, id = {}, 3052, false, 0

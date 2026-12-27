@@ -550,8 +550,6 @@ ns.Pages.guild = {
             view.tabs[t[1]] = b
             before = b
         end
-        view.voice = UI.VoiceButton(root, 210, 26)
-        view.voice:SetPoint("LEFT", before, "RIGHT", 14, 0)
         ns.GuildProfessions.Build(root, root:GetWidth(), root:GetHeight())
         ns.GuildInfoTab.Build(root, root:GetWidth(), root:GetHeight())
         local page = CreateFrame("Frame", nil, root)
@@ -650,7 +648,6 @@ ns.Pages.guild = {
         ns.Roster.Request()
         Layout()
         ShowTab(view.tab or "roster")
-        view.voice:Update()
     end,
 }
 

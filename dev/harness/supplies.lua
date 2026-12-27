@@ -265,10 +265,10 @@ I.CanEdit = can
 
 -- the voice button
 ns.OpenMain("messages"); local mv = ns.MessagesView
-local g, a = mv.chats.guild.voice, mv.chats.allies.voice
-check("in the guild chat only", g ~= nil and a == nil)
+local g = _G.GuildCrownMainFrame.voice
+check("in the title bar only", g ~= nil and not mv.chats.guild.voice and not ns.GuildView.voice)
 local joined = 0
 ns.Voice.State = function() return joined > 0 and "on" or "off", 2 end
 ns.Voice.Join = function() joined = joined + 1; ns.Fire("VOICE") return true end
-click(g); check("joins, both buttons show it", joined == 1 and g.on:IsShown() and ns.GuildView.voice.on:IsShown())
+click(g); check("joins and shows it", joined == 1 and g.on:IsShown())
 print("ERRORS", ERRORS)

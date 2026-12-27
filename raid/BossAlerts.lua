@@ -11,12 +11,14 @@
 -- succeeded; chan - a channel began; ends=s - a channel ended that lasted s or more; over=s - a
 -- channel ended and none began for s seconds; adds=n - n new enemies out of combat at once;
 -- charm - one of ours turned into an enemy; emote - the boss's emote; aura={ids} - see 2;
+-- cotank={ids} - these debuffs on another tank, for the tanks (raid/TankWatch.lua); stack - every new stack too;
 -- at=s, every=s - by time: first s seconds after the pull, then again and again. Only for what cannot be
 -- seen and comes on a steady cycle; may stand beside another sign, gap keeps the two from doubling.
 -- raid - the leader or an assistant writes it in the raid chat too (see TellRaid; marks=n does as well).
 -- Conditions: lvl (-1, a boss, when not said), power (0 mana, 1 rage), bare - has no target now,
 -- blank - had none 0.4 s after the start, fresh - this one has not channelled yet, after=n - soon
--- after call n, gap - seconds before it may come again, who - see ForMe; aim - shows at whom.
+-- after call n, onto - the cast is aimed at somebody, pair=s - began within s seconds after another one
+-- of the same unit, mute - no voice of ours (the game says it by itself, see cotank; with aura: the row for all, the voice for the one inside), gap - seconds before it may come again, who - see ForMe; aim - shows at whom.
 -- marks=n - the cast puts a debuff on n players: the row names them (see Look); stay - seconds of the row.
 
 local _, ns = ...
@@ -43,7 +45,7 @@ function A.IsOn() return not (GuildCrownDB and GuildCrownDB.noBossAlerts) end
 function A.SetOn(on)
     GuildCrownDB = type(GuildCrownDB) == "table" and GuildCrownDB or {}
     GuildCrownDB.noBossAlerts = not on or nil
-    if on then A.Sample() else A.Stop() A.RedOff() end
+    if on then A.Sample() else A.Stop() A.RedOff() ns.TankWatch.Stop() end
     A.Auras()
 end
 
@@ -258,16 +260,19 @@ end
 
 local TURN, TURNS = 0.8, 4 -- seconds for the line to come back, and how many try at all
 
--- 0 for the leader, 1, 2.. for the assistants; nil for the others.
+-- false: only the assistants write in a raid, not the leader (to try it out as an assistant).
+A.LEADER_TELLS = true
+
+-- 0 for the leader, 1, 2.. for the assistants; nil for the others. Without the leader the first assistant is 0.
 local function Turn()
-    if UnitIsGroupLeader("player") then return 0 end
+    if UnitIsGroupLeader("player") then return (A.LEADER_TELLS or not IsInRaid()) and 0 or nil end
     if not IsInRaid() or not UnitIsGroupAssistant("player") then return nil end
     local n = 0
     for i = 1, GetNumGroupMembers() do
         local u = "raid" .. i
         if UnitIsGroupAssistant(u) and not UnitIsGroupLeader(u) then
             n = n + 1
-            if Open(UnitIsUnit(u, "player")) then return n < TURNS and n or nil end
+            if Open(UnitIsUnit(u, "player")) then return n < TURNS and (A.LEADER_TELLS and n or n - 1) or nil end
         end
     end
 end
@@ -347,7 +352,10 @@ local function Fire(n, unit)
     if call.after and not (fight.last[call.after] and t - fight.last[call.after] > 4 and t - fight.last[call.after] < 23) then return end
     fight.last[n] = t
     Note("call", tostring(n))
-    if not A.ForMe(call.who) then return end
+    if not A.ForMe(call.who) then -- not on his screen, but he may be the one who writes it to the raid
+        if call.raid then fight.others[#fight.others + 1] = { call = call, n = n, at = t } end
+        return
+    end
     table.insert(fight.shown, 1, { call = call, n = n, at = t, unit = call.aim and unit and unit .. "target" or nil })
     fight.shown[ROWS + 1] = nil
     return true
@@ -361,6 +369,8 @@ local function Try(kind, unit, fits, cast)
             and (not fits or fits(c, n))
             and (not c.bare or Bare(unit))
             and (not c.blank or cast and cast.blank)
+            and (not c.onto or cast and cast.onto)
+            and (not c.pair or cast and cast.after and cast.after <= c.pair)
             and (not c.fresh or unit:find("^nameplate") and not fight.channelled[unit]) then
             Fire(n, unit)
         end
@@ -377,7 +387,10 @@ function hear.UNIT_SPELLCAST_START(u)
     if not Watched(u) then return end
     local c, t = fight.casts[u], GetTime()
     if c and t - c.at < OLD then return end
-    fight.casts[u] = { at = t, tried = {} }
+    -- whom it is aimed at is hidden, but not that there is somebody
+    local ok, onto = pcall(function() return UnitSpellTargetName ~= nil and UnitSpellTargetName(u) ~= nil end)
+    fight.casts[u] = { at = t, tried = {}, onto = ok and onto, after = fight.begun[u] and t - fight.begun[u] }
+    fight.begun[u] = t
     Try("start", u)
 end
 
@@ -414,7 +427,7 @@ function hear.UNIT_SPELLCAST_CHANNEL_STOP(u)
     end
 end
 
-local function Forget(u) fight.casts[u], fight.channelled[u] = nil, nil end
+local function Forget(u) fight.casts[u], fight.channelled[u], fight.begun[u] = nil, nil, nil end
 function hear.PLAYER_TARGET_CHANGED() Forget("target") end
 function hear.PLAYER_FOCUS_CHANGED() Forget("focus") end
 function hear.NAME_PLATE_UNIT_REMOVED(u) if type(u) == "string" then Forget(u) end end
@@ -496,11 +509,14 @@ function A.Tick()
         Try("over", nil, function(r) return quiet >= r.over and quiet < r.over + 1 end)
     end
     if fight.charm and t - fight.charm > 0.15 then fight.charm = nil Charmed() end
+    for i = #fight.others, 1, -1 do
+        if TellRaid(fight.others[i]) then table.remove(fight.others, i) end
+    end
     -- the newest on top; the voice says one after another
     for i = #fight.shown, 1, -1 do
         local s = fight.shown[i]
         if s.call.marks and t - s.at <= AFTER + 0.1 then Marked(s) end
-        if not s.told and t - (fight.spoke or -10) >= GAP and (not s.call.marks or t - s.at >= 0.3) then
+        if not s.told and not s.call.mute and t - (fight.spoke or -10) >= GAP and (not s.call.marks or t - s.at >= 0.3) then
             s.told, fight.spoke = true, t
             local own = Own(s)
             if not (s.me and own) then Speak(fight.id, s.n)
@@ -525,7 +541,7 @@ end
 
 local function New(id)
     if not win then Build() end
-    fight = { id = id, began = GetTime(), calls = ns.BossCalls[id], casts = {}, channelled = {}, last = {}, shown = {}, log = {}, came = {}, heard = {}, beat = {} }
+    fight = { id = id, began = GetTime(), calls = ns.BossCalls[id], casts = {}, channelled = {}, last = {}, shown = {}, log = {}, came = {}, heard = {}, beat = {}, begun = {}, others = {} }
     for n, c in ipairs(fight.calls) do if c.marks then fight.marks = n end end
 end
 
@@ -555,6 +571,7 @@ function A.Stop()
         GuildCrownDB.alertsLog[fight.id] = fight.log
     end
     fight = nil
+    ns.TankWatch.EndSample()
     if win then
         for _, r in ipairs(win.rows) do r.shows = nil r:Hide() end
         if win.sample then win.sample:Hide() end
@@ -640,6 +657,7 @@ function A.Sample()
         RedLine(win.sample, (ns.BossGuides.Spell(1250387)))
     end
     win.sample:SetShown(not HasDBM())
+    ns.TankWatch.Sample()
     win:Show()
 end
 
@@ -660,24 +678,35 @@ function A.Auras()
     end
     if A.IsOn() and select(2, GetInstanceInfo()) == "raid" then MakeRed() end
     local map = A.IsOn() and ns.BossVoice.On() and select(8, GetInstanceInfo()) or nil
+    local tanks = A.IsOn() and select(2, GetInstanceInfo()) == "raid" and ns.TankWatch.Tanks() or {}
+    ns.TankWatch.Prepare(tanks)
     local list, key = {}, ""
     for id, calls in pairs(ns.BossCalls) do
         if Raid(id) == map then
             for n, c in ipairs(calls) do
                 if c.aura and A.ForMe(c.who) then
-                    for _, spell in ipairs(c.aura) do list[#list + 1] = { spell = spell, id = id, n = n, stack = c.stack } end
+                    for _, spell in ipairs(c.aura) do list[#list + 1] = { spell = spell, id = id, n = n, kind = c.stack and 1 or 0, unit = "player" } end
+                end
+                for i = 2, c.cotank and #tanks or 0 do
+                    for _, spell in ipairs(c.cotank) do
+                        for kind = 0, c.stack and 1 or 0 do list[#list + 1] = { spell = spell, id = id, n = n, kind = kind, unit = tanks[i].unit } end
+                    end
                 end
             end
         end
     end
-    table.sort(list, function(a, b) return a.spell < b.spell end)
-    for _, l in ipairs(list) do key = key .. l.spell .. " " end
+    table.sort(list, function(a, b)
+        if a.spell ~= b.spell then return a.spell < b.spell end
+        if a.unit ~= b.unit then return a.unit < b.unit end
+        return a.kind < b.kind
+    end)
+    for _, l in ipairs(list) do key = key .. l.spell .. l.unit .. l.kind .. " " end
     if key == givenFor then return end
     for _, h in ipairs(given) do if drop then pcall(drop, h) end end
     given, givenFor = {}, key
     for _, l in ipairs(list) do
         local f = File(l.id, l.n)
-        local ok, h = pcall(add, l.stack and 1 or 0, { spellID = l.spell, unitToken = "player", outputChannel = "Dialog",
+        local ok, h = pcall(add, l.kind, { spellID = l.spell, unitToken = l.unit, outputChannel = "Dialog",
             soundFileName = f, soundFileID = not f and SOUND_FILE or nil, throttleSeconds = 3 })
         if ok and h then given[#given + 1] = h elseif not ok and GuildCrownDB then GuildCrownDB.alertsAuraError = tostring(h) end
     end
@@ -687,6 +716,16 @@ function A.Given() return #given end
 ns.On("PLAYER_ENTERING_WORLD", function() A.Auras() end)
 ns.On("ZONE_CHANGED_NEW_AREA", function() A.Auras() end)
 ns.On("PLAYER_REGEN_ENABLED", function() A.Auras() end) -- also a role given meanwhile
+-- The tanks of the raid are others now. Such events come in crowds: once for all of them.
+local soon
+local function Later()
+    if soon then return end
+    soon = true
+    C_Timer.After(1, function() soon = false A.Auras() end)
+end
+ns.On("GROUP_ROSTER_UPDATE", Later)
+ns.On("PLAYER_ROLES_ASSIGNED", Later)
+ns.Listen("COMP_CHANGED", Later)
 
 ns.On("ENCOUNTER_START", function(id)
     if (issecretvalue and issecretvalue(id)) or type(id) ~= "number" then return end

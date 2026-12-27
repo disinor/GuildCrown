@@ -3,6 +3,17 @@
 local H = (arg[0]:match("^(.*/)") or "./")
 local ns = dofile(H .. "run2.lua")
 ERRORS = 0
+-- The bosses take long. BOSS_PART="2/3" checks the second third of them, the rest of the file is always checked.
+local function Mine()
+  local part, of = (os.getenv("BOSS_PART") or "1/1"):match("(%d+)/(%d+)")
+  local ids, i = {}, 0
+  for id in pairs(ns.BossGuides.list) do ids[#ids + 1] = id end
+  table.sort(ids)
+  return function()
+    repeat i = i + 1 until not ids[i] or i % tonumber(of) == part % tonumber(of)
+    return ids[i], ids[i] and ns.BossGuides.list[ids[i]]
+  end
+end
 local function check(label, cond, info) if cond then print("ok   " .. label) else print("FAIL " .. label, info or "") ERRORS = ERRORS + 1 end end
 FireEvent("ADDON_LOADED", "GuildCrown"); FireEvent("PLAYER_LOGIN"); FireEvent("GUILD_ROSTER_UPDATE")
 _G.PlaySoundFile = function() return true, 1 end
@@ -14,7 +25,7 @@ local known, live = {}, 0
 for _, raid in pairs(ns.Data.Raids) do for _, e in ipairs(raid[4]) do known[e[1]] = raid[3] end end
 for id in pairs(G.NPC) do check("boss " .. id .. " is in a live raid", known[id] == true) live = live + 1 end
 check("23 bosses in the list", live == 23, live)
-for id, g in pairs(G.list) do
+for id, g in Mine() do
   local seen = {}
   for _, s in ipairs(g.spells) do
     check("spell " .. s.id, not seen[s.id] and s.does ~= "" and s.todo ~= "") seen[s.id] = true
@@ -690,7 +701,7 @@ W.Seek(123); check("and goes away with a step back", not W.win.sumBox:IsShown())
 W.win.mode:GetScript("OnClick")(W.win.mode); check("the other view", W.deep == false)
 W.SetView(true)
 -- every fight in the window
-for id, g in pairs(G.list) do
+for id, g in Mine() do
   W.Open(id, "x")
   local kinds, rows = 0, 0
   for _, a in pairs(g.sim.adds) do
@@ -705,7 +716,7 @@ for id, g in pairs(G.list) do
   check(("fight %s plays in 3D"):format(id), W.deep and not W.win.broken, W.why)
 end
 -- the voice: a line once, silent on pause, a woman's voice of our language only
-for id, g in pairs(G.list) do
+for id, g in Mine() do
   local n = 0
   for _, e in ipairs(g.sim.events) do if e[2] == "say" then n = n + 1 end end
   check(("every line of %s is recorded"):format(id), ns.BossVoice.files[id] and ns.BossVoice.files[id].ru == n, n)

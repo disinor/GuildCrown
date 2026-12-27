@@ -66,6 +66,25 @@ check("empty", not Ch.Send(" ") and #sent == 1)
 C_GuildInfo = C_GuildInfo or {}; C_GuildInfo.CanSpeakInGuildChat = function() return false end
 check("no right to speak", not Ch.Send("а") and #sent == 1); C_GuildInfo.CanSpeakInGuildChat = nil
 
+-- the search: by name and by words
+do
+  local chat, all = v.chats.guild, #shown
+  local function find(t) chat.search:SetText(t); chat.search:GetScript("OnTextChanged")(chat.search) return #shown end
+  check("search: a word, any case", find("  ПРИВЕТ ") == 1 and shown[1]:find("всем |cffffd100привет|r", 1, true) and chat.info:GetText() == "найдено: 1" and chat.clear:IsShown(), shown[1])
+  local by = find("рядовой"); local n = 0 for _, l in ipairs(Ch.List()) do if l.n == "Рядовой" and not l.gap then n = n + 1 end end
+  check("search: a name", by == n and by > 1 and by < all, by .. " " .. n)
+  check("search: a name and a word", find("меч рядов") == 1 and shown[1]:find("|Hitem:19019|h[Меч]|h", 1, true))
+  check("search: codes of a link are no words", find("19019") == 0 and find("hitem") == 0 and find("cffffffff") == 0)
+  check("search: nothing", chat.empty:IsShown() and chat.empty:GetText() == "Ничего не найдено." and find("%d+") == 0 and find("[") > 0)
+  find("ёлка"); say("Елка стоит"); check("search: a new line that fits comes, ё is е", #shown == 1 and chat.info:GetText() == "найдено: 1" and not chat.empty:IsShown() and shown[1]:find("|cffffd100Елка|r", 1, true))
+  say("мимо"); check("search: another does not", #shown == 1)
+  chat:Again(); check("search: stays when older lines come", #shown == 1)
+  chat.search:GetScript("OnEscapePressed")(chat.search); check("Esc: all of it", #shown == all + 2 and chat.search:GetText() == "" and not chat.clear:IsShown() and not chat.info:GetText():find("найдено"))
+  find("привет"); chat.clear:GetScript("OnClick")(chat.clear); check("the cross too", #shown == all + 2)
+  find("привет"); v.OpenChat("guild"); check("opened anew: all of it", #shown == all + 2 and chat.search:GetText() == "")
+  find("привет"); chat.box:SetText("ответ"); chat.send:GetScript("OnClick")(chat.send); check("sent: all of it", #shown == all + 2 and table.remove(sent) == "GUILD:ответ")
+end
+
 -- hidden by the game
 local n = #Ch.List(); _G.issecretvalue = function(x) return x == "тайна" end
 say("тайна"); check("a hidden line is counted, not kept", #Ch.List() == n and Ch.hidden == 1 and v.chats.guild.status:GetText():find("скрыла"))

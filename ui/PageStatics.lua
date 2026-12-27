@@ -743,13 +743,46 @@ local function BuildForm(parent)
     form.name:SetMaxLetters(40)
 
     FormRow(f, -90, Tr["Размер"])
-    form.size = UI.Dropdown(f, 160, 26, function(v) form.sizeValue = v end)
+    form.size = UI.Dropdown(f, 160, 26, function(v) form.sizeValue = v form.ShowGroup() end)
     form.size:SetPoint("TOPLEFT", x, -90)
     form.size:SetItems({
         { value = 10, text = Tr["10 игроков (2 группы)"] },
         { value = 20, text = Tr["20 игроков (4 группы)"] },
         { value = 40, text = Tr["40 игроков (8 групп)"] },
     })
+
+    -- A new static: with the players of the group we are in.
+    form.group = UI.Toggle(f, false, function(on) form.UseGroup(on) end)
+    form.group:SetPoint("LEFT", form.size, "RIGHT", 16, 0)
+    form.groupText = Text(f, 13, C.text)
+    form.groupText:SetPoint("LEFT", form.group, "RIGHT", 8, 0)
+    form.groupText:SetPoint("RIGHT", -16, 0)
+    form.groupText:SetWordWrap(false)
+    UI.Tooltip(form.group, Tr["Состав из рейда"], Tr["Записать в статик всех, кто сейчас с вами в рейде или группе, по тем же группам и с их ролями. Берём только игроков вашей гильдии."])
+    -- What would be taken with the size chosen now.
+    function form.ShowGroup()
+        local g = not form.id and St.FromGroup(form.sizeValue) or nil
+        form.group:SetShown(g ~= nil)
+        form.groupText:SetShown(g ~= nil)
+        if not g then form.withGroup = false return end
+        local text = (Tr["состав из рейда: %d"]):format(g.count)
+        if #g.strangers > 0 then text = text .. (Tr[", не из гильдии: %d"]):format(#g.strangers) end
+        if #g.left > 0 then text = text .. (Tr[", не поместились: %d"]):format(#g.left) end
+        form.groupText:SetText(text)
+        form.groupText:SetTextColor(UI.Unpack(form.withGroup and C.text or C.dim))
+    end
+    function form.UseGroup(on)
+        form.withGroup = on
+        form.group:SetOn(on)
+        local g = on and St.FromGroup()
+        if g then
+            form.sizeValue = g.size
+            form.size:SetValue(g.size)
+            local here = St.RaidHere()
+            if here and form.raid:GetText() == "" then form.SetRaid(here) end
+        end
+        form.ShowGroup()
+    end
 
     -- Raid: pick from the list; "Другой..." shows a field for any name.
     FormRow(f, -128, Tr["Рейд"])
@@ -873,6 +906,8 @@ local function BuildForm(parent)
         local lo, gs = tonumber(form.lo:GetText()) or 0, tonumber(form.gs:GetText()) or 0
         fields.lo, fields.gs = lo > 0 and lo or nil, gs > 0 and gs or nil
         local ok, err, id
+        local g = not form.id and form.withGroup and St.FromGroup(form.sizeValue) or nil -- who is there now
+        if g then fields.slots, fields.bench = g.slots, g.bench end
         if form.id then
             ok, err = St.Update(form.id, fields)
             id = form.id
@@ -885,13 +920,21 @@ local function BuildForm(parent)
         end
         f:Hide()
         view.selected = id
-        Status(form.id and Tr["Статик сохранён."] or Tr["Статик создан. Добавьте игроков в группы."], true)
+        if g then
+            local text = (Tr["Статик создан, игроков: %d."]):format(g.count)
+            if #g.strangers > 0 then text = text .. " " .. Tr["Не из гильдии: "] .. table.concat(g.strangers, ", ") .. "." end
+            if #g.left > 0 then text = text .. " " .. Tr["Не поместились: "] .. table.concat(g.left, ", ") .. "." end
+            Status(text, true)
+        else
+            Status(form.id and Tr["Статик сохранён."] or Tr["Статик создан. Добавьте игроков в группы."], true)
+        end
         view.Refresh()
     end)
     f:Hide()
 end
 
-function view.OpenForm(id)
+-- group = true: a new one with the players of our group.
+function view.OpenForm(id, group)
     view.picker:Hide()
     local d = id and St.Get(id)
     form.id = d and id or nil
@@ -912,6 +955,7 @@ function view.OpenForm(id)
     form.leaderHint:SetText(canLead and Tr["Лидер может менять состав статика."]
         or Tr["Лидера меняет создатель статика или офицер."])
     form.status:SetText("")
+    form.UseGroup(group == true and not d)
     form.frame:Show()
     form.name:SetFocus()
 end
@@ -1099,6 +1143,7 @@ function view.Refresh()
     view.list:SetItems(items)
     view.listEmpty:SetShown(#items == 0)
     view.create:SetShown(St.CanCreate())
+    view.fromGroup:SetShown(St.CanCreate() and IsInGroup())
     view.listEmpty:SetText(St.CanCreate()
         and Tr["Статиков пока нет. Нажмите «Создать статик»."]
         or Tr["Статиков пока нет. Создают их ранги с правом «Создавать и удалять статики»."])
@@ -1113,6 +1158,10 @@ ns.Pages.statics = {
         view.create = UI.Button(page, 180, 28, Tr["Создать статик"], "gold", "plus", C.gold)
         view.create:SetPoint("TOPRIGHT", 0, -2)
         view.create:SetScript("OnClick", function() view.OpenForm(nil) end)
+        view.fromGroup = UI.Button(page, 190, 28, Tr["Из текущего рейда"], "dark", "plus", C.gold)
+        view.fromGroup:SetPoint("RIGHT", view.create, "LEFT", -6, 0)
+        view.fromGroup:SetScript("OnClick", function() view.OpenForm(nil, true) end)
+        UI.Tooltip(view.fromGroup, Tr["Из текущего рейда"], Tr["Новый статик сразу с теми, кто сейчас с вами в рейде или группе. Состав потом можно изменить."])
 
         -- Left: list
         local left = UI.Panel(page, LIST_W, h - 38)
@@ -1323,6 +1372,11 @@ ns.Listen("SYNC_CHANGED", Changed)
 ns.Listen("ROSTER", function() Changed() end)
 ns.Listen("PERMS", function() Changed() end)
 ns.Listen("GS_CHANGED", function() Changed() end)
+
+-- Joined or left a group: the button for it.
+ns.On("GROUP_ROSTER_UPDATE", function()
+    if view.fromGroup then view.fromGroup:SetShown(St.CanCreate() and IsInGroup()) end
+end)
 
 -- For other pages: open a static (or the create form).
 function ns.OpenStatic(id)

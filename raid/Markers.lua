@@ -2,7 +2,7 @@
 -- an assistant places them one by one: a click on a button, then a click on the ground; the game
 -- lets an addon do no more than that. Everyone in the raid with the addon gets the legend: which
 -- colour means what. Inside a raid the game holds addon messages back, so the legend comes up by
--- itself when the boss is in view; a message serves the raid that gathers outside. The same places are drawn in the fight simulation, no text can stand in the world.
+-- itself when the fight begins; a message serves the raid that gathers outside. The same places are drawn in the fight simulation, no text can stand in the world.
 
 local _, ns = ...
 local Tr = ns.Tr
@@ -146,6 +146,7 @@ function M.Icon(marker) return "Interface\\TargetingFrame\\UI-RaidTargetingIcon_
 local PREFIX = "GCrownMark"
 local AGAIN = 60 -- placing markers one after another sends the legend once
 local ROWS, PER_ROW = 5, 4
+local SIGN = 22 -- a sign in the legend
 
 local panel, legend
 local near = {} -- [encounter] = true: his legend came up by itself already
@@ -193,7 +194,8 @@ end
 function M.Text(id, row) return Changed(id)[row[3][1]] or row[1] end
 function M.Short(id, row) return Changed(id)[row[3][1]] or row[2] end
 
-local Refresh -- below
+local Refresh, Arrange -- below
+local pad -- the buttons over the signs of the legend, see Arrange
 
 -- texts = { [row] = text }; an empty one or our own words: as it was. Returns true, for the guild or not.
 function M.SetTexts(id, texts)
@@ -237,15 +239,35 @@ end
 ----------------------------------------------------------------------------
 -- The legend: everyone sees it
 ----------------------------------------------------------------------------
-local function BuildLegend()
-    legend = Window(nil, 330, 60)
+local WIDE = 330
+local function Tall(id) return 36 + #M.list[id] * 32 end
+
+-- Its top left corner, from the bottom left one of the screen, so that `tall` below it is still on the
+-- screen: the game would push the legend back by itself, but not the buttons over it.
+local function Home(tall)
     local at = GuildCrownDB and GuildCrownDB.markersAt
-    if type(at) == "table" and at[1] and at[2] then legend:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", at[1], at[2]) else legend:SetPoint("LEFT", 20, 60) end
-    legend:SetScript("OnDragStart", function(self) self:StartMoving() end)
+    local w, h = UIParent:GetWidth() or 1024, UIParent:GetHeight() or 768
+    local x, y = 20, math.floor(h / 2) + 130
+    if type(at) == "table" and at[1] and at[2] then x, y = at[1], at[2] end
+    return math.max(0, math.min(x, w - WIDE)), math.max(tall, math.min(y, h))
+end
+
+local function BuildLegend()
+    legend = Window(nil, WIDE, 60)
+    legend:SetScript("OnDragStart", function(self)
+        if pad and pad.mode and InCombatLockdown() then return end -- the buttons could not follow
+        self.moved = true
+        self:StartMoving()
+        Arrange()
+    end)
+    legend:SetScript("OnHide", function() Arrange() end)
     legend:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
+        if not self.moved then return end
+        self.moved = nil
         local x, y = self:GetLeft(), self:GetTop()
         if x and y and GuildCrownDB then GuildCrownDB.markersAt = { math.floor(x + 0.5), math.floor(y + 0.5) } end
+        Arrange()
     end)
     legend.close:SetScript("OnClick", function() legend:Hide() end)
     legend.rows = {}
@@ -256,8 +278,8 @@ local function BuildLegend()
         r.icons = {}
         for k = 1, PER_ROW do
             r.icons[k] = r:CreateTexture(nil, "ARTWORK")
-            r.icons[k]:SetSize(18, 18)
-            r.icons[k]:SetPoint("LEFT", (k - 1) * 20, 0)
+            r.icons[k]:SetSize(SIGN, SIGN)
+            r.icons[k]:SetPoint("LEFT", (k - 1) * (SIGN + 2), 0)
         end
         r.text = Text(r, 12, C.text)
         r.text:SetPoint("RIGHT", -4, 0)
@@ -283,12 +305,20 @@ function M.ShowLegend(id)
                 icon:SetShown(m ~= nil)
                 if m then icon:SetTexture(M.Icon(m[1])) end
             end
-            r.text:SetPoint("LEFT", (#d - 2) * 20 + 6, 0)
+            r.text:SetPoint("LEFT", (#d - 2) * (SIGN + 2) + 6, 0)
             r.text:SetText(M.Text(id, d))
         end
     end
-    legend:SetHeight(36 + #list * 32)
+    legend:SetHeight(Tall(id))
+    if not legend.moved then
+        local x, y = Home(Tall(id))
+        -- in a fight the buttons stay where they are: under them, unless they are the ones of this legend
+        if pad and pad.mode and pad.mode ~= id and InCombatLockdown() then x, y = pad.x, pad.y - pad.tall end
+        legend:ClearAllPoints()
+        legend:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, y)
+    end
     legend:Show()
+    Arrange()
     return true
 end
 
@@ -298,9 +328,10 @@ function M.SetOn(on)
     GuildCrownDB = type(GuildCrownDB) == "table" and GuildCrownDB or {}
     GuildCrownDB.noMarkerLegend = not on or nil
     if not on and legend then legend:Hide() end
+    Arrange()
 end
 
--- The boss is in view (raid/BossOffer.lua): once until the next login.
+-- The fight has begun: once until the next login.
 function M.Near(id)
     if near[id] or not M.list[id] or not M.IsOn() or not IsInGroup() then return end
     near[id] = true
@@ -327,7 +358,7 @@ function M.Share(id, auto)
     if auto and sent == id and GetTime() - sentAt < AGAIN then return true end
     sent, sentAt = id, GetTime()
     M.ShowLegend(id)
-    if ns.Wire.Locked() then return true, Tr["Здесь игра не пропускает сообщения аддонов: легенда появится у каждого, кто увидит босса."] end
+    if ns.Wire.Locked() then return true, Tr["Здесь игра не пропускает сообщения аддонов: легенда появится у каждого с началом боя."] end
     M.Send({ t = "L", id = id, w = Changed(id) })
     return true
 end
@@ -347,13 +378,22 @@ comm:RegisterComm(PREFIX, function(_, payload, distribution, sender)
     if ok then M.Receive(msg, sender) end
 end)
 
+ns.On("ENCOUNTER_START", function(id)
+    if not (issecretvalue and issecretvalue(id)) and type(id) == "number" then M.Near(id) end
+end)
 ns.On("ENCOUNTER_END", function(id, _, _, _, success)
     if legend and legend:IsShown() and not (issecretvalue and (issecretvalue(id) or issecretvalue(success))) and id == legend.id and success == 1 then legend:Hide() end
 end)
 ns.On("GROUP_ROSTER_UPDATE", function()
-    if IsInGroup() then return end
-    wipe(raidWords)
-    if legend then legend:Hide() end
+    if not IsInGroup() then
+        wipe(raidWords)
+        if legend then legend:Hide() end
+    end
+    Arrange()
+end)
+ns.On("PLAYER_ENTERING_WORLD", function() Arrange() end)
+ns.On("PLAYER_REGEN_ENABLED", function()
+    if legend and legend:IsShown() then M.ShowLegend(legend.id) else Arrange() end
 end)
 
 ----------------------------------------------------------------------------
@@ -365,19 +405,91 @@ local function Status(text, ok)
     panel.status:SetTextColor(UI.Unpack(ok and C.green or C.red))
 end
 
-local function Secure(w, h, action)
-    local b = CreateFrame("Button", nil, panel, "SecureActionButtonTemplate")
+local function Secure(w, h, action, parent)
+    local b = CreateFrame("Button", nil, parent or panel, "SecureActionButtonTemplate")
     b:SetSize(w, h)
     b:RegisterForClicks("AnyUp")
     b:SetAttribute("useOnKeyDown", false)
     b:SetAttribute("type", "worldmarker")
     b:SetAttribute("action1", action)
     b:SetAttribute("action2", "clear")
-    UI.Solid(b, "BACKGROUND", 0.16, 0.12, 0.08, 1):SetAllPoints()
-    UI.Border(b, C.bronze[1], C.bronze[2], C.bronze[3], 0.7, 0)
+    if not parent then
+        UI.Solid(b, "BACKGROUND", 0.16, 0.12, 0.08, 1):SetAllPoints()
+        UI.Border(b, C.bronze[1], C.bronze[2], C.bronze[3], 0.7, 0)
+    end
     local glow = UI.Solid(b, "HIGHLIGHT", 1, 0.8, 0.3, 0.2)
     glow:SetAllPoints()
     return b
+end
+
+-- The signs of the legend are buttons for those who may place markers. In a fight secure buttons can be
+-- neither moved nor shown by us, and inside a raid the legend comes with the fight. So, set out of a fight:
+--   the legend is on the screen: a button over each of its signs (pad.mode = the encounter);
+--   it is not: a strip of all eight in its place, which the game shows when a boss is fought ("strip"),
+--   the legend then opens under it.
+-- They hang on the screen, not on the legend: else the legend itself could not be shown in a fight.
+local BOSS_FIGHT = "[@boss1,exists] show; hide"
+
+local function BuildPad()
+    pad = CreateFrame("Frame", nil, UIParent)
+    pad:SetFrameStrata("HIGH")
+    pad:SetFrameLevel(50)
+    pad.back = UI.Solid(pad, "BACKGROUND", 0.05, 0.04, 0.03, 0.88)
+    pad.back:SetAllPoints()
+    pad.buttons = {}
+    for m = 1, #M.COLOR do
+        local b = Secure(SIGN, SIGN, "set", pad)
+        b:SetAttribute("marker", m)
+        local icon = b:CreateTexture(nil, "ARTWORK")
+        icon:SetAllPoints()
+        icon:SetTexture(M.Icon(m))
+        UI.Tooltip(b, Tr["Переставить метку"], Tr["Щелчок по метке, затем по полу. Правый щелчок снимает."])
+        pad.buttons[m] = b
+    end
+    pad:Hide()
+end
+
+Arrange = function()
+    if InCombatLockdown() then return end
+    local shown = legend and legend:IsShown() and not legend.moved
+    local _, kind = GetInstanceInfo()
+    local mode = MayPlace() and (shown and legend.id or M.IsOn() and IsInRaid() and kind == "raid" and not (legend and legend.moved) and "strip") or nil
+    if not pad then
+        if not mode then return end
+        BuildPad()
+    end
+    pad.mode = mode
+    if UnregisterStateDriver then UnregisterStateDriver(pad, "visibility") end
+    if not mode then pad:Hide() return end
+    local x, y = Home(mode == "strip" and SIGN + 14 + 36 + ROWS * 32 or Tall(mode)) -- with the legend under the strip
+    pad.x, pad.y = x, y
+    pad:ClearAllPoints()
+    pad:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, y)
+    pad.back:SetShown(mode == "strip")
+    for _, b in ipairs(pad.buttons) do
+        b:Hide()
+        b:ClearAllPoints()
+    end
+    if mode == "strip" then
+        pad:SetSize(12 + #pad.buttons * (SIGN + 6), SIGN + 10)
+        for m, b in ipairs(pad.buttons) do
+            b:SetPoint("TOPLEFT", 8 + (m - 1) * (SIGN + 6), -5)
+            b:Show()
+        end
+        pad:Hide()
+        if RegisterStateDriver then RegisterStateDriver(pad, "visibility", BOSS_FIGHT) end
+    else
+        pad:SetSize(WIDE, Tall(mode))
+        for i, row in ipairs(M.list[mode]) do
+            for k = 3, #row do
+                local b = pad.buttons[row[k][1]]
+                b:SetPoint("TOPLEFT", 10 + (k - 3) * (SIGN + 2), -30 - (i - 1) * 32 - (30 - SIGN) / 2)
+                b:Show()
+            end
+        end
+        pad:Show()
+    end
+    pad.tall = pad:GetHeight() + 4
 end
 
 local function Close()
@@ -537,4 +649,4 @@ function M.Open(id)
     return true
 end
 
-function M.Frames() return panel, legend end -- for tests
+function M.Frames() return panel, legend, pad end -- for tests

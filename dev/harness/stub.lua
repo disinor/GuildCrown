@@ -1,3 +1,4 @@
+_G.GetInstanceInfo = _G.GetInstanceInfo or function() return "", "none", 0, "", 0, 0, false, 0 end
 EVENTS = {}
 -- Minimal WoW API stub: permissive frames, fake guild roster.
 local unpack = table.unpack or unpack

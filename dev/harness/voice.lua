@@ -24,7 +24,10 @@ _G.C_VoiceChat = {
   ActivateChannel = function(id) calls[#calls + 1] = "activate" active = id FireEvent("VOICE_CHAT_CHANNEL_ACTIVATED", id) end,
   DeactivateChannel = function(id) calls[#calls + 1] = "deactivate" active = nil FireEvent("VOICE_CHAT_CHANNEL_DEACTIVATED", id) end,
 }
-ns.OpenMain("guild"); local b = ns.GuildView.voice
+ns.OpenMain("guild"); local b = _G.GuildCrownMainFrame.voice
+check("in the title bar, on every page", b:IsShown() and (function() ns.OpenMain("stats") return b:IsVisible() end)())
+local member = _G.IsInGuild; _G.IsInGuild = function() return false end; FireEvent("PLAYER_GUILD_UPDATE"); check("no guild: no button", not b:IsShown())
+_G.IsInGuild = member; FireEvent("PLAYER_GUILD_UPDATE"); check("and back", b:IsShown())
 local function click() b:GetScript("OnClick")(b) end
 click(); check("logs in first", calls[1] == "login" and #calls == 1 and V.State() == "joining")
 logged = true; FireEvent("VOICE_CHAT_LOGIN", 0)

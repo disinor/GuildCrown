@@ -219,7 +219,10 @@ end
 ---------------------------------------------------------------------------
 
 local function UpdateTitle()
-    if guildTitle then guildTitle:SetText(ns.GuildName() or Tr["Без гильдии"]) end
+    if not guildTitle then return end
+    guildTitle:SetText(ns.GuildName() or Tr["Без гильдии"])
+    main.voice:SetShown(IsInGuild())
+    main.voice:Update()
 end
 
 -- The largest scale at which the whole width of the window is on the screen.
@@ -370,7 +373,12 @@ local function BuildMain()
         main.bug = bug
     end
     main.sync = ns.SyncStatus.Build(titleBar)
-    main.sync:SetPoint("RIGHT", main.bug or ann, "LEFT", -14, 0)
+    main.voice = UI.VoiceButton(titleBar, 200, 32)
+    main.voice:SetPoint("RIGHT", main.bug or ann, "LEFT", -6, 0)
+    main.sync:SetPoint("RIGHT", main.voice, "LEFT", -14, 0)
+    guildTitle:SetPoint("RIGHT", main.sync, "LEFT", -10, 0)
+    guildTitle:SetJustifyH("LEFT")
+    guildTitle:SetWordWrap(false)
 
     -- Sidebar
     local sidebar = CreateFrame("Frame", nil, inner)
@@ -479,7 +487,7 @@ function ns.IsPageShown(key)
 end
 
 ---------------------------------------------------------------------------
--- Slash sub-commands: /gcrown discord, /gcrown sync, /gcrown synctest <text>, /gcrown traffic, /gcrown reset
+-- Slash sub-commands: /gcrown mobs, /gcrown discord, /gcrown sync, /gcrown synctest <text>, /gcrown traffic, /gcrown reset
 ---------------------------------------------------------------------------
 
 -- What the sync sent and received since login; "before" is the size without compression.
@@ -531,6 +539,11 @@ function ns.SlashCommand(input)
         local R, A = ns.Realm, ns.Allies
         ns.Print((Tr["канал %s: %s, гильдий в каталоге: %d, за нашу гильдию говорит: %s"]):format(R.ChannelName() or "?", R.State(), #R.Guilds(),
             IsInGuild() and A.Speaker() or Tr["никто"]))
+        return true
+    end
+    if cmd == "mobs" then
+        ns.MobWatch.SetOn(not ns.MobWatch.IsOn())
+        ns.Print(ns.MobWatch.IsOn() and Tr["окно мобов включено."] or Tr["окно мобов выключено."])
         return true
     end
     if cmd == "bug" then

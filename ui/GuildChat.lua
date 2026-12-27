@@ -1,5 +1,5 @@
 -- GuildCrown: the chats on the "Сообщения" page: of the guild (core/GuildChat.lua) and of the
--- allied guilds (core/AllyChat.lua). A source, UI.CHATS[key]: { data, title, hint, empty, color, info, status, voice }.
+-- allied guilds (core/AllyChat.lua). A source, UI.CHATS[key]: { data, title, hint, empty, color, info, status }.
 --   v = UI.ChatView(parent, w, h, source, { when = fn(time) -> text, write = fn(name) }); v:Open()
 
 local _, ns = ...
@@ -15,7 +15,6 @@ UI.CHATS = {
         hint = Tr["Сообщение в чат гильдии... Enter - отправить"],
         empty = Tr["Здесь появятся сообщения чата гильдии, пока вы в игре."],
         bytes = ns.GuildChat.MAX_BYTES,
-        voice = true, -- the button of the voice channel
         info = function() return (Tr["в сети %d из %d"]):format(ns.Roster.online or 0, ns.Roster.total or 0) end,
         status = function()
             local hidden = ns.GuildChat.hidden
@@ -45,7 +44,50 @@ local function DiscordMark()
     return "|cff7289da[Discord]|r "
 end
 
-local function LineText(l, when)
+----------------------------------------------------------------------------
+-- Search: every typed word is in the name of the author or in the text.
+----------------------------------------------------------------------------
+local function Fold(text) return (ns.Lower(text):gsub("\209\145", "\208\181")) end -- the Russian yo as ye; keeps the number of bytes
+
+local function Words(text)
+    local words = {}
+    for word in Fold(text):gmatch("%S+") do words[#words + 1] = word end
+    return words[1] and words or nil
+end
+
+-- What is seen of a text: a link is its words. A code of the game (|K) hides the words from us.
+local function Plain(text)
+    if type(text) ~= "string" or text:find("|K", 1, true) then return "" end
+    return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:]*:", ""):gsub("|H.-|h", ""):gsub("|T.-|t", ""):gsub("|A.-|a", ""):gsub("|[hr]", ""))
+end
+
+local function Fits(l, words)
+    if l.gap then return false end
+    local name, text = Fold(Plain(l.n)), Fold(Plain(l.x))
+    for _, word in ipairs(words) do
+        if not name:find(word, 1, true) and not text:find(word, 1, true) then return false end
+    end
+    return true
+end
+
+-- The found words in gold. A text with links or colours of its own stays as it is.
+local function Lit(text, words)
+    if not words or text:find("|", 1, true) then return text end
+    local low, out, at = Fold(text), {}, 1
+    while true do
+        local from, to
+        for _, word in ipairs(words) do
+            local a, b = low:find(word, at, true)
+            if a and (not from or a < from or a == from and b > to) then from, to = a, b end
+        end
+        if not from then break end
+        out[#out + 1] = text:sub(at, from - 1) .. "|cffffd100" .. text:sub(from, to) .. "|r"
+        at = to + 1
+    end
+    return table.concat(out) .. text:sub(at)
+end
+
+local function LineText(l, when, words)
     local time = GREY .. when(l.t) .. "|r  "
     if l.gap and l.full then return time .. GREY .. Tr["Пока вас не было в игре:"] .. "|r" end
     if l.gap then return time .. GREY .. Tr["Вас не было в игре: часть сообщений могла пройти мимо."] .. "|r" end
@@ -55,7 +97,7 @@ local function LineText(l, when)
     local name = l.g == true and ("|cff7289da[%s]|r"):format((l.n:gsub("|", "||")))
         or ("|Hgcplayer:%s|h|c%s[%s]|r|h"):format(l.n, UI.Hex(UI.ClassColor(class)), l.n)
     if type(l.g) == "string" then name = name .. " |cff40ff40<" .. l.g .. ">|r" end
-    return time .. (l.d and DiscordMark() or "") .. name .. ": " .. (l.x or GREY .. Tr["текст ещё не загружен"] .. "|r")
+    return time .. (l.d and DiscordMark() or "") .. name .. ": " .. (l.x and Lit(l.x, words) or GREY .. Tr["текст ещё не загружен"] .. "|r")
 end
 
 local boxes = {}
@@ -80,13 +122,15 @@ function UI.ChatView(parent, w, h, source, opts)
     v.title:SetText(source.title)
     v.info = Text(v, 11, C.dim)
     v.info:SetPoint("TOPLEFT", 12, -34)
-    if source.voice then
-        v.voice = UI.VoiceButton(v, 210, 28)
-        v.voice:SetPoint("TOPRIGHT", -12, -13)
-        v.info:SetPoint("RIGHT", v.voice, "LEFT", -10, 0)
-    else
-        v.info:SetPoint("RIGHT", -12, 0)
-    end
+    v.search = UI.EditBox(v, 240, 26, Tr["Поиск: ник или слово"])
+    v.search:SetPoint("TOPRIGHT", -12, -14)
+    v.search:SetTextInsets(8, 24, 0, 0)
+    UI.Tooltip(v.search, Tr["Поиск по чату"], Tr["По нику и по тексту. Несколько слов: найдутся строки, где есть все, например ник и слово. Esc - показать весь чат."])
+    v.clear = UI.Button(v.search, 18, 18, nil, "dark", "close")
+    v.clear:SetPoint("RIGHT", -3, 0)
+    v.clear:Hide()
+    v.info:SetPoint("RIGHT", v.search, "LEFT", -10, 0)
+    local words, found -- while something is typed there; how many lines are shown
     v.info:SetJustifyH("LEFT")
     v.info:SetWordWrap(false)
     UI.Separator(v, -54, 8, 8)
@@ -160,13 +204,14 @@ function UI.ChatView(parent, w, h, source, opts)
     v.status:SetWordWrap(false)
 
     local function UpdateStatus(err)
-        v.status:SetText(err or source.status())
+        v.status:SetText(err or words and Tr["Текст из Discord и из истории игры аддону не виден: такие строки ищутся только по нику."] or source.status())
         v.status:SetTextColor(UI.Unpack(err and C.red or C.dim))
     end
     local function Send()
         local ok, err = data.Send(v.box:GetText())
         if ok then
             v.box:SetText("")
+            v.Search("") -- to see it among the others
             log:ScrollToBottom()
         end
         UpdateStatus(not ok and err or nil)
@@ -177,12 +222,14 @@ function UI.ChatView(parent, w, h, source, opts)
 
     local function Add(l)
         if l.mute then return end -- on the player's ignore list
-        log:AddMessage(LineText(l, opts.when), unpack(source.color))
+        if words and not Fits(l, words) then return end
+        found = found + 1
+        log:AddMessage(LineText(l, opts.when, words), unpack(source.color))
     end
     local function UpdateInfo()
-        v.info:SetText(source.info())
-        if v.voice then v.voice:Update() end
-        v.empty:SetShown(#data.List() == 0)
+        v.info:SetText(words and (Tr["найдено: %d"]):format(found) or source.info())
+        v.empty:SetText(words and Tr["Ничего не найдено."] or source.empty)
+        v.empty:SetShown(words and found == 0 or #data.List() == 0)
     end
 
     -- line: a new one; nil when only the number of the hidden ones has changed.
@@ -196,9 +243,39 @@ function UI.ChatView(parent, w, h, source, opts)
 
     local function Fill()
         log:Clear()
+        found = 0
         for _, l in ipairs(data.List()) do Add(l) end
     end
+    -- The search box says it itself when typed into; from the code: v.Search(text).
+    local function Typed()
+        local new = Words(v.search:GetText() or "")
+        v.clear:SetShown(new ~= nil)
+        if not new and not words then return end
+        words = new
+        Fill()
+        log:ScrollToBottom()
+        v:Take()
+    end
+    function v.Search(text)
+        if v.search:GetText() ~= text then v.search:SetText(text) end
+        Typed()
+    end
+    v.search:HookScript("OnTextChanged", Typed)
+    v.search:SetScript("OnEscapePressed", function(self)
+        v.Search("")
+        self:ClearFocus()
+    end)
+    v.clear:SetScript("OnClick", function()
+        v.Search("")
+        v.search:ClearFocus()
+    end)
+
     function v:Open()
+        if words then
+            words = nil
+            v.search:SetText("")
+            v.clear:Hide()
+        end
         Fill()
         log:ScrollToBottom()
         self:Show()

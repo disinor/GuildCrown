@@ -264,7 +264,67 @@ local function Save(id, d)
     return ns.Sync.Put(St.COLL, id, d)
 end
 
--- fields: name, size, raid, schedule, note, leader. Returns ok, err, id.
+-- The group we are in now as the roster of a static: everybody in the group of five he is in, who does
+-- not fit there goes to a free place, then to the reserve. Only guild members: a static is the guild's.
+-- size: nil = the smallest that takes them. Returns nil without a group, else
+-- { size, slots, bench, count = taken, strangers = { names }, left = { names without a place } }.
+function St.FromGroup(size)
+    if not IsInGroup() then return nil end
+    local out = { slots = {}, bench = {}, count = 0, strangers = {}, left = {} }
+    local ours, last = {}, 0
+    for _, m in ipairs(ns.Comp.Members()) do
+        local member = ns.Roster.Get(m.name)
+        if member then
+            local role = m.role
+            -- the class alone says little: the role known in the guild is better
+            if m.roleFrom == Tr["класс"] then role = ns.Roles.Get(member) or role end
+            ours[#ours + 1] = { n = member.name, r = role, g = m.group }
+            last = math.max(last, m.group)
+        else
+            out.strangers[#out.strangers + 1] = m.name
+        end
+    end
+    if not size then
+        for _, n in ipairs(St.SIZES) do
+            size = n
+            if #ours <= n and last * 5 <= n then break end
+        end
+    end
+    out.size = size
+    local rest = {}
+    local function Put(e, from, to)
+        for i = from, to do
+            if not out.slots[i] then
+                out.slots[i] = { n = e.n, r = e.r }
+                out.count = out.count + 1
+                return true
+            end
+        end
+    end
+    for _, e in ipairs(ours) do
+        if e.g * 5 > size or not Put(e, e.g * 5 - 4, e.g * 5) then rest[#rest + 1] = e end
+    end
+    for _, e in ipairs(rest) do
+        if not Put(e, 1, size) then
+            if #out.bench < St.BENCH_MAX then
+                out.bench[#out.bench + 1] = { n = e.n, r = e.r }
+                out.count = out.count + 1
+            else
+                out.left[#out.left + 1] = e.n
+            end
+        end
+    end
+    return out
+end
+
+-- The raid we are in, as a name for the static; nil outside.
+function St.RaidHere()
+    local _, kind, _, _, _, _, _, map = GetInstanceInfo()
+    local raid = kind == "raid" and ns.Data.Raids[map]
+    return raid and ns.Data.PlaceName(raid[1]) or nil
+end
+
+-- fields: name, size, raid, schedule, note, leader; slots, bench - see FromGroup. Returns ok, err, id.
 function St.Create(fields)
     if not St.CanCreate() then return false, Tr["Недостаточно прав для создания статиков."] end
     local d = {
@@ -278,8 +338,8 @@ function St.Create(fields)
         need = fields.need,
         lo = fields.lo,
         gs = fields.gs,
-        slots = {},
-        bench = {},
+        slots = fields.slots or {},
+        bench = fields.bench or {},
     }
     if d.name == "" then return false, Tr["Укажите название статика."] end
     if not ValidSize(d.size) then return false, Tr["Размер статика: 10, 20 или 40."] end
